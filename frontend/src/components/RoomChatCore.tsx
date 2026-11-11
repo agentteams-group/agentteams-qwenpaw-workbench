@@ -480,6 +480,17 @@ export function useRoomChatCore(props: RoomChatProps) {
     [memberWorkerNames, workerSessionByMxid, workerRuntimeByMxid, workerMxids],
   );
 
+  // worker 判定（§4.2 worker-run 内联门控）：成员名表 ∪ 会话状态表 ∪
+  // runtime 表 ∪ 房间 worker 集合——四表并集，任一表命中即 worker。
+  const isWorkerMxid = React.useCallback(
+    (mxid: string) =>
+      (memberWorkerNames && mxid in memberWorkerNames) ||
+      (workerSessionByMxid && mxid in workerSessionByMxid) ||
+      (workerRuntimeByMxid && mxid in workerRuntimeByMxid) ||
+      (workerMxids ? workerMxids.has(mxid) : false),
+    [memberWorkerNames, workerSessionByMxid, workerRuntimeByMxid, workerMxids],
+  );
+
   // 线程分组（Element/Discord 式）：回复消息折叠进所回复的
   // 消息线程，不再在顶层重复出现——「谁回复了谁的哪条」一目了然。
   //
