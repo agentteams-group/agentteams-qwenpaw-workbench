@@ -286,19 +286,23 @@ function TeamOverview(props: TeamOverviewProps) {
           flexWrap: "wrap",
         }}
       >
-        <antd.Typography.Title level={4} style={{ margin: 0 }}>
-          {tr("团队房间")}
-        </antd.Typography.Title>
-        <antd.Badge
-          count={totalMembers}
-          showZero
-          overflowCount={999}
-          style={{ backgroundColor: PRIMARY }}
-        />
-        {user_id ? (
-          <antd.Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {tr("当前身份：")} {user_id}
-          </antd.Typography.Text>
+        {!embedded ? (
+          <>
+            <antd.Typography.Title level={4} style={{ margin: 0 }}>
+              {tr("团队房间")}
+            </antd.Typography.Title>
+            <antd.Badge
+              count={totalMembers}
+              showZero
+              overflowCount={999}
+              style={{ backgroundColor: PRIMARY }}
+            />
+            {user_id ? (
+              <antd.Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {tr("当前身份：")} {user_id}
+              </antd.Typography.Text>
+            ) : null}
+          </>
         ) : null}
         <div style={{ flex: 1 }} />
         {onMarkAllRead ? (
