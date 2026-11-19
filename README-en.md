@@ -23,7 +23,7 @@ A team workbench for AgentTeams (HiClaw) clusters through QwenPaw: manage teams,
 | Host Skills | Skill management for the local QwenPaw instance (SkillPool — host skills, not worker skills) |
 | Self-check | L0-L3 layered self-check (L0 local environment / L1 connectivity / L2 auth & API / L3 per-room live test) |
 | Ops | Cluster load, container logs (L1) |
-| Config | Controller address / credentials, Matrix login, dark theme, start-page toggle |
+| Config | **Single entry** (one AgentTeams entry URL + one L1 admin account; Controller/Matrix/model addresses derived from it; legacy multi-address config under the collapsed Advanced/compatibility section), Matrix login, dark theme, start-page toggle |
 
 ## Documentation
 
@@ -31,7 +31,7 @@ Product-grade feature docs (bilingual, one page per feature): [docs/](./docs/REA
 
 ## Installation
 
-> Consistent with the official QwenPaw plugin docs: plugin operations can only be performed while QwenPaw is **offline**.
+> QwenPaw 2.x supports **hot install while running** (the CLI/console automatically use the hot-install API — no shutdown needed; reload the plugin / hard-refresh afterwards). Offline install remains supported.
 
 **Option 1: Console UI (recommended)**
 
@@ -140,7 +140,7 @@ qwenpaw plugin uninstall agentteams-qwenpaw-workbench
 | Symptom | Resolution |
 |---------|------------|
 | Console re-upload of a ZIP returns 409 | Remove the old version first, then install (or use CLI `--force`) |
-| Self-check L1 fails (Controller unreachable) | Verify the Controller address and network; for multi-node deployments list all addresses |
+| Self-check L1 fails (entry unreachable) | Single entry: verify the entry URL and network; legacy multi-address deployments: verify the Controller/Matrix addresses, list all addresses for multi-node setups |
 | L2 shows "no permission" | Expected — L2 can only access its own team's data; admin operations such as worker config changes require L1 |
 | 3D graph unavailable | Falls back to the 2D graph automatically when the browser lacks WebGL |
 | Room not visible / cannot enter | You must be invited first (team-scope rooms are invited automatically by the platform; accept in the "Invites" area once invited) |

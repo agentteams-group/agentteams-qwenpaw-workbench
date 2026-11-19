@@ -26,7 +26,7 @@ AgentTeams Workbench (`agentteams-qwenpaw-workbench`) is a **one-stop team colla
 | 09 | [Approvals](./09-approvals-en.md) | In-plugin approvals + host inbox approval bridge (@ mechanism explained) |
 | 10 | [Notifications](./10-notifications-en.md) | Notification center, room invites, desktop toasts |
 | 11 | [Skill center & MCP](./11-skills-en.md) | Skill catalog, Worker×skill matrix, MCP matrix |
-| 12 | [Configuration reference](./12-config-en.md) | Address auto-probing, dual auth modes, L1/L2 permission matrix |
+| 12 | [Configuration reference](./12-config-en.md) | Single entry (one URL + one L1 admin account), legacy multi-address migration/compatibility, L1/L2 permission matrix |
 | 13 | [Self-check & ops](./13-selfcheck-ops-en.md) | L0-L3 layered self-check, cluster load |
 | 14 | [Architecture & security](./14-architecture-en.md) | In-process proxy, zero-credential principle, known limitations |
 | 15 | [Controller version compatibility](./15-controller-compatibility-en.md) | why some features are not visible: feature × controller version matrix, behavior when missing |
