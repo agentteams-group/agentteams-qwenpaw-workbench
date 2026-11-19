@@ -19,6 +19,7 @@
  */
 import type * as ReactNS from "react";
 import { logoUrl as LOGO_URL } from "./lib/logo";
+import { translate } from "./i18n";
 import { logCacheStatsOnce } from "./cache/memoryLru";
 
 // ——
