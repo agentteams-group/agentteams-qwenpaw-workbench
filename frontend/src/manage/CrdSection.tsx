@@ -88,8 +88,9 @@ function CrdDomain({
   const teams = data.admin?.teams ?? [];
   const workers = data.admin?.workers ?? [];
   const onRefresh = data.onRefreshAdmin ?? (() => undefined);
-  // #1536：创建 = 资源控制，只对 L1 调用者（permissionLevel === 1）开放；
-  // 非 L1（L2/L3/未知→null）入口可见但 disabled + 统一提示（不隐藏）。
+  // #1536：创建 = 资源控制，只对 L1 调用者（permissionLevel === 1）放行。
+  // L2 已不进入本域（见头注）；此门剩 L1 内瞬态（admin 加载中 → 入口
+  // 临时 disabled）与极端 level 未知 fail-closed。
   const canControl = canControlResources(
     useCallerLevel({ admin: data.admin, myUserId: data.myUserId, hasToken: data.hasToken }),
   );
