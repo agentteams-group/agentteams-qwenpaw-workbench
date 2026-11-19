@@ -141,8 +141,9 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   const handleOpenProject = React.useCallback(
     (runId: string) => {
       setSelectedRunId(runId);
-      setTabState("workflow");
-      writeUiState("workflow", activeRoom?.room_id || null);
+      // P0-5：项目详情落「项目」页（工作流=右栏子 tab；选中 run 由右栏看板高亮）。
+      setTabState("projects");
+      writeUiState("projects", activeRoom?.room_id || null);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [activeRoom, writeUiState],
@@ -507,7 +508,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // messages（最高频渲染组件 × 消息数组大）。messages 引用只在 mergeForward
   // 换数组时变（无变化复用 prev）→ 扫描只随消息到达发生。
   const chatHasWfCards = React.useMemo(
-    () => tab === "chat" && messages.some((m) => m.workflow != null),
+    () => tab === "projects" && messages.some((m) => m.workflow != null),
     [tab, messages],
   );
 
@@ -517,7 +518,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // 15s 前的数据。2s 去抖防止快速切 tab 连环拉取。
   const workflowLastFetchRef = React.useRef(0);
   React.useEffect(() => {
-    if (tab !== "workflow" && !chatHasWfCards) return;
+    if (tab !== "projects" && !chatHasWfCards) return;
     const now = Date.now();
     if (now - workflowLastFetchRef.current < 2000) return;
     workflowLastFetchRef.current = now;
