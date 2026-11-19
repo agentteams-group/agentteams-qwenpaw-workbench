@@ -27,6 +27,9 @@ import {
   probeManagerHealth,
   updateManager,
   updateManagerModel,
+  probeManagerGateway,
+  fetchManagerModelStatus,
+  httpErrorDetail,
   type ManagerInfo,
   type McpServerInfo,
   type WorkerHealthReport,
@@ -579,6 +582,55 @@ export default function ManagerDetailPane({
     }
   }, [manager.name, cfg, onRefreshAdmin, tr, loadFull]);
 
+  // ── 模型连通性（1.2.8 #1650）：model-status 只读状态行（挂载拉一次，
+  // 不轮询——配置变化走模型配置卡保存后的强读）+ 模型网关身份探测按钮。
+  // 旧 Controller 无端点 → modelStatus=null，状态行不显（诚实降级）。──
+  const [probeBusy, setProbeBusy] = React.useState(false);
+  const [probeRes, setProbeRes] = React.useState<{
+    ok: boolean;
+    text: string;
+    sub?: string;
+  } | null>(null);
+  const [modelStatus, setModelStatus] = React.useState<{
+    configured: boolean;
+    model: string;
+  } | null>(null);
+
+  React.useEffect(() => {
+    if (!l1) {
+      setModelStatus(null);
+      return;
+    }
+    let live = true;
+    setModelStatus(null);
+    void fetchManagerModelStatus(manager.name).then((s) => {
+      if (live) setModelStatus(s);
+    });
+    return () => {
+      live = false;
+    };
+  }, [manager.name, l1]);
+
+  const probeModel = React.useCallback(async () => {
+    setProbeBusy(true);
+    setProbeRes(null);
+    try {
+      const r = await probeManagerGateway(manager.name);
+      setProbeRes({
+        ok: r.success === true,
+        text: r.message || (r.success ? tr("探测成功") : tr("探测失败")),
+        sub: tr("{consumer} · {ms} ms", {
+          consumer: r.consumer || "—",
+          ms: String(r.latencyMs ?? "—"),
+        }),
+      });
+    } catch (e) {
+      setProbeRes({ ok: false, text: httpErrorDetail(e) || tr("探测失败") });
+    } finally {
+      setProbeBusy(false);
+    }
+  }, [manager.name, tr]);
+
   // 切 manager 不复用旧 spec / 草稿 / 弹窗态（置于此=所有 state 已声明）。
   React.useEffect(() => {
     setFull(null);
@@ -588,6 +640,8 @@ export default function ManagerDetailPane({
     setSkillsModal(false);
     setMcpModal(false);
     setEnvModal(false);
+    setProbeRes(null);
+    setModelStatus(null);
   }, [manager.name]);
 
   // ── 摘要派生（full 未就绪/旧版无字段 → 诚实降级）──
