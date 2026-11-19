@@ -270,12 +270,12 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
   "多选 Worker 批量就地升级 qwenpaw 运行时（L1 · 二次确认）": {
     en: "In-place QwenPaw runtime upgrade on multiple selected Workers (L1 · double confirm)",
   },
-  "选择 日志 / 审计 / 批量升级": { en: "Pick logs / audit / batch upgrade" },
-  "点左栏 组件日志 / 审计 / 批量升级 卡片查看详情": {
-    en: "Pick the component-logs / audit / batch-upgrade card in the left column to view details",
+  "选择 日志 / 审计 / 诊断 / 批量升级": { en: "Pick logs / audit / diagnostics / batch upgrade" },
+  "点左栏 组件日志 / 审计 / 诊断 / 批量升级 卡片查看详情": {
+    en: "Pick the component-logs / audit / diagnostics / batch-upgrade card in the left column to view details",
   },
-  "点中栏 组件日志 / 审计 / 批量升级 卡片查看详情（详情在右栏）": {
-    en: "Pick the component-logs / audit / batch-upgrade card in the middle column to view details (shown in the right column)",
+  "点中栏 组件日志 / 审计 / 诊断 / 批量升级 卡片查看详情（详情在右栏）": {
+    en: "Pick the component-logs / audit / diagnostics / batch-upgrade card in the middle column to view details (shown in the right column)",
   },
 
   // ── 15.36 xwide 四栏 + 可点面包屑（A 段）──
