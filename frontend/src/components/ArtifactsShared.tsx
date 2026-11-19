@@ -109,7 +109,7 @@ export function formatTime(ts: number): string {
     d.getMonth() === now.getMonth() &&
     d.getDate() === now.getDate();
   if (sameDay) return `${hh}:${mm}`;
-  return `${d.getMonth() + 1}月${d.getDate()}日 ${hh}:${mm}`;
+  return translate("{m}月{d}日 {hh}:{mm}", { m: d.getMonth() + 1, d: d.getDate(), hh, mm });
 }
 
 export function truncateFilename(name: string): string {

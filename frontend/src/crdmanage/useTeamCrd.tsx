@@ -712,7 +712,7 @@ export function useTeamCrd({ teams, workers, humans, onRefresh, tr, catalog, reg
       }
       const missing = names.filter((n) => !workerNames.includes(n));
       if (missing.length) {
-        antd.message.error(tr(`引用的 Worker CR 不存在：${missing.join("、")}（请先创建）`));
+        antd.message.error(tr("引用的 Worker CR 不存在：{names}（请先创建）", { names: missing.join("、") }));
         return;
       }
       body.workerMembers = rows.map((r) => ({
