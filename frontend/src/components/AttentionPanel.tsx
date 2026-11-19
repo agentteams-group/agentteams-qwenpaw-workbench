@@ -164,6 +164,11 @@ export function AttentionPanel({
                     <antd.Tag color={meta.color} style={{ marginRight: 0 }}>
                       {tr(meta.label)}
                     </antd.Tag>
+                    {it.nmh ? (
+                      <antd.Tag color="purple" style={{ marginRight: 0, fontSize: 11 }}>
+                        NMH
+                      </antd.Tag>
+                    ) : null}
                     {it.task_title ? (
                       <span
                         style={{
@@ -253,6 +258,30 @@ export function AttentionPanel({
                   {selected.task_id}
                 </span>
               </div>
+              {selected.nmh ? (
+                /* NMH 单题卡（持久展示面）：题面/选项/推荐/期限/题序全在卡内，
+                   回答走 resolve 端点（404 回退 legacy）；替代下方的平铺字段。
+                   卡返回 null（envelope 不完整）= 回退平铺视图。 */
+                <>
+                  <NmhQuestionCard item={selected} onAnswered={onRefresh} />
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gap: 8,
+                      fontSize: 12,
+                    }}
+                  >
+                    {selected.task_title ? (
+                      <Field k={tr("任务")} v={selected.task_title} />
+                    ) : null}
+                    {selected.project_id ? (
+                      <Field k={tr("项目")} v={selected.project_id} />
+                    ) : null}
+                  </div>
+                </>
+              ) : (
+              <>
               <div style={{ fontSize: 13, color: t.text, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
                 {selected.question}
               </div>
