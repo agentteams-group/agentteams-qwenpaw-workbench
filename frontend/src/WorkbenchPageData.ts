@@ -4,6 +4,7 @@
 
 import {
   fetchAdminData,
+  fetchL2AdminData,
   enrichWorkflowRoomNames,
   fetchTeamsStructure,
   fetchTeamsSync,
@@ -782,7 +783,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
         if (!silent) setAdminLoading(false);
       }
     },
-    [isAdmin],
+    [isAdmin, hasControllerAuth, controllerAuth],
   );
   adminRefreshRef.current = refreshAdmin;
 
@@ -792,14 +793,18 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // 手动点刷新（首屏只显拓扑的根因之一）。
   const adminArmedRef = React.useRef(false);
   React.useEffect(() => {
-    if (!isAdmin) {
+    // L1 或 L2 只读会话（matrix_scoped）都触发首次 admin 取数——此前仅
+    // isAdmin，L2 的能力探测晚于挂载后恒无重触发，管理面恒空。
+    const l2Scoped =
+      hasControllerAuth && controllerAuth?.state === "matrix_scoped";
+    if (!isAdmin && !l2Scoped) {
       adminArmedRef.current = false;
       return;
     }
     if (adminArmedRef.current) return;
     adminArmedRef.current = true;
     void refreshAdmin(true);
-  }, [isAdmin, refreshAdmin]);
+  }, [isAdmin, hasControllerAuth, controllerAuth, refreshAdmin]);
 
   // admin 自动重试清理：isAdmin 落回 false（登出/降级）→ 清掉待执行重试；
   // 组件卸载同理（避免卸载后 setState）。
