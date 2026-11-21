@@ -42,7 +42,6 @@ const antd = host.antd;
 export function TaskCancelModal(props: {
   open: boolean;
   title: string;
-  runId: string;
   taskId: string;
   onClose: () => void;
   onDone?: () => void;
@@ -55,7 +54,7 @@ export function TaskCancelModal(props: {
     if (!r) return;
     setBusy(true);
     try {
-      await cancelTask(props.runId, props.taskId, r);
+      await cancelTask(props.taskId, r);
       antd.message.success(tr("任务已取消"));
       setReason("");
       props.onClose();
@@ -525,7 +524,6 @@ export function TaskInspectionDrawer(props: {
         <TaskCancelModal
           open={cancelOpen}
           title={node ? nodeLabel(node) : taskId}
-          runId={ev.runId}
           taskId={taskId}
           onClose={() => setCancelOpen(false)}
           onDone={props.onDone}
