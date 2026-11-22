@@ -1,13 +1,4 @@
 # -*- coding: utf-8 -*-
-"""D41 单一入口管理员会话（entry_auth）回归。
-
-覆盖：
-- verify_entry：登录 + /api/v1/me → L1 判定（admin/state/permissionLevel）；
-- 账密错误 403 → 明确可读错误（不抛）；
-- 无协议入口草稿 → http/https 候选自动识别；
-- ensure_admin_session：登录成功落盘 matrix.*；同账号 token 可用时零重复登录；
-- 缺入口/缺账密 → skipped（不拨号）。
-"""
 from __future__ import annotations
 
 import asyncio
