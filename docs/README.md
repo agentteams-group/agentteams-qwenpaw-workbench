@@ -20,7 +20,7 @@ AgentTeams Workbench（`agentteams-qwenpaw-workbench`，中文名 **AT工作台*
 | 03 | [首页](./03-home.md) | 协作总览、发起任务、概览卡、待审批 |
 | 04 | [团队管理](./04-teams.md) | 团队 / 用户 / Manager / 频道 / 技能中心五个子页 |
 | 05 | [工作流](./05-workflows.md) | 事件 / 卡片 / 看板 / 拓扑四视图 |
-| 06 | [产物与项目](./06-artifacts.md) | 项目产物（Controller 正源）+ 房间附件 |
+| 06 | [产物与项目](./06-artifacts.md) | 产物两面：首页房间附件（Matrix 面）+ 项目页产物 rail（MFGraph 面） |
 | 07 | [知识库](./07-knowledge.md) | 四分类浏览、跨 Agent 搜索、2D/3D 知识图谱 |
 | 08 | [团队聊天](./08-chat.md) | 全部时间序、线程、房间管理、消息搜索 |
 | 09 | [审批](./09-approvals.md) | 插件内审批 + 宿主收件箱审批桥（@ 机制详解） |

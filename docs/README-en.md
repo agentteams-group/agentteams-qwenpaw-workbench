@@ -20,7 +20,7 @@ AgentTeams Workbench (`agentteams-qwenpaw-workbench`) is a **one-stop team colla
 | 03 | [Home](./03-home-en.md) | Collaboration overview, task dispatch, overview cards, pending approvals |
 | 04 | [Team management](./04-teams-en.md) | Teams / Users / Managers / Channels / Skill Center sub-tabs |
 | 05 | [Workflows](./05-workflows-en.md) | Events / Cards / Board / Topology views |
-| 06 | [Artifacts & projects](./06-artifacts-en.md) | Project artifacts (Controller as source of truth) + room attachments |
+| 06 | [Artifacts & projects](./06-artifacts-en.md) | The two artifact surfaces: home room attachments (Matrix) + project-page artifacts rail (MFGraph) |
 | 07 | [Knowledge base](./07-knowledge-en.md) | Four categories, cross-agent search, 2D/3D knowledge graph |
 | 08 | [Team chat](./08-chat-en.md) | Single timeline, threads, room management, message search |
 | 09 | [Approvals](./09-approvals-en.md) | In-plugin approvals + host inbox approval bridge (@ mechanism explained) |
