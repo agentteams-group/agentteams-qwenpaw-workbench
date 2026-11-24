@@ -774,6 +774,7 @@ function HomePage(props: HomePageProps) {
       <NewTaskWizard
         open={newTaskOpen}
         targets={newTaskTargets}
+        accessibleTeams={accessibleTeams}
         treeSource={treeSource}
         config={config}
         onDm={onDm}

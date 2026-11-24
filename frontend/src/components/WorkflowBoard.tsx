@@ -28,6 +28,7 @@ import {
   type TaskBoardFilter,
 } from "../workflowboard/filter";
 import { DagTopo } from "../workflowboard/DagTopo";
+import { TopologyView } from "../workflowboard/TopologyView";
 import { BoardColumnsView } from "../workflowboard/BoardView";
 import { TaskInspectionDrawer } from "../workflowboard/panels";
 import {
@@ -342,9 +343,17 @@ function WorkflowBoard(props: WorkflowBoardProps) {
           }
         />
       ) : (
-        <div style={{ color: t.textSecondary, fontSize: 12 }}>
-          {tr("暂无拓扑数据——本项目可能还在 planning（Coordinator 起草计划中），计划生成后请重试")}
-        </div>
+        <TopologyView
+          events={events}
+          project={topoEvent}
+          scope={l2Scoped ? "team" : "all"}
+          t={t}
+          tr={(k) => tr(k)}
+          onSelectProject={(runId) => onTopoRunChange?.(runId)}
+          onSelectTask={(taskId) =>
+            setInspect({ runId: topoEvent.runId, taskId })
+          }
+        />
       )}
       <WorkflowEventsTimeline projectId={topoEvent.runId} teamId={topoEvent.team_id} />
     </div>
