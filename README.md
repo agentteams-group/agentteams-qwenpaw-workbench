@@ -13,6 +13,8 @@ A team workbench for AgentTeams (HiClaw) clusters through QwenPaw: manage teams,
 
 ## 功能 Features
 
+顶栏 5 个 tab：首页 / 项目 / 看板 / 管理 / 通知（beta9.17 起；移动端底部快捷条同构五项）。
+
 | Tab | 能力 |
 | --- | --- |
 | 首页 | 团队/任务/Worker/产物/最近动态/集群负载概览 + 待审批卡片（房间审批源=Worker Tool Guard 真实队列，批准/拒绝发带 `@Worker` 的命令，v0.5.0-beta.12）+ 快捷操作 |

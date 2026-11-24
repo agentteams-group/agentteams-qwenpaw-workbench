@@ -9,7 +9,7 @@ AgentTeams Workbench (`agentteams-qwenpaw-workbench`) is a **one-stop team colla
 
 1. **Install**: `qwenpaw plugin install agentteams-qwenpaw-workbench-v0.5.2-beta2.zip` (see [Install & upgrade](./01-install-en.md))
 2. **Configure**: open the plugin page → Settings tab → default Matrix login mode (L2, no token); paste the admin token (L1) only if you need full management rights (see [5-minute quickstart](./02-quickstart-en.md))
-3. **Go**: home overview, dispatch a task, join a team room, handle approvals
+3. **Go**: home overview, dispatch a task, handle approvals; in the Projects tab join team rooms and track the current project's workflow and artifacts
 
 ## Feature docs
 
@@ -18,9 +18,9 @@ AgentTeams Workbench (`agentteams-qwenpaw-workbench`) is a **one-stop team colla
 | 01 | [Install & upgrade](./01-install-en.md) | Prerequisites, install / upgrade / uninstall, dual-version support |
 | 02 | [5-minute quickstart](./02-quickstart-en.md) | First-time setup, L1/L2 permission choice |
 | 03 | [Home](./03-home-en.md) | Collaboration overview, task dispatch, overview cards, pending approvals |
-| 04 | [Team management](./04-teams-en.md) | Teams / Users / Managers / Channels / Skill Center sub-tabs |
-| 05 | [Workflows](./05-workflows-en.md) | Events / Cards / Board / Topology views |
-| 06 | [Artifacts & projects](./06-artifacts-en.md) | The two artifact surfaces: home room attachments (Matrix) + project-page artifacts rail (MFGraph) |
+| 04 | [Team management](./04-teams-en.md) | The Manage tab's Team Management domain: team list (incl. Manager rows) / team topology / Worker·Manager detail / team settings (incl. team skills); adjacent People domain |
+| 05 | [Workflows](./05-workflows-en.md) | The Board tab (global task board + topology, two views) + the Projects tab right-rail "Workflow" sub-tab (current project's workflow) |
+| 06 | [Artifacts & projects](./06-artifacts-en.md) | The two artifact surfaces: home room attachments (Matrix) + the Projects tab right-rail "Artifacts" sub-tab (MFGraph) |
 | 07 | [Knowledge base](./07-knowledge-en.md) | Four categories, cross-agent search, 2D/3D knowledge graph |
 | 08 | [Team chat](./08-chat-en.md) | Single timeline, threads, room management, message search |
 | 09 | [Approvals](./09-approvals-en.md) | In-plugin approvals + host inbox approval bridge (@ mechanism explained) |
