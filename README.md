@@ -13,7 +13,7 @@ A team workbench for AgentTeams (HiClaw) clusters through QwenPaw: manage teams,
 
 ## 功能 Features
 
-顶栏 5 个 tab：首页 / 项目 / 看板 / 管理 / 通知（beta9.17 起；移动端底部快捷条同构五项）。
+顶栏 4 个 tab：首页 / 项目 / 管理 / 通知（beta9.19 起；beta9.17 曾为 5 tab 含「看板」，beta9.19 起任务看板移出顶层 = 首页「任务看板」卡入口的全屏覆盖层——工作流与任务看板是两个东西；移动端底部快捷条同构四项）。
 
 | Tab | 能力 |
 | --- | --- |
