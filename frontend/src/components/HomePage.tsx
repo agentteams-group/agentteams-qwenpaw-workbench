@@ -83,6 +83,10 @@ interface HomePageProps {
    *（跨团队 Manager 入口恒保留）。beta9.28 补声明——运行时 beta9.27 已透传，
    * 类型漏写导致 tsc 报错。 */
   accessibleTeams?: string[];
+  /** beta9.29：是否 L1（controllerAuth.admin || state==="matrix_l1"）。
+   * L1 绕过团队 ACL（authorizer.go RoleAdmin/RoleManager → full access）→
+   * 向导展示全量；L2 只展示 accessibleTeams 内团队。 */
+  isL1?: boolean;
   /** ：通知中心未读数（快捷入口角标）。 */
   inboxUnread?: number;
   /** ：全局搜索快捷入口（搜消息和群聊）。 */
@@ -779,6 +783,7 @@ function HomePage(props: HomePageProps) {
         open={newTaskOpen}
         targets={newTaskTargets}
         accessibleTeams={accessibleTeams}
+        isL1={isL1}
         treeSource={treeSource}
         config={config}
         onDm={onDm}
