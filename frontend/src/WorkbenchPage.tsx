@@ -697,9 +697,11 @@ export default function WorkbenchPage() {
     chatListToggleBtn,
     projSplitW,
     startProjSplitDrag,
+    leftColRef,
     railW,
     setRailWPersist,
     startRailSplitDrag,
+    railColRef,
   } = useWorkbenchChatLayout({
     t,
     tr,
@@ -1507,8 +1509,10 @@ export default function WorkbenchPage() {
       leftHidden={chatListHidden}
       leftWidth={projSplitW}
       onStartLeftDrag={startProjSplitDrag}
+      leftColRef={leftColRef}
       railWidth={railW}
       onStartRailDrag={startRailSplitDrag}
+      railColRef={railColRef}
       onRailWidthChange={setRailWPersist}
       leftToggle={chatListToggleBtn}
       onHideLeft={() => setChatListHiddenPersist(true)}
