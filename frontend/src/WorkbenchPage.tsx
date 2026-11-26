@@ -1582,6 +1582,7 @@ export default function WorkbenchPage() {
           initialSection={manageSection}
           onSectionChange={handleManageSectionChange}
           isAdmin={isAdmin}
+          controllerAuth={controllerAuth}
           renderKnowledge={() => <KnowledgeBase refreshTick={knowledgeTick} />}
           renderModels={() => <ModelsTab />}
           renderSelfCheck={() => (
