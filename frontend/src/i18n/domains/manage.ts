@@ -127,6 +127,16 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
     en: "Pick a worker node in the middle column to show details here",
   },
   "团队设置加载中…": { en: "Loading team settings…" },
+  // Worker/Manager lifecycle phase 标签（后端枚举值 → 可翻译键；phaseMeta 显示面用）。
+  "活跃": { en: "Active" },
+  "运行中": { en: "Running" },
+  "就绪": { en: "Ready" },
+  "等待中": { en: "Pending" },
+  "启动中": { en: "Starting" },
+  "失败": { en: "Failed" },
+  "错误": { en: "Error" },
+  "已停止": { en: "Stopped" },
+  "休眠中": { en: "Sleeping" },
   "Worker 级模型可单独改：当前 {n} 个 Worker 未分组。": {
     en: "Worker-level models can be changed individually: {n} worker(s) are ungrouped now.",
   },

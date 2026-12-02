@@ -50,9 +50,24 @@ const PHASE_COLOR: Record<string, string> = {
   Sleeping: "#999",
 };
 
+// phase 枚举值（后端 lifecycle 态）→ 可翻译标签键（值面保留原始枚举供比较；
+// 显示面走 DICT，zh 显中文 / en 显英文，替代此前直接透出后端英文枚举值）。
+const PHASE_LABELS: Record<string, string> = {
+  Active: "活跃",
+  Running: "运行中",
+  Ready: "就绪",
+  Pending: "等待中",
+  Starting: "启动中",
+  Failed: "失败",
+  Error: "错误",
+  Stopped: "已停止",
+  Sleeping: "休眠中",
+};
+
 export function phaseMeta(phase: string): { label: string; color: string } {
+  const key = PHASE_LABELS[phase];
   return {
-    label: phase || "?",
+    label: key ? translate(key) : phase || "?",
     color: PHASE_COLOR[phase] || "#999",
   };
 }
