@@ -51,6 +51,8 @@ import MdText from "./components/MdText";
 // 0.5.2-beta7.4：构建期嵌入仓库根 CHANGELOG 原始内容（?raw = vite 构建期
 // 内联；每次构建嵌入当时的 CHANGELOG——本版本条目自身即首个被嵌入者）。
 import changelogRaw from "../../CHANGELOG.md?raw";
+import changelogEnRaw from "../../CHANGELOG-en.md?raw";
+import { useLang } from "./i18n";
 import { PRIMARY, SelfCheckTab, WB_MAIN_CSS } from "./WorkbenchPageShared";
 import { useWorkbenchTheme } from "./WorkbenchPageTheme";
 import { useWorkbenchUi } from "./WorkbenchPageUi";
@@ -109,6 +111,8 @@ export function scopedMinWindowTops(
 
 export default function WorkbenchPage() {
   const { t, themeCfg, tr, pluginVersion, connectorVersion, buildVersion } = useWorkbenchTheme();
+  // beta9.85（缺陷 #19）：Changelog Modal 内容按 locale 选文档（zh = CHANGELOG.md / en = CHANGELOG-en.md）。
+  const lang = useLang();
 
   const [config, setConfig] = React.useState<WorkbenchConfig | null>(null);
  // config 稳定镜像 ref——refreshConfig（deps=[]）
@@ -1723,7 +1727,7 @@ export default function WorkbenchPage() {
           onCancel={() => setChangelogOpen(false)}
         >
           <div style={{ maxHeight: "62vh", overflowY: "auto", paddingRight: 8 }}>
-            <MdText text={changelogRaw} maxLength={100000} />
+            <MdText text={lang === "en" ? changelogEnRaw : changelogRaw} maxLength={100000} />
           </div>
         </antd.Modal>
         <div style={{ flex: 1 }} />
