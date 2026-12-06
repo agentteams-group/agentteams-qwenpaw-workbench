@@ -534,6 +534,23 @@ def build_matrix_router() -> APIRouter:
                     status_code=400, detail="无法确定 homeserver 域名，请填完整 MXID"
                 )
             target = f"@{target}:{server}"
+        # Registered Leader DM lookup (root-cause fix of the 403
+        # family): when the target is a team leader with a
+        # controller-registered DM room, reuse it directly
+        # (created=False) instead of spawning an ad-hoc room. Ad-hoc
+        # DM rooms cannot register tasks controller-side (403 "task
+        # source or Leader route unavailable"); the registered room
+        # is the intake surface. Lookup failure degrades to the
+        # legacy create_dm path below.
+        registered_room = await _registered_leader_dm_room(cfg, target)
+        if registered_room:
+            return {
+                "ok": True,
+                "target": target,
+                "room_id": registered_room,
+                "created": False,
+            }
+
         try:
             # to_thread（同步 httpx，最长 20s）。
             result = await asyncio.to_thread(
@@ -639,6 +656,10 @@ def build_matrix_router() -> APIRouter:
                 if str(ev.get("sender") or "") != sender:
                     continue
                 content = ev.get("content") or {}
+                # 协议内部投影（assistant_digest 等 agent 调度输入）不是聊天内容。
+                from ..sync_watcher import is_agent_internal_projection
+                if is_agent_internal_projection(content):
+                    continue
                 body = str(content.get("body") or "")
                 if not body:
                     continue
@@ -1067,6 +1088,22 @@ dictionary"），纯传输头问题。仅 body 完全非 JSON 才 400。
         if level == "all":
             return await selfcheck.run_all(cfg)
         raise HTTPException(status_code=400, detail="unknown level (l0-l4/all)")
+
+    @router.get("/member-audit")
+    async def member_audit(audit: bool = False) -> Dict[str, Any]:
+        """OBS-4 a+ 纵深防御：房间成员数缓存 vs /joined_members 抽样对账。
+
+        audit=1 → 立即跑一轮（只读、限流、最多 200 房）；返回 last-run 摘要
+        （checked/drift/items/runs/error）。drift>0 时见后端日志 warning。
+        """
+        from .. import sync_watcher as _sync_watcher
+
+        state = (
+            await _sync_watcher.run_member_audit()
+            if audit
+            else _sync_watcher.member_audit_state()
+        )
+        return {"ok": True, "member_audit": state}
 
     @router.get("/media/proxy")
     async def proxy_direct_url(url: str) -> Response:

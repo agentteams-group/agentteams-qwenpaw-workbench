@@ -310,7 +310,7 @@ function TeamListPane({
                             whiteSpace: "nowrap",
                           }}
                         >
-                          {row.name}
+                          {tr(row.name)}
                         </span>
                         <SessionDot state={leaderState} />
                       </span>
@@ -625,7 +625,7 @@ function TeamTopologyPane({
             minWidth: 0,
           }}
         >
-          {teamName}
+          {tr(teamName)}
         </span>
         <span style={{ fontSize: 12, color: t.textSecondary, flexShrink: 0 }}>
           {tr("成员")} {team.workers.length}

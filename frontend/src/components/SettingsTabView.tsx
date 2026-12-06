@@ -1203,7 +1203,7 @@ export function SettingsTabView(props: {
         <>
         <div>
           <div style={{ fontWeight: 600, marginBottom: 4 }}>
-            Matrix 地址（必填至少一个）
+            {tr("Matrix 地址（必填至少一个）")}
             <EffectiveBadge url={config?.effective?.matrix} label={tr("当前")} />
           </div>
           <antd.Input
@@ -1976,8 +1976,8 @@ export function SettingsTabView(props: {
               checked={sglangEnabled}
               aria-label={tr("集群负载（可选模块）")}
               onChange={setSglangEnabled}
-              checkedChildren="开启"
-              unCheckedChildren="关闭"
+              checkedChildren={tr("开启")}
+              unCheckedChildren={tr("关闭")}
             />
           </div>
           {/* SGLang 双地址（内网/外网）——与 Matrix/Controller 同款：

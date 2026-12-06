@@ -5,6 +5,7 @@ import { requestJson } from "../shared";
 import { translate } from "../../i18n";
 import { cachedRequest, invalidateTags } from "../../requestCache";
 import { FILE_REFS_CONTENT_KEY, parseFileRefs } from "../../lib/file-refs";
+import { isAgentInternalProjection } from "../../lib/coordinationProjection";
 import type { FileRef } from "../../lib/file-refs";
 import {
   parseAgentExecution,

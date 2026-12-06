@@ -8,7 +8,6 @@ import {
 } from "./icons";
 import WorkerSessionDot from "./WorkerSessionDot";
 import MemberStrip from "./MemberStrip";
-import { ChatSwitcher } from "./ChatSwitcher";
 import { type WorkerSessionState } from "../workerSessionState";
 import {PRIMARY } from "./RoomChatShared";
 import { resolveAttentionRoom } from "../api";
@@ -30,9 +29,6 @@ export function RoomChatHeader(props: { p: RoomChatProps; c: RoomChatCoreState }
     workerMxids,
     workerSessionByMxid,
     onOpenProjectFiles,
-    rooms,
-    teams,
-    onSwitchRoom,
   } = p;
   const {
     setDraft,
