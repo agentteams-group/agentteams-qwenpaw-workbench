@@ -178,6 +178,7 @@ function ManagePage(props: ManagePageProps) {
   const t = useThemeColors();
   const tr = useT();
   const { initialSection, onSectionChange, isAdmin, controllerAuth } = props;
+  const canManage = !!isAdmin || (controllerAuth?.state === "matrix_scoped" && (controllerAuth.permissionLevel ?? 3) <= 2);
   const nav = useManageNav(initialSection);
   // 域变更统一走 tracked（内部 state + 上抛 WorkbenchPage 持久化）。
   const { setSection: navSetSection } = nav;

@@ -883,6 +883,7 @@ export default function WorkerDetailPane({
       <ResourceCards
         worker={worker}
         hasToken={hasToken}
+        canManage={canManage}
         onOpenSettings={onOpenSettings}
       />
     </div>
