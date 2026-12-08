@@ -255,6 +255,18 @@ function HomePage(props: HomePageProps) {
       sglangAliveRef.current = false;
     };
   }, []);
+  // Backend-missing guard: when the optional load module is configured but the
+  // gateway does not expose it (404), polling forever only repeats failing
+  // requests. Stop on the first missing-endpoint response, or after three
+  // consecutive failures; re-arm when the config flips.
+  const sgFailRef = React.useRef(0);
+  const sgStoppedRef = React.useRef(false);
+  const [sglangStopped, setSglangStopped] = React.useState(false);
+  React.useEffect(() => {
+    sgFailRef.current = 0;
+    sgStoppedRef.current = false;
+    setSglangStopped(false);
+  }, [sglangEnabled]);
   // 自适应节奏（与 OpsPanel 同名卡对齐，14.26 修复）：负载在变=1s 快档
   // （实时感），连续 2 周期不变（空闲）=5s 慢档。15s 慢档是「15s 一帧」
   // 被感知为「刷新慢几乎不刷」的真凶（14.26 在 OpsPanel 侧实证 15s→5s；
@@ -307,7 +319,7 @@ function HomePage(props: HomePageProps) {
     // 自适应节奏（getter 档；sgCadenceRef 在
     // pullSglang 内按 ranks 指纹切 1s/5s）。
     intervalMs: () => sgCadenceRef.current,
-    active: homeActive && sglangEnabled,
+    active: homeActive && sglangEnabled && !sglangStopped,
     minPokeMs: 800,
     // 失败退避封顶 15s（1s→2s→4s→8s→15s；恢复成功即回快档）。
     backoffMaxMs: SG_FAIL_MS,
