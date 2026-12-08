@@ -184,7 +184,7 @@ const Qv="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20xmlns
         @media (hover: none) {
           .wb-main .wb-hover-only-action { opacity: 1 !important; }
         }
-        /* 7) tab \u680F\u6A2A\u6EDA\u6E10\u9690\uFF08P1\uFF09\uFF1A11 tab \u7A84\u5C4F\u53EA\u88C5 ~4 \u4E2A\uFF0C\u53EF\u6EDA\u4F46\u65E0
+        /* 7) tab \u680F\u6A2A\u6EDA\u6E10\u9690\uFF1A11 tab \u7A84\u5C4F\u53EA\u88C5 ~4 \u4E2A\uFF0C\u53EF\u6EDA\u4F46\u65E0
   \u89C6\u89C9\u63D0\u793A \u2192 mask-image \u8FB9\u7F18\u6E10\u53D8\uFF08\u4E1A\u754C scroll-fade \u7684\u517C\u5BB9\u7248\u2014\u2014
   animation-timeline iOS Safari \u652F\u6301\u592A\u665A\uFF09\u3002JS scroll \u4E8B\u4EF6\u5207\u56DB\u6001\uFF1A
   both=\u4E24\u4FA7\u53EF\u6EDA / l=\u4EC5\u5DE6\u53EF\u6EDA\uFF08\u5DF2\u6EDA\u5230\u6700\u53F3\uFF09/ r=\u4EC5\u53F3\u53EF\u6EDA\uFF08\u6700\u5DE6\uFF09/
@@ -205,7 +205,7 @@ const Qv="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20xmlns
           -webkit-mask-image: none;
           mask-image: none;
         }
-        /* 8) \u8868\u683C\u53F3\u7F18\u6E10\u9690\uFF08P3\uFF09\uFF1AWbTableFade \u5305\u88C5\u5668\u6302\u7C7B\u2014\u2014\u7A84\u5C4F\u4E0B
+        /* 8) \u8868\u683C\u53F3\u7F18\u6E10\u9690\uFF1AWbTableFade \u5305\u88C5\u5668\u6302\u7C7B\u2014\u2014\u7A84\u5C4F\u4E0B
   scroll.x \u8868\u683C\u6052\u53EF\u6A2A\u6EDA\uFF0C\u53F3\u7F18 16px \u7070\u900F\u660E\u6E10\u53D8\u63D0\u793A\u300C\u8FD8\u6709\u66F4\u591A\u300D\uFF1B
   bottom \u7559 17px \u4E0D\u76D6\u6A2A\u6EDA\u6761\u3002\u7070\u900F\u660E\uFF08128 \u7CFB 12%\uFF09\u53CC\u4E3B\u9898\u901A\u7528\u3002 */
         .wb-main .wb-table-fade-r { position: relative; }
