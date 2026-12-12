@@ -37,6 +37,7 @@ export type ManageSection =
   | "settings"
   | "artifacts"
   | "external"
+  | "codingruns"
   | "skills";
 export type TeamView = "list" | "topology" | "worker" | "settings";
 export type CrdView = "list" | "human" | "team" | "worker";
@@ -108,6 +109,7 @@ export const FULL_PAGE_SECTIONS: readonly ManageSection[] = [
   "settings",
   "artifacts",
   "external",
+  "codingruns",
   "skills",
 ];
 
