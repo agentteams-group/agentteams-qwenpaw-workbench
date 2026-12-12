@@ -263,6 +263,13 @@ def _is_controller_file_io(method: str, path: str) -> bool:
     )
 
 
+def _is_controller_slow_write(method: str, path: str) -> bool:
+    """Controller 同步慢写判定：coding-cli settings PUT（及 install 启动）。
+    纯函数（method+path 无副作用）便于单测；调用方以 target == "controller" 门控。"""
+    m = (method or "").upper()
+    return m in ("PUT", "POST") and "/coding-cli" in (path or "")
+
+
 def _rewrite_location(
     location: str, target: Optional[str], base: Optional[str]
 ) -> str:
@@ -962,7 +969,14 @@ def build_approval_router(kb_shared: Dict[str, Any]) -> APIRouter:
                                 and _is_controller_file_io(
                                     request.method, full_path
                                 )
-                                else _PROXY_TIMEOUT
+                                else (
+                                    _CLI_WRITE_TIMEOUT
+                                    if target == "controller"
+                                    and _is_controller_slow_write(
+                                        request.method, full_path
+                                    )
+                                    else _PROXY_TIMEOUT
+                                )
                             )
                         )
                         async with GatedAsyncClient(
