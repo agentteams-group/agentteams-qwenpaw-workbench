@@ -642,6 +642,7 @@ def build_router() -> APIRouter:
     # 固定路径须在 catch-all 之前）。
     router.include_router(admin_api.build_admin_router())
     router.include_router(matrix_api.build_matrix_router())
+    router.include_router(projects_api.build_projects_router())
     _kb_router, _kb_shared = kb_api.build_kb_router(
         _kb_ws_cache, _kb_docker_ok_cache, _kb_inflight
     )
