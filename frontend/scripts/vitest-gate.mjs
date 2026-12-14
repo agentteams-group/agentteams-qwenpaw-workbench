@@ -73,6 +73,7 @@ const FILE_TIMEOUT_MS = Number(process.env.QC_VITEST_FILE_TIMEOUT_MS) || 120_000
 
 const DEFAULT_FILES = [
   "tests/chat-inline-worker-runs.vitest.test.ts",
+  "tests/chat-catchup.vitest.test.ts",
   "tests/chat-replace-aggregate.vitest.test.ts",
   "tests/chat-render2.vitest.test.ts",
   "tests/chat-run-blocks.vitest.test.ts",
