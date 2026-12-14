@@ -41,10 +41,11 @@ import NotificationCenter from "./components/NotificationCenter";
 import WorkerChats from "./components/WorkerChats";
 import ManagePage from "./manage/ManagePage";
 import SkillCenter from "./components/SkillCenter";
+import JoinSection from "./components/JoinSection";
 import type { ManageSectionRequest } from "./manage/useManageNav";
 import { AttentionDecisionModal } from "./components/AttentionDecisionModal";
 import ControllerTokenGate from "./components/ControllerTokenGate";
-import { TeamIcon, HomeIcon, MessageIcon, BellIcon, SearchIcon, FolderIcon, TargetIcon, TopologyIcon } from "./components/icons";
+import { TeamIcon, HomeIcon, MessageIcon, BellIcon, SearchIcon, FolderIcon, TargetIcon, TopologyIcon, DoorIcon } from "./components/icons";
 import KnowledgeBase from "./components/KnowledgeBase";
 import ModelsTab from "./ModelsTab";
 import { WbTooltip } from "./components/WbTooltip";
@@ -1690,8 +1691,8 @@ export default function WorkbenchPage() {
     </div>
   );
 
-  // P0-5：顶栏 4 tab 标签（窄屏收紧图标/间距，保证 390px 下四项全可见
-  // ——旧 10 tab 横向滚动语义不再需要，4 项应一屏放下）。
+  // 顶栏 5 tab 标签（首页/项目/管理/接入纳管/通知）；接入/纳管面向本机
+  // QwenPaw 助手，不是人类 L1/L2 登录入口。窄屏下 tab 栏可横向滚动。
   const tabLabel = (
     Icon: React.ComponentType<{ size?: number }>,
     label: string,
@@ -2053,11 +2054,12 @@ export default function WorkbenchPage() {
         }}
       >
         {[
-          // beta9.19 F2：顶栏 4 tab——任务看板移出顶层 = 首页入口独立页（beta9.20）
-          // （HomePage「任务看板」卡 + resolveTabRoute("board") 迁移）。
+          // beta9.19 F2：任务看板移出顶层 = 首页入口独立页（beta9.20）；
+          // .290 新增「接入/纳管」用户入口（本机 QwenPaw 助手绑定）。
           { key: "home", label: tabLabel(HomeIcon, tr("首页")) },
           { key: "projects", label: tabLabel(FolderIcon, tr("项目")) },
           { key: "team", label: tabLabel(TeamIcon, tr("管理")) },
+          { key: "join", label: tabLabel(DoorIcon, tr("接入/纳管")) },
           { key: "inbox", label: tabLabel(BellIcon, tr("通知")) },
         ]
           .map((item) => {
@@ -2224,6 +2226,11 @@ export default function WorkbenchPage() {
           },
           { key: "projects", label: tr("项目"), children: projectTabChildren },
           { key: "team", label: tr("管理"), children: teamTabChildren },
+          {
+            key: "join",
+            label: tr("接入/纳管"),
+            children: <JoinSection />,
+          },
           {
             key: "inbox",
             label: (
