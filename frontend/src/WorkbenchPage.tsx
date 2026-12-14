@@ -690,6 +690,8 @@ export default function WorkbenchPage() {
 
   const {
     handleSend,
+    handleRetryFailed,
+    handleRemoveFailed,
     handleSendApproval,
     handleSendAddressed,
     handleReact,
@@ -1247,6 +1249,8 @@ export default function WorkbenchPage() {
       onSendFiles={handleSendFiles}
       onSendEdit={handleSendEdit}
       onRedact={handleRedact}
+      onRetryFailed={handleRetryFailed}
+      onRemoveFailed={handleRemoveFailed}
       onLeaveRoom={handleLeaveRoom}
       onRoomArchived={handleRoomArchived}
       onRenameRoom={handleRenameRoom}
