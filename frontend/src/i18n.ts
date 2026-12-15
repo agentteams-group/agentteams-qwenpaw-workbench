@@ -42,6 +42,7 @@ const DICT: Record<string, { en: string; zh?: string }> = {
   ...workerDict,
   ...workflowDict,
   ...kanbanDict,
+  ...runtimeConfigDict,
   ...missingDict,
 };
 
