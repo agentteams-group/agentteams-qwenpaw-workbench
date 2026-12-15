@@ -36,6 +36,10 @@ import {
   WrenchIcon,
 } from "../components/icons";
 import type { ManageSection } from "./useManageNav";
+import {
+  isManageSectionHiddenByCapabilities,
+  type ControllerCapabilities,
+} from "../lib/controllerCapabilities";
 
 const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;
