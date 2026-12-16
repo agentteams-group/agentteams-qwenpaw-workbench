@@ -11,6 +11,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from .. import config as config_mod, selfcheck
+from .. import workspace_files_policy
 from ..dial_gate import GatedAsyncClient, should_failover_status
 from ..router import (
     CONTROLLER_ALLOWED_PREFIXES,
