@@ -49,6 +49,7 @@ import { QuickBtn } from "./HomePageQuick";
 import { ApprovalsCard } from "./HomePageApprovals";
 import { SglangCard } from "./HomePageSglang";
 import { NewTaskWizard } from "./HomePageNewTask";
+import { TeamAssistantModal } from "./TeamAssistantModal";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -510,6 +511,13 @@ function HomePage(props: HomePageProps) {
             desc={tr("检查连接与自检")}
             onClick={() => onGotoTab("settings")}
           />
+          <QuickBtn
+            icon={<BotIcon size={20} />}
+            label={tr("问本机助手")}
+            desc={tr("QwenPaw 宿主联动：调用本机 Agent 查询团队/项目/任务状态")}
+            testId="home-quick-assistant"
+            onClick={() => setAssistantOpen(true)}
+          />
         </div>
       </div>
 
@@ -827,6 +835,11 @@ function HomePage(props: HomePageProps) {
       </antd.Row>
 
       
+
+      <TeamAssistantModal
+        open={assistantOpen}
+        onClose={() => setAssistantOpen(false)}
+      />
 
       <NewTaskWizard
         open={newTaskOpen}
