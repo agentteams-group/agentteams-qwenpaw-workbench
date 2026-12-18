@@ -410,6 +410,7 @@ export default function WorkbenchPage() {
     setActiveRoom,
     initialUi,
     refreshMessages,
+    presetDisplayedRoom,
     setWorkerTree,
     setTreeSource,
     setSpawnLoading,

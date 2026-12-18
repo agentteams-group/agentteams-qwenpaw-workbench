@@ -95,6 +95,8 @@ export interface WorkbenchPageDataCtx {
   setActiveRoom: React.Dispatch<React.SetStateAction<TeamRoom | null>>;
   initialUi: React.MutableRefObject<{ tab?: string; roomId?: string; wfView?: string; wfTopo?: string } | null>;
   refreshMessages: (room: TeamRoom, silent?: boolean) => Promise<void>;
+  /** 开房间前同步预置跨房守卫镜像（恢复上次房间也必须走）。 */
+  presetDisplayedRoom: (roomId: string) => void;
   setWorkerTree: React.Dispatch<React.SetStateAction<WorkerTreeTeam[]>>;
   setTreeSource: (v: string) => void;
   setSpawnLoading: (v: boolean) => void;
@@ -276,6 +278,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
             // 缓存被浅页覆盖：上会话翻过的深历史在恢复瞬间蒸发，游标
             // 回退假死家族）。refreshMessages = 缓存即时显示 + 合并 +
             // 首窗游标 + 预取起步，一条路径全语义。
+            presetDisplayedRoom(saved.room_id);
             void refreshMessages(saved);
           }
         }
