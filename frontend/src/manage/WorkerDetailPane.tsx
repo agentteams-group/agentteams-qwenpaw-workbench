@@ -336,6 +336,7 @@ export default function WorkerDetailPane({
   // 失败 → 502（后端文本原样透出）；容器不存在 → 仍 Restarting
   //（控制器 reconcile 拉起），UI 无需特殊分支。
   const handleRestart = React.useCallback(() => {
+    if (externalManaged) return;
     antd.Modal.confirm({
       title: tr("重启 Worker {name}？", { name: displayName }),
       content: tr("停止并重新启动容器：运行中的进程重新读配置；进行中的任务会被中断。"),
@@ -356,7 +357,7 @@ export default function WorkerDetailPane({
         }
       },
     });
-  }, [worker.name, onRefreshAdmin, tr]);
+  }, [worker.name, onRefreshAdmin, tr, externalManaged]);
 
   const handleModelSave = React.useCallback(
     async (
@@ -398,7 +399,7 @@ export default function WorkerDetailPane({
                 t: modelVerdictText(tr, vd, m, union.candidates),
               })
             : tr(modelSaveCopyKey(worker.runtime));
-        if (modelSaveNeedsRestart(worker.runtime)) {
+        if (modelSaveNeedsRestart(worker.runtime) && !externalManaged) {
           // Pi 等模型在 Worker 重启后生效：保留重启提示并给出「立即重启」动作
           //（pending 语义由运行配置面的 pendingRestart 提供）。
           antd.message.success({
@@ -447,11 +448,13 @@ export default function WorkerDetailPane({
       provBaseline,
       provDetail.loading,
       handleRestart,
+      externalManaged,
     ],
   );
 
   const handleLifecycle = React.useCallback(
     async (action: "wake" | "sleep") => {
+      if (externalManaged) return;
       setActing(action);
       try {
         await postController(`/workers/${encodeURIComponent(worker.name)}/${action}`);
@@ -467,7 +470,7 @@ export default function WorkerDetailPane({
         setActing(null);
       }
     },
-    [worker.name, onRefreshAdmin, tr],
+    [worker.name, onRefreshAdmin, tr, externalManaged],
   );
 
   // 重启（#1473）：POST /workers/{name}/restart（authz=wake）；停容器
@@ -499,6 +502,7 @@ export default function WorkerDetailPane({
   // 拉起就绪：ensure-ready（任意失败回落 ready，旧控制器版本门）；
   // 双 404 = 老控制器两路由皆无 → 隐藏按钮（能力降级，不报错）。
   const handleEnsureReady = React.useCallback(async () => {
+    if (externalManaged) return;
     setActing("ensureReady");
     try {
       await ensureWorkerReadyWithFallback(worker.name);
@@ -515,7 +519,7 @@ export default function WorkerDetailPane({
     } finally {
       setActing(null);
     }
-  }, [worker.name, onRefreshAdmin, tr]);
+  }, [worker.name, onRefreshAdmin, tr, externalManaged]);
 
   const tag = imageTag(worker.image);
 
