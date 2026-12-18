@@ -39,6 +39,18 @@
         "description": "Query AgentTeams team status (rooms/members/worker tree) for the current user",
         "icon": "🏢",
         "requires_config": true
+      },
+      {
+        "name": "agentteams_qwenpaw_workbench_memory",
+        "description": "Read AgentTeams memory anchors/entries for the bound external assistant",
+        "icon": "🧠",
+        "requires_config": true
+      },
+      {
+        "name": "agentteams_qwenpaw_workbench_knowledge",
+        "description": "Read AgentTeams knowledge scopes/tree for the bound external assistant",
+        "icon": "📚",
+        "requires_config": true
       }
     ]
   }
