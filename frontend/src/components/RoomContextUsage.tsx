@@ -1,4 +1,4 @@
-// 会话上下文用量 / 压缩 / 取消（Controller 1.3.0、Dashboard #390）。
+// 会话上下文用量 / 压缩 / 取消（Controller 1.3.0、Dashboard #380/#390）。
 //
 // 环放在输入框左侧：阈值 <50% 绿 / ≥50% 黄 / ≥65% 橙 / ≥80% 红；群聊取
 // 房间内已知 Agent 的最大占比 + people glyph。刷新时机 = 进房、回复完成
@@ -15,11 +15,14 @@ import {
   type TeamRoom,
 } from "../api";
 import {
+  compactContextTokens,
   contextNeedsPoll,
+  contextPercentLabel,
   contextRatio,
   contextRingColor,
   contextStatusKey,
   pickRoomAgents,
+  shouldRetryUnavailableContext,
 } from "../lib/chatContext";
 import { useT } from "../i18n";
 import { useThemeColors } from "../theme";
@@ -34,10 +37,6 @@ interface Row {
   agent: RoomAgentIdentity;
   usage: ChatContextUsage | null;
   error: string;
-}
-
-function fmtTokens(n: number): string {
-  return n.toLocaleString("en-US");
 }
 
 function ContextRing({
@@ -102,6 +101,13 @@ export default function RoomContextUsage({
   const genRef = React.useRef(0);
   const rowsRef = React.useRef<Row[]>([]);
   rowsRef.current = rows;
+  const replyRetryRef = React.useRef<number | null>(null);
+  const clearReplyRetry = React.useCallback(() => {
+    if (replyRetryRef.current !== null) {
+      window.clearTimeout(replyRetryRef.current);
+      replyRetryRef.current = null;
+    }
+  }, []);
 
   // 返回 true=至少一路成功/跳过，false=全部失败（交给 usePoller 退避，F11）。
   const loadUsages = React.useCallback(
@@ -143,6 +149,7 @@ export default function RoomContextUsage({
   React.useEffect(() => {
     genRef.current += 1;
     const gen = genRef.current;
+    clearReplyRetry();
     setRows([]);
     setConfirmId("");
     setActionError("");
@@ -160,20 +167,36 @@ export default function RoomContextUsage({
     return () => {
       alive = false;
     };
-  }, [roomId, memberKey, loadUsages]);
+  }, [roomId, memberKey, loadUsages, clearReplyRetry]);
+
+  React.useEffect(() => () => clearReplyRetry(), [clearReplyRetry]);
 
   // 回复完成（sending true→false）后刷新一次。
   const prevSending = React.useRef(!!sending);
   React.useEffect(() => {
     const was = prevSending.current;
     prevSending.current = !!sending;
-    if (was && !sending && roomId && rowsRef.current.length > 0) {
-      void loadUsages(
-        rowsRef.current.map((r) => r.agent),
-        genRef.current,
-      );
+    if (sending) {
+      clearReplyRetry();
+      return;
     }
-  }, [sending, roomId, loadUsages]);
+    if (!was || !roomId || rowsRef.current.length === 0) return;
+    const gen = genRef.current;
+    const agents = rowsRef.current.map((r) => r.agent);
+    void loadUsages(agents, gen).then((results) => {
+      if (!results || gen !== genRef.current) return;
+      if (!shouldRetryUnavailableContext(results)) return;
+      clearReplyRetry();
+      replyRetryRef.current = window.setTimeout(() => {
+        replyRetryRef.current = null;
+        if (gen !== genRef.current) return;
+        void loadUsages(
+          rowsRef.current.map((r) => r.agent),
+          gen,
+        );
+      }, 1000);
+    });
+  }, [sending, roomId, loadUsages, clearReplyRetry]);
 
   const pending = rows.some((r) => contextNeedsPoll(r.usage?.status));
   // 排队/压缩中且面板可见时每 3s 轮询（旧 setInterval → usePoller，P2-7/
@@ -272,9 +295,9 @@ export default function RoomContextUsage({
             {agentRatio != null && row.usage ? (
               <div style={{ marginTop: 2 }}>
                 {tr("已用 {u} / 窗口 {w}（{p}%）", {
-                  u: fmtTokens(row.usage.used_tokens || 0),
-                  w: fmtTokens(row.usage.window_tokens || 0),
-                  p: String(Math.round(agentRatio * 100)),
+                  u: compactContextTokens(row.usage.used_tokens || 0),
+                  w: compactContextTokens(row.usage.window_tokens || 0),
+                  p: contextPercentLabel(agentRatio).replace(/%$/, ""),
                 })}
               </div>
             ) : null}
@@ -283,7 +306,7 @@ export default function RoomContextUsage({
                 {tr("该运行时暂不支持会话上下文查询/压缩")}
               </div>
             ) : null}
-            {st === "unavailable" ? (
+            {st === "unavailable" && agentRatio == null ? (
               <div style={{ color: t.textSecondary, marginTop: 2 }}>
                 {tr("暂无可用会话样本")}
               </div>
