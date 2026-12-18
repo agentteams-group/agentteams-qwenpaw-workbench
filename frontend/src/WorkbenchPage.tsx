@@ -711,6 +711,8 @@ export default function WorkbenchPage() {
     refreshRooms,
     refreshWorkflow,
     setRooms,
+    setActiveRoom,
+    rooms,
     messagesRef,
     setMessages,
     matrixUserId: config?.matrix?.user_id,

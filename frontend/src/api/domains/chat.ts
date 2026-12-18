@@ -147,6 +147,7 @@ export interface RoomMessage {
 export type RunToolStatus = "pending" | "running" | "succeeded" | "failed";
 
 export type RunErrorKind = "cancelled" | "failed" | "quiet";
+export type RunEndKind = "completed" | RunErrorKind;
 
 export interface RunBlockThinking {
   type: "thinking";
@@ -197,12 +198,20 @@ export interface RunBlockError {
   title: string;
 }
 
+export interface RunBlockEnd {
+  type: "end";
+  kind: RunEndKind;
+  title: string;
+}
+
+export type RunEndingBlock = RunBlockError | RunBlockEnd;
+
 export type RunBlock =
   | RunBlockThinking
   | RunBlockText
   | RunBlockToolCall
   | RunBlockConfirmation
-  | RunBlockError;
+  | RunEndingBlock;
 
 /** 运行时块信封的 content 键。 */
 export const RUN_BLOCK_CONTENT_KEY = "org.agentteams.run";
@@ -215,6 +224,7 @@ const RUN_TOOL_STATUSES: RunToolStatus[] = [
 ];
 
 const RUN_ERROR_KINDS: RunErrorKind[] = ["cancelled", "failed", "quiet"];
+const RUN_END_KINDS: RunEndKind[] = ["completed", ...RUN_ERROR_KINDS];
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
@@ -341,14 +351,20 @@ function normalizeV1Block(raw: unknown): RunBlock | null {
           : {}),
       };
     }
-    case "error":
-      if (!RUN_ERROR_KINDS.includes(raw.kind as RunErrorKind)) return null;
-      if (!isNonEmptyString(raw.title)) return null;
-      return {
-        type: "error",
-        kind: raw.kind as RunErrorKind,
-        title: raw.title,
-      };
+    case "end":
+    case "error": {
+      const type = raw.type;
+      const nested = isRecord(raw.payload) ? raw.payload : undefined;
+      const kind = raw.kind ?? nested?.kind;
+      const title = raw.title ?? raw.message ?? nested?.title;
+      if (!isNonEmptyString(title)) return null;
+      if (type === "end") {
+        if (!RUN_END_KINDS.includes(kind as RunEndKind)) return null;
+        return { type, kind: kind as RunEndKind, title };
+      }
+      if (!RUN_ERROR_KINDS.includes(kind as RunErrorKind)) return null;
+      return { type, kind: kind as RunErrorKind, title };
+    }
     default:
       return null;
   }
