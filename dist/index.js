@@ -4389,8 +4389,8 @@ void main() {
 `)+`
 `+y);const x=b+g+o,E=b+y+s,S=q$(a,a.VERTEX_SHADER,x),w=q$(a,a.FRAGMENT_SHADER,E);a.attachShader(f,S),a.attachShader(f,w),n.index0AttributeName!==void 0?a.bindAttribLocation(f,0,n.index0AttributeName):n.hasPositionAttribute===!0&&a.bindAttribLocation(f,0,"position"),a.linkProgram(f);function C(_){if(t.debug.checkShaderErrors){const A=a.getProgramInfoLog(f)||"",T=a.getShaderInfoLog(S)||"",I=a.getShaderInfoLog(w)||"",R=A.trim(),L=T.trim(),z=I.trim();let O=!0,P=!0;if(a.getProgramParameter(f,a.LINK_STATUS)===!1)if(O=!1,typeof t.debug.onShaderError=="function")t.debug.onShaderError(a,f,S,w);else{const D=K$(a,S,"vertex"),U=K$(a,w,"fragment");Ea("WebGLProgram: Shader Error "+a.getError()+" - VALIDATE_STATUS "+a.getProgramParameter(f,a.VALIDATE_STATUS)+`
 
-Material Name: `+_.name+`
-Material Type: `+_.type+`
+Material Name: `+C.name+`
+Material Type: `+C.type+`
 
 Program Info Log: `+R+`
 `+D+`
