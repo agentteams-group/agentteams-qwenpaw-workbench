@@ -1161,9 +1161,11 @@ export async function sendRoomFile(
     msgtype: "m.file" | "m.image";
     mimetype?: string;
     size?: number;
+    extraContent?: Record<string, unknown>;
   },
 ): Promise<{ event_id: string }> {
   const content: Record<string, unknown> = {
+    ...(opts.extraContent || {}),
     msgtype: opts.msgtype,
     body: opts.filename,
     url: opts.mxcUri,
