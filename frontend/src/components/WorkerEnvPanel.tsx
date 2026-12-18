@@ -158,12 +158,14 @@ function WorkerEnvPanel({
   const [saving, setSaving] = React.useState(false);
   const [msg, setMsg] = React.useState<{ ok: boolean; text: string } | null>(null);
   // 网关探测（model / mcp 两路各自独立状态）。
-  const [probeBusy, setProbeBusy] = React.useState<"" | "model" | "mcp">("");
+  const [probeBusy, setProbeBusy] = React.useState<"" | "model" | "mcp" | "health">("");
   const [probeMcpSel, setProbeMcpSel] = React.useState<string>(
     () => worker.mcpServers?.[0]?.name ?? "",
   );
   /** 修复网关授权（幂等 bind；排障用）。 */
   const [authBusy, setAuthBusy] = React.useState(false);
+  // Harness 健康报告（GET /workers/{name}/health；旧 Controller 404 → null）。
+  const [healthReport, setHealthReport] = React.useState<WorkerHealthReport | null>(null);
   const [probeRes, setProbeRes] = React.useState<{
     kind: "model" | "mcp";
     ok: boolean;
