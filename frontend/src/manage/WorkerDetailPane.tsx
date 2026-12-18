@@ -323,7 +323,7 @@ export default function WorkerDetailPane({
   //（控制器 reconcile 拉起），UI 无需特殊分支。
   const handleRestart = React.useCallback(() => {
     antd.Modal.confirm({
-      title: tr("重启 Worker {name}？", { name: worker.name }),
+      title: tr("重启 Worker {name}？", { name: displayName }),
       content: tr("停止并重新启动容器：运行中的进程重新读配置；进行中的任务会被中断。"),
       okText: tr("重启"),
       cancelText: tr("取消"),
@@ -331,7 +331,7 @@ export default function WorkerDetailPane({
         setActing("restart");
         try {
           await restartWorker(worker.name);
-          antd.message.success(tr("{name} 重启中", { name: worker.name }));
+          antd.message.success(tr("{name} 重启中", { name: displayName }));
           // 重启 = Worker 运行态变更 → 失效缓存（同唤醒/休眠）。
           invalidateTags(["teams", "admin"]);
           void onRefreshAdmin?.();
