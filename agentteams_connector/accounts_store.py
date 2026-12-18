@@ -337,6 +337,11 @@ async def activate(account_id: str) -> Dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - 回写失败不影响切换
         logger.warning("accounts.activate session cache failed: %s", exc)
     try:
+        # 把刚登录/复用的会话回写到该账号（下次切换可免登录）。
+        upsert_current(merged)
+    except Exception as exc:  # noqa: BLE001 - 回写失败不影响切换
+        logger.warning("accounts.activate session cache failed: %s", exc)
+    try:
         from .router import invalidate_data_caches  # noqa: PLC0415
 
         invalidate_data_caches("accounts.activate")
