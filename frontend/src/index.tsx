@@ -637,7 +637,7 @@ window.QwenPaw.route?.add("agentteams-qwenpaw-workbench", {
 // 菜单项**（用户指令 2026-11-24：侧边栏出现第二个「任务看板」条目 = 被误认
 // 为新插件，看板入口收口 = 工作台内首页「任务看板」按钮独立页）。路由保留
 // 仅为深链兼容（/plugin/agentteams-qwenpaw-workbench/board 直开仍可达），
-// 宿主侧边栏从此只有一个「团队工作台」条目。
+// 宿主侧边栏从此只有一个「AT工作台」条目。
 window.QwenPaw.route?.add("agentteams-qwenpaw-workbench", {
   id: "agentteams-qwenpaw-workbench.board",
   path: "/plugin/agentteams-qwenpaw-workbench/board",
@@ -663,7 +663,7 @@ window.QwenPaw.menu?.add("agentteams-qwenpaw-workbench", {
 });
 
 // beta9.22：「任务看板」侧边栏菜单项移除（原 L662-672 menu.add
-// "agentteams-qwenpaw-workbench.board-entry"）——侧边栏只留「团队工作台」；
+// "agentteams-qwenpaw-workbench.board-entry"）——侧边栏只留「AT工作台」；
 // 任务看板唯一入口 = 工作台首页快捷操作行「任务看板」按钮（独立页）。
 // KanbanPage 路由保留 = 深链兼容（见上方 route.add 注释）。
 
