@@ -23,6 +23,7 @@ import TaskFileTraceSections from "../components/TaskFileTraceSections";
 import { TaskResourceSections } from "./TaskResourceSections";
 import { TaskWorkerDiagnostics } from "./TaskWorkerDiagnostics";
 import { canEditTaskMeta } from "../lib/metaEntry";
+import TaskFileTraceSections from "../components/TaskFileTraceSections";
 import { UserIcon } from "../components/icons";
 import {
   statusMeta,
