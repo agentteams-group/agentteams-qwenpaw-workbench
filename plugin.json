@@ -51,6 +51,12 @@
         "description": "Read AgentTeams knowledge scopes/tree for the bound external assistant",
         "icon": "📚",
         "requires_config": true
+      },
+      {
+        "name": "agentteams_qwenpaw_workbench_tasks",
+        "description": "List or act on AgentTeams tasks assigned to the bound external agent",
+        "icon": "✅",
+        "requires_config": true
       }
     ]
   }
