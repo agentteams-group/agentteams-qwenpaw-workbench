@@ -32,6 +32,7 @@ import { workerDisplayName } from "../lib/workerDisplayName";
 import {
   deleteWorker,
   fetchNodeVersion,
+  fetchWorkerAvatarBlob,
   fetchWorkerDetail,
   fetchWorkerLoopStatusBySession,
   httpErrorStatus,
@@ -206,6 +207,29 @@ export default function WorkerDetailPane({
   const [ensureReadyUnsupported, setEnsureReadyUnsupported] = React.useState(false);
   // 会话弹窗（WorkerChatsModal）：关闭即卸载 WorkerChats。
   const [chatsOpen, setChatsOpen] = React.useState(false);
+  // Worker 头像：Controller 共享存储（A→B）为第一优先；未设置时回退 Matrix
+  // 成员头像。canControl（L1）才显示更换入口，与后端 admin 校验一致。
+  const [avatarOpen, setAvatarOpen] = React.useState(false);
+  const [avatarRevision, setAvatarRevision] = React.useState(0);
+  const [customAvatarSrc, setCustomAvatarSrc] = React.useState("");
+  React.useEffect(() => {
+    let alive = true;
+    let objectUrl = "";
+    setCustomAvatarSrc("");
+    fetchWorkerAvatarBlob(worker.name)
+      .then((blob) => {
+        if (!alive || !blob) return;
+        objectUrl = URL.createObjectURL(blob);
+        setCustomAvatarSrc(objectUrl);
+      })
+      .catch(() => {
+        /* 端点尚未部署/网络失败 → 静默回退 Matrix 头像 */
+      });
+    return () => {
+      alive = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [worker.name, avatarRevision]);
   const [conversationsOpen, setConversationsOpen] = React.useState(false);
   // Controller /chats 端点仅支持 QwenPaw worker（非 qwenpaw 运行时恒 400 =
   // 重试无意义）→ 入口禁用 + 不发起拨号（CheckpointCard gated 同款惯用法），
