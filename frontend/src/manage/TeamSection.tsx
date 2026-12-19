@@ -63,6 +63,7 @@ import ManagerDetailPane from "./ManagerDetailPane";
 import WorkerAvatarEditor from "./WorkerAvatarEditor";
 import WorkerDetailPane from "./WorkerDetailPane";
 import TeamSettingsPane from "./TeamSettingsPane";
+import DevelopmentSquadLauncher from "../components/DevelopmentSquadLauncher";
 import { countSpawnNodes } from "./spawnModel";
 import { TeamAdminDataBanner } from "./AdminDataGate";
 import type { ManageSectionProps } from "./types";
