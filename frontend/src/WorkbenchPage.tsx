@@ -1350,6 +1350,7 @@ export default function WorkbenchPage() {
       onSend={handleSend}
       onSendApproval={handleSendApproval}
       onSendAddressed={handleSendAddressed}
+      taskRoom={activeRoomIsTaskRoom}
       secureInputEnabled={
         controllerAuth?.state === "matrix_l1" &&
         isManagerCredentialRoom(
