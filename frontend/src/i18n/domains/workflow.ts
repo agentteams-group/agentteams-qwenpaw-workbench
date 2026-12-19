@@ -184,7 +184,6 @@ export const workflowDict: Record<string, { en: string }> = {
   "拒绝原因（可选）": { en: "Reason to deny (optional)" },
   "审批请求": { en: "Approval request" },
   "接受": { en: "Accept" },
-  "已接受": { en: "Accepted" },
   "修改意见": { en: "Revise" },
   "修改意见…": { en: "Revision notes…" },
   // ── 看板视图──
