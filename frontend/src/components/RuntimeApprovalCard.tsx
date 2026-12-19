@@ -1,4 +1,6 @@
 import type { ThemeColors } from "../theme";
+import { hitlAuditForRuntimeAnswer } from "../lib/hitlAudit";
+import { recordHitlAudit } from "../api/domains/audit";
 import { ShieldIcon } from "./icons";
 import { submitTaskReviewDecision } from "../api/domains/taskReview";
 import { taskActionError } from "../lib/taskActionError";
@@ -23,6 +25,7 @@ interface RuntimeApprovalCardProps {
   sender: string;
   myUserId?: string;
   eventId: string;
+  roomId?: string;
   onSendAddressed?: AddressedSend;
   t: ThemeColors;
   tr: (text: string, vars?: Record<string, string | number>) => string;
@@ -88,6 +91,7 @@ export function RuntimeApprovalCard({
   sender,
   myUserId,
   eventId,
+  roomId,
   onSendAddressed,
   t,
   tr,
