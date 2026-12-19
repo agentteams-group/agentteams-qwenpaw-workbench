@@ -302,7 +302,7 @@ def test_attention_uses_entry_derived_controller(monkeypatch, tmp_path):
 
     async def fake_ctl_get(url, token):
         calls.append(url)
-        if url.endswith("/api/v1/tasks"):
+        if "/api/v1/tasks?" in url or url.endswith("/api/v1/tasks"):
             return 200, {"tasks": []}, ""
         if url.endswith("/api/v1/projects"):
             return 200, [{"project_id": "p1"}], ""

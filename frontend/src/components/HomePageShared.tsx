@@ -109,28 +109,6 @@ export function memberName(room: TeamRoom, mxid: string): string {
   return lp || mxid;
 }
 
-/** 状态分组统计（与 WorkflowBoard STATUS_COLOR 口径一致）。 */
-export function workflowStats(events: WorkflowEvent[]): {
-  running: number;
-  blocked: number;
-  done: number;
-} {
-  let running = 0;
-  let blocked = 0;
-  let done = 0;
-  for (const ev of events) {
-    const s = String(ev.status || "").toLowerCase();
-    if (s === "running" || s === "in_progress" || s === "in-progress") {
-      running += 1;
-    } else if (s === "blocked") {
-      blocked += 1;
-    } else if (s === "completed" || s === "done") {
-      done += 1;
-    }
-  }
-  return { running, blocked, done };
-}
-
 /** Worker 角色计数（领/工/审）。 */
 export function workerStats(tree: WorkerTreeTeam[]): {
   leaders: number;
