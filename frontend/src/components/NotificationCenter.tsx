@@ -24,6 +24,7 @@ import { InviteSection } from "./TeamOverviewInvite";
 import { senderShort } from "./MessageSearch";
 import { isTaskReviewAttention } from "../pending/parse";
 import { usePendingStore } from "../pending/store";
+import { PendingApprovalActions } from "./PendingApprovalActions";
 import type { PendingTally } from "../pending/tally";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
@@ -80,6 +81,8 @@ function NotificationCenter(props: {
   tally?: PendingTally | null;
   /** pending 项「去项目」→ 工作流 tab 打开对应项目（interrupt 源）。 */
   onOpenProject?: (runId: string) => void;
+  /** Current Matrix user id (runtime structured approval actor). */
+  myUserId?: string;
 }) {
   const {
     onUnreadCount,
@@ -96,6 +99,7 @@ function NotificationCenter(props: {
     onRefreshAttention,
     tally,
     onOpenProject,
+    myUserId,
   } = props;
   const t = useThemeColors();
   const tr = useT();
@@ -418,6 +422,7 @@ function NotificationCenter(props: {
           onOpenAttentionItem={(item) => onOpenAttentionItem?.(item)}
           onOpenProject={onOpenProject}
           onGotoRoom={onGotoRoom}
+          myUserId={myUserId}
         />
       ) : (
         <>
@@ -964,12 +969,14 @@ function PendingPanel({
   onOpenAttentionItem,
   onOpenProject,
   onGotoRoom,
+  myUserId,
 }: {
   attention: AttentionPayload | null;
   onRefresh: () => void;
   onOpenAttentionItem?: (item: AttentionItem) => void;
   onOpenProject?: (runId: string) => void;
   onGotoRoom?: (roomId: string, eventId?: string) => void;
+  myUserId?: string;
 }) {
   const t = useThemeColors();
   const tr = useT();
@@ -1324,6 +1331,7 @@ function PendingPanel({
                       {tr("去项目")}
                     </antd.Button>
                   ) : null}
+                  <PendingApprovalActions item={p} myUserId={myUserId} />
                   {p.roomId && onGotoRoom ? (
                     <antd.Button
                       size="small"

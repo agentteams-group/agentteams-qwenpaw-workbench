@@ -2415,6 +2415,7 @@ export default function WorkbenchPage() {
                 // 三源统一口径（与顶栏 banner 同一 selector——数字必相等）。
                 tally={pendingTally}
                 onOpenProject={openProject}
+                myUserId={config?.matrix?.user_id || ""}
               />
             ),
           },
