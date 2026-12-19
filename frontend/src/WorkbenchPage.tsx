@@ -85,6 +85,7 @@ import {
   isTopLevelTabHiddenByCapabilities,
 } from "./lib/controllerCapabilities";
 import { normalizeRoomId } from "./lib/projectRooms";
+import { isManagerCredentialRoom } from "./lib/secureInputRoom";
 import { projectAclPrincipalCandidates } from "./lib/projectAcl";
 import {
   buildProjectRoomIndex,
@@ -1349,7 +1350,14 @@ export default function WorkbenchPage() {
       onSend={handleSend}
       onSendApproval={handleSendApproval}
       onSendAddressed={handleSendAddressed}
-      secureInputEnabled={controllerAuth?.state === "matrix_l1"}
+      secureInputEnabled={
+        controllerAuth?.state === "matrix_l1" &&
+        isManagerCredentialRoom(
+          activeRoom,
+          adminData?.managers,
+          config?.matrix?.user_id,
+        )
+      }
       onSendFiles={handleSendFiles}
       onSendEdit={handleSendEdit}
       onRedact={handleRedact}
