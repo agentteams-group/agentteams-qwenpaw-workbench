@@ -12,7 +12,8 @@ export interface PendingOption {
 
 export interface PendingItem {
   /** 去重键：attention/interrupt = `${taskId}:${kind}:${attempt}`；
-   * room = `${roomId}:${eventId}`。 */
+   * room = `${roomId}:${eventId}`；runtime approval 使用
+   * `runtime:room:sender:request:context`（见 pending/runtimeApproval.ts）。 */
   id: string;
   source: PendingSource;
   kind: PendingKind;
