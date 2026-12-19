@@ -165,6 +165,7 @@ export interface HumanInfo {
   name: string;
   phase: string;
   displayName: string;
+  systemAdmin?: boolean;
   matrixUserID: string;
   permissionLevel?: number;
   accessibleTeams?: string[];
