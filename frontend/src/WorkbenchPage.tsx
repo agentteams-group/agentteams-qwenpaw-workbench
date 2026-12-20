@@ -1580,7 +1580,6 @@ export default function WorkbenchPage() {
     <ProjectWorkflowPanel
       project={selectedProjectEv}
       events={workflowEvents}
-      railW={railW}
       scopeRoomId={scopeRoom?.id}
       scopeRoomName={scopeRoom?.name}
       teamScopeId={selectedTeamId || undefined}
