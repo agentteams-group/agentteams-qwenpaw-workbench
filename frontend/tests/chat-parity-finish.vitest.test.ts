@@ -25,10 +25,10 @@ describe("chat-parity-finish", () => {
 
   it("R1 connector：room_message 载荷 body 不截断 + formatted 仅 html 时携带", () => {
     const py = read("../agentteams_connector/sync_watcher.py");
-    const i = py.indexOf('"type": "room_message"');
-    assert.ok(i >= 0, "未找到 room_message 事件段");
-    const j = py.indexOf("# ① 任务状态变化", i);
-    assert.ok(j > i, "未找到 room_message 事件段边界");
+    const i = py.indexOf("def room_message_event_payload(");
+    assert.ok(i >= 0, "未找到 room_message_event_payload");
+    const j = py.indexOf("def _approval_command_body(", i);
+    assert.ok(j > i, "未找到 room_message_event_payload 边界");
     const section = py.slice(i, j);
     assert.ok(
       section.includes('"body": str(content.get("body") or ""),'),
