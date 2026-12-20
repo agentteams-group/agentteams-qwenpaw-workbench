@@ -69,6 +69,9 @@ const Qv="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20xmlns
  166>136 \u6EA2\u51FA\uFF09\u2192 \u5141\u8BB8\u6536\u7F29\u6362\u884C\u3002 */
         .wb-main .ant-card-head-title,
         .wb-main .qwenpaw-card-head-title { min-width: 0; }
+        @media (max-width: 600px) {
+          .wb-main .wb-top-tabs { display: none !important; }
+        }
         @media (max-width: 700px) {
           .wb-main { padding: 8px 10px 12px !important; gap: 8px !important; }
           .wb-main .ant-card-body, .wb-main .qwenpaw-card-body { padding: 10px !important; }

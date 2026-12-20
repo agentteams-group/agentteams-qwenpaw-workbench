@@ -426,6 +426,41 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
       {tr("发送")}
     </antd.Button>
   );
+  const composerSpeechBtn = speechSupported ? (
+    <>
+      {speechStatus === "listening" ? (
+        <span style={{ fontSize: 12, color: PRIMARY, whiteSpace: "nowrap" }} aria-live="polite">
+          {tr("正在听…")}
+        </span>
+      ) : null}
+      <WbTooltip title={speechStatus === "listening" ? tr("停止语音输入") : tr("语音输入")}>
+        <antd.Button
+          type="text"
+          className={speechStatus === "listening" ? "wb-mic-btn listening" : "wb-mic-btn"}
+          aria-label={tr("语音输入")}
+          aria-pressed={speechStatus === "listening"}
+          onClick={toggleSpeech}
+          icon={<MicIcon size={16} />}
+          style={{
+            minWidth: narrow ? 36 : 44,
+            minHeight: narrow ? 36 : 44,
+            color: speechStatus === "listening" ? "#ff4d4f" : undefined,
+          }}
+        />
+      </WbTooltip>
+    </>
+  ) : null;
+  const composerLinkBtn = teamName ? (
+    <WbTooltip title={tr("引用工作区文件")}>
+      <antd.Button
+        type="text"
+        size="small"
+        icon={<LinkOutlined />}
+        aria-label={tr("引用工作区文件")}
+        onClick={() => setRefPickerOpen(true)}
+      />
+    </WbTooltip>
+  ) : null;
 
   return (
       <div
@@ -569,7 +604,7 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
             </antd.Button>
           </div>
         ) : null}
-        {mentionTargets.length > 0 ? (
+        {!narrow && mentionTargets.length > 0 ? (
           <div
             style={
               narrow
@@ -745,14 +780,20 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
                       ? tr("编辑消息…（Enter 保存，Shift+Enter 换行，Esc 取消编辑）")
                       : replyTo
                         ? tr("发送回复…（Enter 发送，Shift+Enter 换行，Esc 取消回复）")
-                        : tr("输入消息，@名字 可以点名成员（Enter 发送，Shift+Enter 换行）")
+                        : narrow
+                          ? tr("输入消息，@名字 可提及成员")
+                          : tr("输入消息，@名字 可以点名成员（Enter 发送，Shift+Enter 换行）")
                   }
                   onChange={handleComposerInputChange}
                   onKeyDown={handleKeyDown}
                 />
               </div>
               {narrow ? (
-                <div style={{ flexShrink: 0, paddingBottom: 2 }}>{composerSendBtn}</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0, paddingBottom: 2 }}>
+                  {composerSpeechBtn}
+                  {composerLinkBtn}
+                  {composerSendBtn}
+                </div>
               ) : null}
             </div>
           </div>
@@ -762,11 +803,11 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
  loop 时出现（轮询 10s；404 旧 runtime 恒不显）。 */}
           <div
             style={{
-              display: "flex",
+              display: narrow && !roomLoop ? "none" : "flex",
               justifyContent: "flex-end",
               alignItems: "center",
               gap: 4,
-              // 窄屏：按钮已内联输入框行，此操作行仅放 loop chip（罕见）→padding 收紧不留空。
+              // 窄屏：语音/引用/发送已内联，此操作行仅放 loop chip（罕见）。
               padding: narrow ? "0 10px" : "2px 8px 8px 10px",
             }}
           >
@@ -930,6 +971,8 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
             {/* 附件/发送：宽屏在此操作行；窄屏已内联到输入框行（上）。表情按钮已删。 */}
             {!narrow ? (
               <>
+                {composerSpeechBtn}
+                {composerLinkBtn}
                 {composerAttachBtn}
                 {composerSendBtn}
               </>
