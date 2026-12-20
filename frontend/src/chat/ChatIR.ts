@@ -12,7 +12,7 @@
  * - 消息携带的 toolCalls（工具帧）吸收进 turn.toolCalls（过程条数据源），
  *   同时保留在 turn.messages 原序（渲染层决定工具帧是否独立成行）。
  */
-import { isToolMessage } from "../components/RoomChatShared";
+import { AGENT_PLACEHOLDER_RE, isToolMessage } from "../components/RoomChatShared";
 import { resolveSubagentDisplay } from "./subagentTools";
 import type {
   RunBlock,
@@ -54,6 +54,8 @@ export interface ChatMessage {
   toolCalls?: ToolCall[];
   /** 结构化运行时块（org.agentteams.run）；非空时优先于 body 启发式。 */
   runBlocks?: RunBlock[];
+  /** org.agentteams.progress_only / execution 状态帧：数据面保留、正文不渲染。 */
+  progressOnly?: boolean;
   /** 乐观回显未确认（流式/发送中）。 */
   pending?: boolean;
   /** 任务产物通知（org.agentteams.task_artifact）：交给下载卡渲染，不当
@@ -356,7 +358,19 @@ export function splitTurn(
   const calls: ToolCall[] = [];
   const confirmations: RunBlockConfirmation[] = [];
   const errors: RunEndingBlock[] = [];
+  const isMineOf = (m: ChatMessage) => (isMine ? isMine(m) : false);
+  const processTurn =
+    turn.toolCalls.length > 0 ||
+    turn.messages.some(
+      (m) =>
+        !m.progressOnly &&
+        (m.runBlocks?.some(
+          (b) => b.type === "thinking" || b.type === "tool_call",
+        ) ||
+          isThinkingNotice(m, isMineOf(m), workerMxids)),
+    );
   for (const msg of turn.messages) {
+    if (msg.progressOnly) continue;
     const blocks = msg.runBlocks;
     if (blocks && blocks.length > 0) {
       const texts: string[] = [];
@@ -397,7 +411,7 @@ export function splitTurn(
       continue;
     }
     if (msg.toolCalls && msg.toolCalls.length > 0) calls.push(...msg.toolCalls);
-    if (isThinkingNotice(msg, isMine ? isMine(msg) : false, workerMxids)) {
+    if (isThinkingNotice(msg, isMineOf(msg), workerMxids, processTurn)) {
       thoughts.push(msg);
       continue;
     }
@@ -526,20 +540,27 @@ export function isThinkingNotice(
   msg: ThinkingNoticeLike,
   mine: boolean,
   workerMxids: Record<string, unknown>,
+  inProcessTurn = false,
 ): boolean {
-  if (mine) return false;
+  if (mine || msg.progressOnly) return false;
   const msgtype = msg.msgtype ?? msg.type ?? "";
   if (msgtype !== "m.notice") return false;
   // 任务产物通知（m.notice + org.agentteams.task_artifact）必须渲染为下载卡，
   // 即便文件名很长（body ≥ 阈值）也不得被当作思考过程吸收掉。
   if (msg.taskArtifact) return false;
   const body = msg.body ?? "";
+  // The worker placeholder is a run shell, not reasoning. Thread panels render
+  // it as thecompact "运行过程" status; keep it out of thoughts.
+  if (AGENT_PLACEHOLDER_RE.test(body)) return false;
   if (THINKING_PREFIX_RE.test(body)) return true;
   const sender = msg.sender ?? "";
   if (!sender || !Object.prototype.hasOwnProperty.call(workerMxids, sender)) {
     return false;
   }
-  return body.length >= THINKING_NOTICE_MIN_LENGTH;
+  // QwenPaw/Hermes emit short reasoning notices too ("Let's try ..."). In a
+  // turn that already has tool/thinking process they are process narration,
+  // not standalone chat bubbles; text-only turns keep short notices visible.
+  return body.length >= THINKING_NOTICE_MIN_LENGTH || inProcessTurn;
 }
 
 /** 去掉 thinking 前缀及其后的空行（trim 收口），返回折叠条展示文本。 */
