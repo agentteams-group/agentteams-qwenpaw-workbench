@@ -1,6 +1,7 @@
 import type { ThemeColors } from "../theme";
 import { hitlAuditForRuntimeAnswer } from "../lib/hitlAudit";
 import { recordHitlAudit } from "../api/domains/audit";
+import { submitTaskReviewDecision } from "../api/domains/workflow";
 import { ShieldIcon } from "./icons";
 import { submitTaskReviewDecision } from "../api/domains/taskReview";
 import { taskActionError } from "../lib/taskActionError";
@@ -300,6 +301,18 @@ export function RuntimeApprovalCard({
           style={{
             fontSize: 12,
             color: t.fail,
+            marginBottom: 8,
+            wordBreak: "break-word",
+          }}
+        >
+          {error}
+        </div>
+      ) : null}
+      {error ? (
+        <div
+          style={{
+            fontSize: 12,
+            color: "#cf1322",
             marginBottom: 8,
             wordBreak: "break-word",
           }}
