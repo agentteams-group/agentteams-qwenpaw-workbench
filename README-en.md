@@ -56,7 +56,7 @@ qwenpaw plugin install /path/to/agentteams-qwenpaw-workbench-v0.5.2-beta2.zip --
 qwenpaw plugin install https://github.com/agentteams-group/agentteams-qwenpaw-workbench/releases/download/v0.5.2-beta2/agentteams-qwenpaw-workbench-v0.5.2-beta2.zip
 ```
 
-(The Console install dialog also accepts a URL.)
+(GitHub release assets may lag behind local beta builds; if this version is not published yet, use Option 1 or 2 with the matching ZIP. The Console install dialog also accepts a URL.)
 
 **Upgrading**:
 

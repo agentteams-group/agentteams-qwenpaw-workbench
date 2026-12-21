@@ -64,7 +64,7 @@ qwenpaw plugin install /path/to/agentteams-qwenpaw-workbench-v0.5.2-beta2.zip --
 qwenpaw plugin install https://github.com/agentteams-group/agentteams-qwenpaw-workbench/releases/download/v0.5.2-beta2/agentteams-qwenpaw-workbench-v0.5.2-beta2.zip
 ```
 
-（控制台「安装」弹窗同样支持粘贴 URL 安装。/ The Console install dialog also accepts a URL.）
+（GitHub Release 资产可能滞后于本仓本地 beta；如该版本尚未发布，请使用方式一/二的本地或 URL ZIP。控制台「安装」弹窗同样支持粘贴 URL 安装。/ GitHub release assets may lag behind local beta builds; use Option 1/2 with the matching ZIP when the release is not yet published. The Console install dialog also accepts a URL.）
 
 **升级提示 Upgrade**：
 - 控制台：先在「已安装」列表**删除旧版**，再安装新版 ZIP（宿主对已安装插件的直接重复上传返回 409「Uninstall it first before reinstalling」，不支持 UI 原位覆盖）
