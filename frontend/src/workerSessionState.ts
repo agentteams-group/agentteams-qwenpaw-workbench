@@ -31,6 +31,11 @@ import { usePoller } from "./usePoller";
 
 export type WorkerSessionState = "running" | "done" | "idle";
 
+/** 容器/进程已不活跃的 phase：这些阶段没有任何实时信号可信，
+ * 会话灯强制 idle（与 dashboard INACTIVE_PHASES 一致；避免容器已停
+ * 但 typing keep-alive / lastFinishAt 衰减仍显示蓝或绿）。 */
+export const INACTIVE_PHASES = new Set<string>(["Stopped", "Failed", "Sleeping", "Pending"]);
+
 /** done 窗口：最后活动距今 ≤10min 视为「刚完成」。 */
 const DONE_WINDOW_MS = 10 * 60 * 1000;
 /** 老化 tick：15s 重派生一次（done→idle 边界翻转不依赖新消息；
@@ -53,6 +58,8 @@ interface WorkerHeartbeatInfo {
   runningTaskCount?: number;
   lastRunAt?: string;
   lastFinishAt?: string;
+  /** Worker CR phase（容器生命周期）——用于 INACTIVE_PHASES 覆盖。 */
+  phase?: string;
 }
 
 /**
@@ -62,7 +69,7 @@ interface WorkerHeartbeatInfo {
  * 2) 实时 typing（回退）
  * 3) 最近完成（lastFinishAt 或最后活动，10min 衰减）
  */
-function deriveWorkerSessionState(opts: {
+export function deriveWorkerSessionState(opts: {
   heartbeat?: WorkerHeartbeatInfo | null;
   isTyping: boolean;
   /** session 级正源（chats 任一 session status=running，
@@ -73,9 +80,12 @@ function deriveWorkerSessionState(opts: {
  * 房间级活动（他人消息）不得传入——那是 roomWorkerState 的语义。 */
   lastActivityTs?: number;
   now?: number;
+  phase?: string;
 }): WorkerSessionState {
-  const { heartbeat, isTyping, chatRunning, lastActivityTs, now = Date.now() } =
+  const { heartbeat, isTyping, chatRunning, lastActivityTs, now = Date.now(), phase } =
     opts;
+  // 容器已不在跑：任何滞留的 typing / 心跳 / done 衰减都不得再亮灯。
+  if (phase && INACTIVE_PHASES.has(phase)) return "idle";
   if (
     heartbeat?.agentStatus === "running" ||
     (heartbeat?.runningTaskCount ?? 0) > 0
@@ -96,13 +106,14 @@ function deriveWorkerSessionState(opts: {
 }
 
 /** Per-Worker 三态：按 Worker MXID 跨全部房间派生（心跳优先，v2；
- * 加 session 级 chatRunning 正源）。 */
-function workerSessionState(
+ * 加 session 级 chatRunning 正源 + phase 覆盖）。 */
+export function workerSessionState(
   mxid: string | undefined,
   rooms: readonly SessionRoomLike[],
   heartbeat?: WorkerHeartbeatInfo | null,
   now: number = Date.now(),
   chatRunning?: boolean,
+  phase?: string,
 ): WorkerSessionState {
   if (!mxid) return "idle";
   let isTyping = false;
@@ -122,7 +133,25 @@ function workerSessionState(
     chatRunning,
     lastActivityTs: lastOwnTs,
     now,
+    phase: phase ?? heartbeat?.phase,
   });
+}
+
+/**
+ * 团队房间 running 判定：任一 Worker 派生为 running（心跳 / session /
+ * typing 任一来源）即 running；与 per-Worker 灯同源。
+ * workerSessionByMxid 缺省时回退到 room.typing（旧行为）。
+ */
+export function workerMxidSetRunning(
+  workerMxids: ReadonlySet<string> | undefined,
+  workerSessionByMxid: Record<string, WorkerSessionState> | undefined,
+  typing: readonly string[] | undefined,
+): boolean {
+  if (!workerMxids || workerMxids.size === 0) return false;
+  for (const mxid of workerMxids) {
+    if (workerSessionByMxid?.[mxid] === "running") return true;
+  }
+  return (typing || []).some((m) => workerMxids.has(m));
 }
 
 
@@ -187,6 +216,7 @@ export function useWorkerSessionStates(
         runningTaskCount?: number;
         lastRunAt?: string;
         lastFinishAt?: string;
+        phase?: string;
       }[]
     | null,
   /** worker_name → session 级聚合（useWorkerChatStatuses；
@@ -218,6 +248,7 @@ export function useWorkerSessionStates(
         runningTaskCount: w.runningTaskCount,
         lastRunAt: w.lastRunAt,
         lastFinishAt: w.lastFinishAt,
+        phase: w.phase,
       };
       if (w.name) hbByName.set(w.name, hb);
       if (w.matrixUserID) hbByMxid.set(w.matrixUserID, hb);
@@ -231,7 +262,7 @@ export function useWorkerSessionStates(
         // session 级正源（chats 任一 running）进 running
         // 判定，优先级 心跳 > chat.running > typing（见 derive）。
         const chatRunning = chatStatuses?.[w.worker_name]?.running;
-        const st = workerSessionState(w.mxid, rs, hb, now, chatRunning);
+        const st = workerSessionState(w.mxid, rs, hb, now, chatRunning, hb?.phase);
         byName[w.worker_name] = st;
         if (w.mxid) byMxid[w.mxid] = st;
         if (w.room_id) byRoom[w.room_id] = st;
