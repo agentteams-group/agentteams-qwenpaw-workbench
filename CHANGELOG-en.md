@@ -1,3 +1,46 @@
+## 0.5.2-beta1 (AgentTeams 1.3.0 alignment + HITL/secure-input + PDF/PPT previews · 2026-12-18)
+
+Built on the unified-entry/login line, this release adds AgentTeams 1.3.0 alignment, Dashboard gaps, and the P1 HITL/secure-input and attachment-preview work; the version remains `0.5.2-beta1`.
+
+**Login-line baseline**
+- Unified-entry LAN/WAN dual addresses / per-slot authentication / multi-account switching / single-entry sign-in close-out (entry and account semantics are in the login-line entry).
+- Per-export-password v4 encrypted backup import/export, L2-hidden admin domains, TeamSection hooks fix, encrypted credential storage with identity/L2 hygiene, and the host sidebar label AT工作台.
+
+**AgentTeams 1.3.0 alignment**
+- Entry admin password rotation + LAN HTTPS; Worker/Manager Harness health report & probe; task files/traces (task inspection drawer); chat context usage/compact/cancel.
+- Agent display names (Dashboard #287): the Worker tree forwards `workerName`/`identity`; `workerDisplayName()` prefers the explicit name, then `IDENTITY.md`'s `Name:`, then the CR name; wired into Worker detail, team tree, Worker chats, home new task, command palette, and context panel.
+- Steer / stop single Agent (AT 1.3.0): parse `com.agentteams.execution`; auto-attach `com.agentteams.control` steer to 1:1 messages and `com.agentteams.group_control` in group chats when mentioned; the composer shows running-stop controls and sends explicit stop controls.
+
+**Dashboard gaps and avatars**
+- Personal avatar: upload → Matrix profile `avatar_url`, shown in the header/account card; `/matrix/upload` validates `purpose=avatar` (≤2MB, PNG/JPEG/WebP/GIF, magic bytes); the frontend shares a profile cache with request de-duplication and refreshes after account switch/login/import; only the signed-in human's Matrix profile is changed (never Worker/Manager).
+
+**P1: attachment previews**
+- PDF uses the same native browser `<embed>` as the QwenPaw host; PPT/PPTX use `@web-ppt/core` 0.8.0 for client-side parsing + SVG (supports `.ppt`, 50MB cap, previous/next page, SVG sanitization, download fallback); files `previewable` now accepts pdf/ppt/pptx.
+- Note: the QwenPaw host FilePreview supports image/PDF/md/html/csv only (no PPT and no plugin-callable preview API); PDF keeps the host's native embed and adds no pdfjs dependency, while PPT adds only the minimal client library.
+
+**P1: HITL / secure-input**
+- `org.agentteams.approval` tool-approval card: structured `com.agentteams.answer` (kind=tool_approval with context_id/agent_id/actor/tool_name) or legacy runtime command mapping; terminal approval and own submission are merged from the timeline, so send success is never shown as Agent acceptance.
+- `org.agentteams.run` confirmation: questions/options/multi-select/free text/requested_of/reply_format/status/severity/risk_details; Ask User options + free text → `com.agentteams.answer` (kind=ask_user, lossless `responses`); terminal receipts and `requested_of` gating; structured attention no longer creates the legacy heuristic pending item/decision card.
+- secure-input: exact single-line `[secure_input:<32hex>]` card (Matrix L1 only); browser WebCrypto AES-256-GCM + RSA-OAEP-SHA256; fixed-path BFF `GET/POST /agentteams-proxy/secure-inputs/{id}[/submit|cancel]` always uses the user's Matrix token, 32hex/no query/no-store/65s/12KiB, rejects 3xx, and passes upstream statuses through; only a non-sensitive receipt goes to chat and credentials never enter messages/logs.
+
+**Compatibility and version**
+- Adds `@web-ppt/core` 0.8.0 (MIT), registered in `THIRD-PARTY-NOTICES` and the bundle banner; no PDF third-party library; no schema migration.
+- This branch does not include the other features on the future development branch (secretary task tools, KB, artifacts, etc.).
+- Version carriers: `plugin.json`, `frontend/package.json`, `frontend/package-lock.json`, `README.md` / `README-en.md` = `0.5.2-beta1`; dist rebuilt.
+
+**Verification**
+- Backend `pytest tests/` 847 passed; node 37/37; files-actions 6/6; a11y 13/13; chat-run-blocks 18/18; hitl-protocol 3/3; tsc; i18n missing=0 duplicate=0; `vite build`.
+
+## 0.5.2-alpha.1 (D41 single-entry settings: one entry URL + one L1 admin account · 2026-11-17)
+
+AgentTeams now converges to a single entry (Higress exposes one address: `/api` → Controller, `/_matrix` → Matrix, `/v1` → model gateway; Console is not public). Settings collapse from multiple addresses/credentials to **one entry URL + one admin account**; all other addresses are derived.
+
+- Settings: 3 fields (entry URL / L1 admin account / admin password); "Save and verify entry" saves + auto-signs-in + confirms L1 via `GET /api/v1/me`; "Test connection" validates drafts without persisting
+- Backend config: new `entry_url` (`config_schema`: single/legacy); derives `controller_urls`/`matrix_homeservers` from the entry origin; legacy multi-address fields stay readable and are not deleted; first migration records `legacy_migrated` (clearing the entry rolls back)
+- Single-account session: the admin account is the L1 Matrix account; after saving, the plugin logs in via `POST /_matrix/client/v3/login`, stores `matrix.*` (redacted, never returned to the frontend); legacy controller_token / console_session remain available under Advanced
+- Frontend: legacy multi-address/credentials moved into a collapsed "Advanced / compatibility" section; single-entry draft validation is a pure function with a node test
+- Tests: new backend `tests/test_single_entry_config.py` and `tests/test_entry_auth.py`; frontend `tsc --noEmit`, `vite build`, `node --test tests/entryDraft.test.mts`
+
 ## 0.5.1 (first stable release: chat parity finish · provider/model pairing · pre-release audit cleanup · 2026-11-17)
 
 First stable release, leaving the `0.5.0-beta` line: packages the `0.5.0-beta.17.2`–`17.6` chat line, enforced provider/model pairing on every write path, and the full pre-release audit cleanup. Per-version details live in the `beta.17.x` entries below; release notes in `方案与设计/工作台插件/release/RELEASE-v0.5.1.md`.
@@ -48,6 +91,7 @@ See `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.17.md` for the 
 - Removed the remaining real LAN example address from a source comment (`httpUrl.ts`), replaced with `192.168.x.x`; release artifact contains no internal IPs/credentials.
 
 **Tests**: tsc 0 · build 0; pytest 738 (16.142 baseline).
+
 ## 0.5.0-beta.16.143 (sensitive scan/docs close-out · 2026-11-08)
 
 **Security/docs**
@@ -55,6 +99,7 @@ See `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.17.md` for the 
 - README current branch updated to `release/16.69` (16.142→16.143); beta.17 release notes remain DRAFT pending acceptance.
 
 **Tests**: pytest 738 · tsc 0 · build 0.
+
 ## 0.5.0-beta.16.142 (Coding CLI voice model · 2026-11-08)
 
 **Added**
@@ -64,6 +109,7 @@ See `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.17.md` for the 
   - Helper text distinguishes it from the vision/image sections.
 
 **Tests**: pytest 738 passed · tsc 0 · build 0.
+
 ## 0.5.0-beta.16.141 (global file search · 2026-11-08)
 
 **Added**
@@ -74,6 +120,7 @@ See `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.17.md` for the 
 - Unavailable endpoint (404/403/501) degrades to "global search unavailable" while the current-directory filter keeps working.
 
 **Tests**: tsc 0 · build 0.
+
 ## 0.5.0-beta.16.140 (file detail card rounding · 2026-11-08)
 
 **Styles**
@@ -81,6 +128,7 @@ See `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.17.md` for the 
 - Adapts to light/dark tokens; the three file views and detail-pane layout are unchanged.
 
 **Tests**: tsc 0 · build 0.
+
 ## 0.5.0-beta.16.139 (cluster controller card · 2026-11-08)
 
 **Added**
@@ -88,6 +136,7 @@ See `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.17.md` for the 
 - 401/403 hides the card; a single endpoint failure only renders "—" for that cell; a `dev` version is labelled "image has no injected version".
 
 **Tests**: tsc 0 · build 0.
+
 ## 0.5.0-beta.16.138 (file tree highlight fix · 2026-11-08)
 
 **Fixes**
@@ -96,6 +145,7 @@ See `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.17.md` for the 
 - Blank-click handling moved to the page root; clicks inside the detail pane (`aside`) do not clear the list state.
 
 **Tests**: tsc 0 · build 0.
+
 ## 0.5.0-beta.16.137 (files close-out · team settings UI · module/bridge install · 2026-11-08)
 
 **Files**
@@ -132,6 +182,7 @@ Chinese version: [CHANGELOG.md](CHANGELOG.md)
 - `RoomChatTurnParts.tsx` extracts TurnHeader/date separators/unread line shared with the message group header.
 
 **Tests**: pytest 738 · vitest 394 · `tsc` 0 · build 0.
+
 ## 0.5.0-beta.16.134 (thinking fold / files batch 2 / checkpoints / sync triggers · 2026-11-07)
 
 **Added**
@@ -141,6 +192,7 @@ Chinese version: [CHANGELOG.md](CHANGELOG.md)
 - Sync: host `watchfiles` on `files/**` (2 s debounce), agent-turn-end trigger, ≤10 s shutdown flush of small files, `sync_paused` switch (API + UI); priority manual > agent_stop > watch > timer.
 
 **Tests**: pytest 738 · vitest 373 · `tsc` 0 · build 0.
+
 ## 0.5.0-beta.16.133 (chat DB / file DnD / media viewer / sync backpressure / manage dots / tracing / voice · 2026-11-07)
 
 **Added**
@@ -156,6 +208,7 @@ Chinese version: [CHANGELOG.md](CHANGELOG.md)
 - `clampPan` normalizes -0; failed chat writes no longer pollute the in-memory window.
 
 **Tests**: pytest 728 · vitest 314 · `tsc` 0 · build 0.
+
 ## 0.5.0-beta.16.132 (mark-read 422 fix · 2026-11-07)
 
 **Fixed**
@@ -163,6 +216,7 @@ Chinese version: [CHANGELOG.md](CHANGELOG.md)
 - Keeps 16.131's default `Content-Type: application/json` for other POSTs.
 
 **Tests**: pytest 681 · vitest 222 · build 0.
+
 ## 0.5.0-beta.16.130 (#1544/#1545 adaptation · 2026-11-07)
 
 **Added/adapted**
@@ -173,6 +227,7 @@ Chinese version: [CHANGELOG.md](CHANGELOG.md)
 - sync/status callers unchanged (same five fields, backed by #1545 metadata).
 
 **Tests**: pytest 680 · vitest 219 · `tsc` 0 · build 0.
+
 ## 0.5.0-beta.16.129 (dual-address slot fix · 2026-11-07)
 
 **Fixed**
@@ -180,6 +235,7 @@ Chinese version: [CHANGELOG.md](CHANGELOG.md)
 - Per-slot credential inheritance is unchanged (`***` still reuses the stored secret); no position shifting.
 
 **Tests**: pytest 672 · vitest 213 · build 0.
+
 ## 0.5.0-beta.16.127 (address scheme detection · 2026-11-07)
 
 **Fixed**
@@ -190,6 +246,7 @@ Chinese version: [CHANGELOG.md](CHANGELOG.md)
 **Rationale**: browser HTTPS-first (Chrome/Edge/Firefox), curl `--proto-default https`, and nginx's 400 when plaintext hits a TLS port. Probe results are cached per host:port for 10 minutes.
 
 **Tests**: pytest 9 (new scheme resolver) + vitest 213 + `tsc` 0 + build 0.
+
 ## 0.5.0-beta.16.126 (R4 static a11y gate · 2026-11-07)
 
 **Added**
@@ -197,6 +254,7 @@ Chinese version: [CHANGELOG.md](CHANGELOG.md)
 - Fixes on key pages: workflow board (BoardView / blocks / panels), file section (FilesSection), worker detail (WorkerDetailPane) and the sync settings dialog now carry aria-labels and keyboard reachability.
 
 **Tests**: vitest 211 passed · `tsc --noEmit` clean · `npm run build` clean.
+
 ## 0.5.0-beta.16.125 (fix module-updates crash · 2026-11-07)
 
 **Fixed**
@@ -205,6 +263,7 @@ Chinese version: [CHANGELOG.md](CHANGELOG.md)
 - `moduleEntryVersions()` also accepts object-shaped versions; regression tests use the real beta payload (object modules + object versions + bundle pluginId).
 
 **Tests**: vitest 198 passed · `tsc --noEmit` clean · `npm run build` clean.
+
 ## 0.5.0-beta.16.124 (Millforge workbench refactor · 2026-11-07)
 
 **Changed**
@@ -214,6 +273,7 @@ Chinese version: [CHANGELOG.md](CHANGELOG.md)
 - Removed the unmounted `CrdManage.tsx` and the `ModuleUpdatesPanel` forwarding shell; the CRD create-team section and row action are unchanged.
 
 **Tests**: vitest 195 passed · `tsc --noEmit` clean · `npm run build` clean.
+
 ## 0.5.0-beta.16.123 (2026-11-07 · upload queue / tree batch)
 
 **Added**

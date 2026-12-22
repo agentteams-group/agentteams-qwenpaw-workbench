@@ -1,3 +1,46 @@
+## 0.5.2-beta1（AgentTeams 1.3.0 对齐 + HITL/secure-input + PDF/PPT 预览 · 2026-12-18）
+
+基于统一入口/登录线，补齐 AgentTeams 1.3.0 适配、Dashboard 缺口，以及 P1 的 HITL/secure-input 与附件预览；版本号保持 `0.5.2-beta1`。
+
+**登录线基础**
+- 统一入口内外网双地址 / 每槽认证 / 多账号切换 / 单入口登录收口（入口与账号语义见登录线条目）。
+- 每次导出密码的 v4 密文信封导入导出、L2 隐藏管理域、TeamSection hooks 修复、凭据落盘加密与换人/L2 凭据卫生、宿主侧栏 AT工作台。
+
+**AgentTeams 1.3.0 对齐**
+- 入口管理员密码轮换 + LAN HTTPS；Worker/Manager Harness 健康报告与探测；任务文件/Trace（任务巡检抽屉）；聊天上下文用量/压缩/取消。
+- Agent 展示名（Dashboard #287）：Worker 树透传 `workerName`/`identity`；前端 `workerDisplayName()` 优先显式名，其次 `IDENTITY.md` 的 `Name:`，最后 CR 名；已接入 Worker 详情/团队树/Worker 会话/首页新任务/命令面板/上下文面板。
+- Steer / 停止单 Agent（AT 1.3.0）：解析 `com.agentteams.execution`；1:1 活跃执行时附带 `com.agentteams.control` steer，群聊按 @ 提及附带 `com.agentteams.group_control`；composer 显示执行中停止按钮并直发 stop 控制。
+
+**Dashboard 缺口与头像**
+- 个人头像：上传 → Matrix profile `avatar_url`，头部/账号卡显示；`/matrix/upload` 增加 `purpose=avatar` 服务端校验（≤2MB、PNG/JPEG/WebP/GIF、魔数）；前端共享 profile 缓存并去重请求，切账号/登录/导入后刷新；只改当前登录 human 的 Matrix profile（不改 Worker/Manager）。
+
+**P1：附件预览**
+- PDF 沿用 QwenPaw 宿主同款浏览器原生 `<embed>`；PPT/PPTX 使用 `@web-ppt/core` 0.8.0 纯前端解析 + SVG（支持 `.ppt`，50MB 上限，上一页/下一页，SVG 清理，下载兜底）；文件页 `previewable` 增加 pdf/ppt/pptx。
+- 说明：QwenPaw 宿主 FilePreview 仅支持 image/PDF/md/html/csv（无 PPT、无插件可调用预览 API）；PDF 复用宿主同款原生 embed，未引入 pdfjs；PPT 仅补最小前端库。
+
+**P1：HITL / secure-input**
+- `org.agentteams.approval` 工具审批卡：结构化 `com.agentteams.answer`（kind=tool_approval，带 context_id/agent_id/actor/tool_name）或旧 runtime 命令映射；审批终态与自己的提交按时间线归并，不把发送成功当 Agent 接受。
+- `org.agentteams.run` confirmation：questions/options/多选/自由输入/requested_of/reply_format/status/severity/risk_details；Ask User 选项+自由输入 → `com.agentteams.answer`（kind=ask_user，lossless `responses`）；支持终态回执与 `requested_of` 门控；结构化 attention 不再生成旧启发式 pending/决策卡。
+- secure-input：精确单行 `[secure_input:<32hex>]` 卡片（仅 Matrix L1）；浏览器 WebCrypto AES-256-GCM + RSA-OAEP-SHA256；BFF 固定路径 `GET/POST /agentteams-proxy/secure-inputs/{id}[/submit|cancel]` 始终用用户 Matrix token、32hex/无 query/no-store/65s/12KiB、拒绝 3xx、上游状态透传；聊天只发非敏感回执，凭据不进消息/日志。
+
+**兼容性与版本**
+- 新增 `@web-ppt/core` 0.8.0（MIT），`THIRD-PARTY-NOTICES` 与 bundle banner 已登记；无 PDF 第三方库；无 schema 迁移。
+- 本分支不包含未来开发分支上的其他功能（秘书任务工具/KB/产物等）。
+- 版本载体：`plugin.json`、`frontend/package.json`、`frontend/package-lock.json`、`README.md` / `README-en.md` = `0.5.2-beta1`；dist 已重建。
+
+**验证**
+- 后端 `pytest tests/` 847 passed；node 37/37；files-actions 6/6；a11y 13/13；chat-run-blocks 18/18；hitl-protocol 3/3；tsc；i18n 缺0 重0；`vite build`。
+
+## 0.5.2-alpha.1（D41 单一入口设置：一个入口地址 + 一个 L1 管理员账号 · 2026-11-17）
+
+AgentTeams 已收敛为单一入口（Higress 统一暴露一个地址：`/api` → Controller、`/_matrix` → Matrix、`/v1` → 模型网关，Console 不对外）。设置页从「多套地址 + 多套凭据」收敛为**一个入口地址 + 一个管理员账号**，其余地址由入口派生。
+
+- **设置页三字段**：AgentTeams 入口地址 / 管理员账号（L1）/ 管理员密码；「保存并验证入口」= 保存 + 自动登录 + `GET /api/v1/me` 确认 L1；「测试连接」可用草稿值直接验证（不落盘）
+- **后端 config 收敛**：新增 `entry_url`（`config_schema`: single/legacy）；入口存在时派生 `controller_urls`/`matrix_homeservers` 为同一 origin（Controller=`/api/v1`、Matrix=`/_matrix`），旧多地址字段保留读取、不硬删；旧配置迁移写回新字段并记 `legacy_migrated`（清空入口 = 回退旧形态）
+- **单账号自动会话**：管理员账密即 Matrix 账号（L1），保存后自动 `POST /_matrix/client/v3/login` 换 token 并落盘 `matrix.*`（脱敏，永不回前端），Controller 管理面/聊天/通知直接可用；旧 controller_token / console_session 仍作为高级兼容配置生效
+- **前端**：旧多地址/凭据配置收进「高级 / 兼容配置」折叠区（默认收起，字段与保存逻辑保留）；单入口草稿校验（URL/必填/账号密码）纯函数化并加 node 单测
+- **测试**：后端新增 `tests/test_single_entry_config.py`（归一/迁移/派生/redact/PUT 校验/自动登录/controller_auth 与 attention 经入口地址）与 `tests/test_entry_auth.py`（登录/me/L1 判定/token 复用/落盘）；前端 `tsc --noEmit` + `vite build` + `node --test tests/entryDraft.test.mts`
+
 ## 0.5.1（首个正式版：聊天对齐收口 · 模型成对写入 · 发版前审计清理 · 2026-11-17）
 
 首个正式版，脱离 `0.5.0-beta` 线：内容 = `0.5.0-beta.17.2`–`17.6` 聊天线 + 模型 provider/model 成对写入强制执行 + 发版前全量审计清理。逐版明细见下方各 `beta.17.x` 条目，发布说明见 `方案与设计/工作台插件/release/RELEASE-v0.5.1.md`。
@@ -86,6 +129,7 @@ Beta.17 汇总见 `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.1
 - 清理源码注释中剩余的真实内网示例地址（`httpUrl.ts`），统一为 `192.168.x.x` 占位；发布物零内网 IP/凭据。
 
 **测试**：tsc 0 · build 0；pytest 738（16.142 基线）。
+
 ## 0.5.0-beta.16.143（敏扫/文档收口 · 2026-11-08）
 
 **安全/文档**
@@ -93,6 +137,7 @@ Beta.17 汇总见 `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.1
 - README 当前线更新为 `release/16.69`（16.142→16.143），beta.17 release notes 进入 DRAFT 待验收。
 
 **测试**：pytest 738 · tsc 0 · build 0。
+
 ## 0.5.0-beta.16.142（CodingCLI 语音模型 · 2026-11-08）
 
 **新增**
@@ -102,6 +147,7 @@ Beta.17 汇总见 `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.1
   - 说明行标明「QwenCode 语音/转写模型」，与 vision/image 分区区分。
 
 **测试**：pytest 738 passed · tsc 0 · build 0。
+
 ## 0.5.0-beta.16.141（文件全局搜索 · 2026-11-08）
 
 **新增**
@@ -112,6 +158,7 @@ Beta.17 汇总见 `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.1
 - 端点不可用（404/403/501）降级为「全局搜索不可用」，当前目录过滤不受影响。
 
 **测试**：tsc 0 · build 0。
+
 ## 0.5.0-beta.16.140（文件详情卡圆角 · 2026-11-08）
 
 **样式**
@@ -119,6 +166,7 @@ Beta.17 汇总见 `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.1
 - 深色/浅色 token 适配；文件页三视图与详情栏内部布局不变。
 
 **测试**：tsc 0 · build 0。
+
 ## 0.5.0-beta.16.139（集群页控制器卡 · 2026-11-08）
 
 **新增**
@@ -126,6 +174,7 @@ Beta.17 汇总见 `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.1
 - 401/403 → 整卡隐藏；单端点失败只让对应格显示「—」；`dev` 版本标注「镜像未注入版本」。
 
 **测试**：tsc 0 · build 0。
+
 ## 0.5.0-beta.16.138（文件树高亮修复 · 2026-11-08）
 
 **修复**
@@ -134,6 +183,7 @@ Beta.17 汇总见 `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.1
 - 空白点击提升到页面根容器，详情栏（aside）内点击不误清。
 
 **测试**：tsc 0 · build 0。
+
 ## 0.5.0-beta.16.137（文件页收口 · 团队设置 UI · 模块更新/桥安装 · 2026-11-08）
 
 **文件管理**
@@ -170,6 +220,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - `RoomChatTurnParts.tsx` 抽出 TurnHeader/日期分隔/未读线，与消息组首行共用同一实现。
 
 **测试**：pytest 738 · vitest 394 · `tsc` 0 · build 0。
+
 ## 0.5.0-beta.16.134（思考折叠/文件二批/检查点卡/同步触发 · 2026-11-07）
 
 **新增**
@@ -179,6 +230,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - 同步：宿主 `watchfiles` 监听 `files/**`（2s 去抖）、Agent 回合结束触发、关机 ≤10s 小文件 flush、`sync_paused` 暂停开关（API+UI），优先级 手动>agent_stop>watch>定时。
 
 **测试**：pytest 738 · vitest 373 · `tsc` 0 · build 0。
+
 ## 0.5.0-beta.16.133（聊天 DB/文件 DnD/媒体灯箱/同步背压/管理灯/Tracing/语音 · 2026-11-07）
 
 **新增**
@@ -194,6 +246,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - `clampPan` -0 归一；聊天写库失败不污染内存窗口（失败静默且可重试）。
 
 **测试**：pytest 728 · vitest 314 · `tsc` 0 · build 0。
+
 ## 0.5.0-beta.16.132（mark-read 422 修复 · 2026-11-07）
 
 **修复**
@@ -201,6 +254,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - 同时保留 16.131 的 `Content-Type: application/json` 默认（其他 POST 少头时不再 422）。
 
 **测试**：pytest 681 · vitest 222 · build 0。
+
 ## 0.5.0-beta.16.130（#1544/#1545 适配 · 2026-11-07）
 
 **新增/适配**
@@ -211,6 +265,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - sync/status 调用不变（形状仍五字段，适配 #1545 元数据实现）。
 
 **测试**：pytest 680 · vitest 219 · `tsc` 0 · build 0。
+
 ## 0.5.0-beta.16.129（双地址空槽修复 · 2026-11-07）
 
 **修复**
@@ -218,6 +273,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - 凭据按槽位继承不变（`***` 占位仍取旧秘密），位置不迁移。
 
 **测试**：pytest 672 · vitest 213 · build 0。
+
 ## 0.5.0-beta.16.127（地址协议识别 · 2026-11-07）
 
 **修复**
@@ -228,6 +284,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 **依据**：浏览器地址栏 HTTPS-first（Chrome/Edge/Firefox）、curl `--proto-default https`、nginx 对 TLS 端口收明文返回 400；探测结果按 host:port 缓存 10 分钟。
 
 **测试**：pytest 9（新增协议解析）+ vitest 213 + `tsc` 0 + build 0。
+
 ## 0.5.0-beta.16.126（R4 静态 a11y 门 · 2026-11-07）
 
 **新增**
@@ -235,6 +292,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - 关键页修复：工作流看板（BoardView / blocks / panels）、文件区（FilesSection）、Worker 详情（WorkerDetailPane）、同步设置弹窗补 aria-label / 键盘可达性。
 
 **测试**：vitest 211 passed · `tsc --noEmit` 0 · `npm run build` 0。
+
 ## 0.5.0-beta.16.125（修复模块更新崩溃 · 2026-11-07）
 
 **修复**
@@ -243,6 +301,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - `moduleEntryVersions()` 增加对象 map 兜底；新增真实 beta 形状的回归测试（对象 modules + 对象 versions + bundle pluginId）。
 
 **测试**：vitest 198 passed · `tsc --noEmit` 0 · `npm run build` 0。
+
 ## 0.5.0-beta.16.124（千锻工作台重构 · 2026-11-07）
 
 **变更**
@@ -252,6 +311,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - 删除无挂载的 `CrdManage.tsx` 与 `ModuleUpdatesPanel` 转发壳；CRD 建队折叠区与行操作保持不变。
 
 **测试**：vitest 195 passed · `tsc --noEmit` 0 · `npm run build` 0。
+
 ## 0.5.0-beta.16.123（2026-11-07 · 上传队列 / 树视图批量）
 
 **新增**

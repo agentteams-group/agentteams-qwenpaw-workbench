@@ -21,6 +21,7 @@ import type * as ReactNS from "react";
 
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
+import { workerDisplayName } from "../lib/workerDisplayName";
 import { httpErrorStatus } from "../api";
 import type {
   TeamInfo,
@@ -252,7 +253,7 @@ function TeamListPane({
                         ? roomAvatars.get(row.leader.mxid)?.avatar_url
                         : undefined
                     }
-                    name={row.leader?.worker_name || row.name}
+                    name={row.leader ? workerDisplayName(row.leader) : row.name}
                     icon={row.leader ? undefined : <TeamIcon size={14} />}
                     size={30}
                   />
@@ -330,7 +331,7 @@ function TeamListPane({
                       {hits && hits.length ? (
                         <span style={{ color: PRIMARY }}>
                           {tr("匹配成员")}：
-                          {hits.map((w) => w.worker_name).join("、")}
+                          {hits.map((w) => workerDisplayName(w)).join("、")}
                         </span>
                       ) : null}
                     </span>
@@ -683,7 +684,7 @@ function TeamTopologyPane({
                 e.currentTarget.style.background = "transparent";
               }}
             >
-              <MgAvatar url={roomAvatars.get(w.mxid)?.avatar_url} name={w.worker_name} size={30} />
+              <MgAvatar url={roomAvatars.get(w.mxid)?.avatar_url} name={workerDisplayName(w)} size={30} />
               <span
                 style={{
                   fontWeight: w.role === "leader" ? 700 : 400,
@@ -694,7 +695,7 @@ function TeamTopologyPane({
                   whiteSpace: "nowrap",
                 }}
               >
-                {w.worker_name}
+                {workerDisplayName(w)}
               </span>
               <span
                 style={{
@@ -799,7 +800,8 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
         continue;
       }
       const hits = row.team.workers.filter((w) =>
-        w.worker_name.toLowerCase().includes(q),
+        w.worker_name.toLowerCase().includes(q) ||
+        workerDisplayName(w).toLowerCase().includes(q),
       );
       if (hits.length) m.set(row.key, hits);
     }
@@ -845,10 +847,6 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
     useCallerLevel({ admin: data.admin, myUserId: data.myUserId, hasToken: data.hasToken }),
   );
 
-  // 列表态右栏留空（用户明确要求）——四栏下右栏改显引导不留空。
-  // hooks 之后才允许提前返回。
-  if (variant === "right" && nav.teamView === "list" && cols !== 4) return null;
-
   // ── Manager zone (team management top) ──
 
 
@@ -870,6 +868,10 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
       />
     );
   }, [nav.selectedManager, data.admin, data.onRefreshAdmin, data.hasToken, data.onDm]);
+
+  // 列表态右栏留空（用户明确要求）——四栏下右栏改显引导不留空。
+  // hooks 之后才允许提前返回（mgrDetailPane useMemo 必须在早退之前）。
+  if (variant === "right" && nav.teamView === "list" && cols !== 4) return null;
 
   // Manager 行：和团队并列在列表里（"一个等级"）。
 
