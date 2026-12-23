@@ -1722,6 +1722,7 @@ export default function WorkbenchPage() {
       teams={workerTree}
       onRailTabChange={setCol1Tab}
       canEditTeamAvatars={canEditTeamAvatars}
+      canEditManagerAvatars={isAdmin}
     >
       {teamRoomsEl}
     </ProjectSidebar>
