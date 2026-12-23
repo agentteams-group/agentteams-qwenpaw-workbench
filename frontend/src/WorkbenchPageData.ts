@@ -19,6 +19,7 @@ import {
   fetchControllerAuth,
   fetchAttention,
   fetchRoomApprovalsPage,
+  fetchProjectServiceTasks,
   probeControllerCapabilities,
   resolveAttentionRoom,
   type AdminData,
@@ -44,6 +45,7 @@ import {
   roomMessageShadowIds,
 } from "./pending/parse";
 import type { PendingItem } from "./pending/types";
+import { taskAssignees } from "./workerActivity";
 import {
   clearOriginals,
   currentOriginalsSession,
