@@ -40,3 +40,10 @@ export function deleteTeamAvatar(
 ): Promise<TeamAvatarDeleteResult> {
   return api.delete(name);
 }
+
+/** 删除共享 Team 头像（DELETE，幂等：未设置也返回成功）。 */
+export async function deleteTeamAvatar(name: string): Promise<void> {
+  await requestJson(teamAvatarPath(name), {
+    method: "DELETE",
+  });
+}
