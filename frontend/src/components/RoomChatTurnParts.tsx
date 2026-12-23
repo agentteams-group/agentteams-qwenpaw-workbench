@@ -87,6 +87,7 @@ export function TurnHeader({
           onMention={insertMention}
           onDm={onDm}
           workerName={memberWorkerNames?.[msg.sender]}
+          managerName={memberManagerNames?.[msg.sender]}
           workerRuntime={workerRuntimeByMxid?.[msg.sender]}
           onDetail={openDetailMxid}
           sessionState={workerSessionByMxid?.[msg.sender]}

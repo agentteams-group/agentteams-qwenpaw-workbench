@@ -286,6 +286,7 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
                 compact
                 workerSessionByMxid={workerSessionByMxid}
                 memberWorkerNames={memberWorkerNames}
+                memberManagerNames={memberManagerNames}
                 workerRuntimeByMxid={workerRuntimeByMxid}
                 insertMention={insertMention}
                 openDetailMxid={openDetailMxid}

@@ -335,7 +335,7 @@ function SenderAvatar({
   const visual = (
     <span style={{ position: "relative", display: "inline-flex" }} title={interactive ? undefined : name}>
       <MxcAvatar
-        url={member?.avatar_url}
+        url={sharedManager || member?.avatar_url}
         size={28}
         style={{
           backgroundColor: isMe ? PRIMARY : senderToneColor(mxid),
