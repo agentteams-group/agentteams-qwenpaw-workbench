@@ -41,9 +41,12 @@ export function deleteTeamAvatar(
   return api.delete(name);
 }
 
-/** 删除共享 Team 头像（DELETE，幂等：未设置也返回成功）。 */
-export async function deleteTeamAvatar(name: string): Promise<void> {
-  await requestJson(teamAvatarPath(name), {
+/** 删除共享 Team 头像（DELETE，幂等：未设置也返回成功）。返回值携带
+ * 团队主房间头像的清理结果（matrixSynced / matrixError；旧版 Controller 为 null）。 */
+export async function deleteTeamAvatar(
+  name: string,
+): Promise<TeamAvatarDeleteResult> {
+  return (await requestJson(teamAvatarPath(name), {
     method: "DELETE",
-  });
+  })) as TeamAvatarDeleteResult;
 }
