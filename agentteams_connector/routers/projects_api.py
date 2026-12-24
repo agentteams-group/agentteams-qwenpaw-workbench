@@ -213,8 +213,10 @@ def build_projects_router() -> APIRouter:
         }
         if body.source_room_id:
             create_body["source_room_id"] = body.source_room_id
-        if len(key) <= 26 and key[0].isalnum():
-            create_body["project_uid"] = key
+        # Never send project_uid: the service mints the canonical 26-char
+        # ULID (R3 contract) and the caller's key stays project_key. Sending
+        # project_uid=key (when len(key) <= 26) is how non-ULID ids entered
+        # work.projects and then collided with project_id/key comparisons.
         if not standalone:
             owner = await _session_owner_human(cfg, token)
             if owner:
