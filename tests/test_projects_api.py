@@ -25,7 +25,8 @@ def test_create_project_creates_project_room_then_calls_api(monkeypatch: Any) ->
 
     async def fake_post(cfg: Dict[str, Any], path: str, body: Dict[str, Any]) -> Dict[str, Any]:
         calls["post"] = (path, body)
-        return {"project_uid": "p1", "name": body["name"]}
+        # The service mints project_uid; it is NOT the caller's project_key.
+        return {"project_uid": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "project_key": body["project_key"], "name": body["name"]}
 
     async def fake_owner(cfg: Dict[str, Any], token: str) -> str:
         calls["owner"] = token
@@ -38,13 +39,17 @@ def test_create_project_creates_project_room_then_calls_api(monkeypatch: Any) ->
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["room_id"] == "!new:matrix" and body["project_key"].startswith("proj-")
-    assert body["project"]["project_uid"] == "p1"
+    assert body["project"]["project_uid"] == "01ARZ3NDEKTSV4RRFFQ69G5FAV"
     path, req = calls["post"]
     assert path == "/api/v1/projects"
     assert req["project_room_id"] == "!new:matrix"
     assert req["project_room_kind"] == "project_room"
     assert req["owner_scope"] == "team" and req["owner_team_id"] == "deepteam"
-    assert req["project_uid"] == body["project_key"]
+    # R3: the connector must NOT mint project_uid; the caller key is project_key
+    # and the server mints the canonical ULID (uid != key).
+    assert "project_uid" not in req
+    assert req["project_key"] == body["project_key"]
+    assert body["project"]["project_uid"] != req["project_key"]
     assert req["owner_human_uid"] == "alice"
     assert calls["owner"] == "tok"
     room = calls["room"][2]
