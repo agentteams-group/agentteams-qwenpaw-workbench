@@ -178,6 +178,7 @@ def build_projects_router() -> APIRouter:
         team = (body.team or "").strip() or None
         standalone = not team
         room_id = ""
+        room_meta: Dict[str, Any] = {}
         if not standalone:
             room_meta = {
                 "schemaVersion": 1,
@@ -238,6 +239,32 @@ def build_projects_router() -> APIRouter:
                 "room_id": room_id,
                 "retryable": True,
             }) from exc
-        return {"project": project, "room_id": room_id, "project_key": key}
+        # The project room is created before the project row exists, so its
+        # room.meta can only carry the caller's readable key. Once the service
+        # has minted the canonical project_uid, rewrite the identity so
+        # room.meta matches the row: projectId=project_uid + projectKey=key.
+        project_uid = str(project.get("project_uid") or "").strip() if isinstance(project, dict) else ""
+        response: Dict[str, Any] = {"project": project, "room_id": room_id, "project_key": key}
+        if not standalone and room_id and project_uid:
+            identity_meta = {**room_meta, "projectId": project_uid, "projectKey": key}
+            try:
+                await asyncio.to_thread(
+                    matrix_client.set_room_meta,
+                    homeserver,
+                    token,
+                    room_id,
+                    identity_meta,
+                )
+            except Exception as exc:  # noqa: BLE001 - the row exists; surface the sync failure
+                logger.warning(
+                    "project room meta sync failed; project row exists",
+                    extra={"room_id": room_id, "project_uid": project_uid},
+                )
+                # The project row already exists, so failing the request would
+                # invite a retry that mints a second project. Keep the created
+                # identity and report the metadata gap explicitly for repair.
+                response["room_meta_synced"] = False
+                response["warning"] = f"project created but room meta sync failed: {exc}"
+        return response
 
     return router

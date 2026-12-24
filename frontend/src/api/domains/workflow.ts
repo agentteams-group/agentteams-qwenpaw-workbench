@@ -481,6 +481,10 @@ export interface WorkflowTaskDetail {
   cancel_reason?: string;
   title?: string;
   project_id?: string;
+  /** 服务域项目可读 key（project_key，owner 内唯一）；project_id 仍是
+   * 全局身份（新代际 = project_uid）。两字段并存，消费方按需取用，
+   * 不再把 key 与 uid 混成一个值。 */
+  project_key?: string;
   room_id?: string;
   main_task_id?: string;
   depends_on?: string[];
@@ -513,6 +517,7 @@ function mapServiceTaskDetails(tasks: unknown[] | undefined): WorkflowTaskDetail
     if (typeof o.cancel_reason === "string") d.cancel_reason = o.cancel_reason;
     if (typeof o.title === "string") d.title = o.title;
     if (typeof o.project_uid === "string" && o.project_uid) d.project_id = o.project_uid;
+    if (typeof o.project_key === "string" && o.project_key) d.project_key = o.project_key;
     if (typeof o.main_task_id === "string" && o.main_task_id) d.main_task_id = o.main_task_id;
     if (Array.isArray(o.depends_on)) {
       d.depends_on = o.depends_on
@@ -629,6 +634,8 @@ export async function fetchProjectWorkflow(
 export interface ServiceTaskRow {
   id: string;
   project_uid?: string;
+  /** 项目可读 key（owner 内唯一）；project_uid 才是全局身份。 */
+  project_key?: string;
   team_id?: string;
   task_kind?: string;
   title?: string;
@@ -665,6 +672,9 @@ export async function fetchProjectServiceTasks(
       id: String(o.id || ""),
       ...(typeof o.project_uid === "string" && o.project_uid
         ? { project_uid: o.project_uid }
+        : {}),
+      ...(typeof o.project_key === "string" && o.project_key
+        ? { project_key: o.project_key }
         : {}),
       ...(typeof o.team_id === "string" && o.team_id ? { team_id: o.team_id } : {}),
       ...(typeof o.task_kind === "string" && o.task_kind ? { task_kind: o.task_kind } : {}),
@@ -823,6 +833,7 @@ export function mergeServiceTaskRows(
     const merged: TaskDetail = {
       task_id: row.id,
       ...(row.project_uid ? { project_id: row.project_uid } : {}),
+      ...(row.project_key ? { project_key: row.project_key } : {}),
       ...(row.title ? { title: row.title } : {}),
       ...(row.status ? { status: row.status } : {}),
       ...(assignedTo ? { assigned_to: assignedTo } : {}),
