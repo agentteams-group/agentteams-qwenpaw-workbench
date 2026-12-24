@@ -81,6 +81,7 @@ describe("mergeServiceTaskRows", () => {
         assignee_id: "s8-worker-001",
         creator_id: "s8-system-001",
         project_uid: "P1",
+        project_key: "proj-key-P1",
         task_kind: "main",
         metadata_json:
           '{"room_id":"!room1:mx","spec":"do the thing","history":[{"seq":1,"from":"planned","to":"completed","ts":"2026-11-20T10:00:00Z","actor":"w","action":"complete"}]}',
@@ -96,6 +97,7 @@ describe("mergeServiceTaskRows", () => {
     expect(td.room_id).toBe("!room1:mx");
     expect(td.spec).toBe("do the thing");
     expect(td.project_id).toBe("P1");
+    expect(td.project_key).toBe("proj-key-P1");
     expect(td.task_kind).toBe("main");
     expect(td.history?.length).toBe(1);
   });

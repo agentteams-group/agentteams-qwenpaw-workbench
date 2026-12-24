@@ -23,6 +23,10 @@ def test_create_project_creates_project_room_then_calls_api(monkeypatch: Any) ->
         calls["room"] = (homeserver, token, kwargs)
         return {"room_id": "!new:matrix"}
 
+    def fake_set_room_meta(homeserver: str, token: str, room_id: str, content: Dict[str, Any]) -> Dict[str, Any]:
+        calls["room_meta"] = (homeserver, token, room_id, content)
+        return {}
+
     async def fake_post(cfg: Dict[str, Any], path: str, body: Dict[str, Any]) -> Dict[str, Any]:
         calls["post"] = (path, body)
         # The service mints project_uid; it is NOT the caller's project_key.
@@ -33,6 +37,7 @@ def test_create_project_creates_project_room_then_calls_api(monkeypatch: Any) ->
         return "alice"
 
     monkeypatch.setattr(projects_api.matrix_client, "create_room", fake_create_room)
+    monkeypatch.setattr(projects_api.matrix_client, "set_room_meta", fake_set_room_meta)
     monkeypatch.setattr(projects_api, "_controller_post", fake_post)
     monkeypatch.setattr(projects_api, "_session_owner_human", fake_owner)
     r = _client().post("/projects/create", json={"name": "Demo", "team": "deepteam", "invite": ["@l:matrix"]})
@@ -54,6 +59,45 @@ def test_create_project_creates_project_room_then_calls_api(monkeypatch: Any) ->
     assert calls["owner"] == "tok"
     room = calls["room"][2]
     assert room["initial_state"][0]["content"]["roomKind"] == "project_room"
+    # The room exists before the row, so create can only write the key; after
+    # create the room.meta identity is migrated to uid + key.
+    assert room["initial_state"][0]["content"]["projectId"] == body["project_key"]
+    meta_call = calls["room_meta"]
+    assert meta_call[2] == "!new:matrix"
+    synced = meta_call[3]
+    assert synced["projectId"] == "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+    assert synced["projectKey"] == body["project_key"]
+    assert synced["roomKind"] == "project_room"
+
+
+def test_create_project_room_meta_sync_failure_keeps_created_project(monkeypatch: Any) -> None:
+    monkeypatch.setattr(projects_api.config_mod, "load_config", lambda: {"matrix": {"access_token": "tok"}})
+    monkeypatch.setattr(projects_api, "_pick_address", lambda cfg, kind: "http://matrix")
+
+    def fake_create_room(homeserver: str, token: str, **kwargs: Any) -> Dict[str, Any]:
+        return {"room_id": "!new:matrix"}
+
+    async def fake_post(cfg: Dict[str, Any], path: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        return {"project_uid": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "project_key": body["project_key"]}
+
+    async def fake_owner(cfg: Dict[str, Any], token: str) -> str:
+        return "alice"
+
+    def fail_set_room_meta(homeserver: str, token: str, room_id: str, content: Dict[str, Any]) -> Dict[str, Any]:
+        raise RuntimeError("matrix down")
+
+    monkeypatch.setattr(projects_api.matrix_client, "create_room", fake_create_room)
+    monkeypatch.setattr(projects_api.matrix_client, "set_room_meta", fail_set_room_meta)
+    monkeypatch.setattr(projects_api, "_controller_post", fake_post)
+    monkeypatch.setattr(projects_api, "_session_owner_human", fake_owner)
+
+    r = _client().post("/projects/create", json={"name": "Demo", "team": "deepteam"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["room_id"] == "!new:matrix"
+    assert body["project"]["project_uid"] == "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+    assert body["room_meta_synced"] is False
+    assert "room meta sync failed" in body["warning"]
 
 
 def test_create_project_standalone_skips_room(monkeypatch: Any) -> None:

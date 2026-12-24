@@ -9,6 +9,7 @@ explicit homeserver so profiles can switch without touching client state.
 from __future__ import annotations
 
 import logging
+import urllib.parse
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -254,6 +255,28 @@ def create_room(
         "/_matrix/client/v3/createRoom",
         token,
         json_body=body,
+    )
+
+
+def set_room_meta(
+    homeserver: str,
+    token: str,
+    room_id: str,
+    content: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Replace room.meta (PUT .../state/room.meta/).
+
+    Used after project create to point a project room at the service-minted
+    project_uid while keeping the readable key alongside it:
+    projectId=project_uid, projectKey=project_key.
+    """
+    encoded_room = urllib.parse.quote(room_id, safe="")
+    return _request(
+        "PUT",
+        homeserver,
+        f"/_matrix/client/v3/rooms/{encoded_room}/state/room.meta/",
+        token,
+        json_body=content,
     )
 
 
