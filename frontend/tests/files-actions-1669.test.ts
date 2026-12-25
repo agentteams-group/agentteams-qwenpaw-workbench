@@ -20,9 +20,12 @@
 // ③ previewable()：md/png/csv/xlsx → true；bin → false（含文件名/前导点
 //    形态）；FileDetail 内嵌 <FilePreview file=（复用 components/FilePreview，
 //    不新写预览）；TrashDetail 不挂载预览（回收站条目不预览）。
-// ④ 上传成功后强制刷新接线：load(true, {force:true})（工具条/空态 CTA 上传
-//    + 详情覆盖上传）；forceListUrl 确定性（尾斜杠 + 时间戳 + 逐段
-//    encodeURIComponent）；forceList 带 cache:"no-store"。
+// ④ 上传成功后强制刷新接线：队列成功带上传目标（onUploaded(item.dir,item)）
+//    → 容器 onUploadSuccess：目标==当前 → load(true,{force:true})；目标≠当前
+//    → enterDir(target,{force:true})；无 onUploaded 时回退旧
+//    load(true,{force:true})；详情覆盖上传仍走 load(true,{force:true})；
+//    forceListUrl 确定性（尾斜杠 + 时间戳 + 逐段 encodeURIComponent）；
+//    forceList 带 cache:"no-store"。
 import assert from "node:assert/strict";
 import { buildSync } from "esbuild";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -231,7 +234,17 @@ try {
   ok("③ previewable：md/png/csv/xlsx/pdf/ppt/pptx → true；bin → false；FilePreview 复用 + 回收站不预览");
 
   // ── ④ 上传成功后强制刷新接线（时间戳 + no-store）─────────────
-  assert.ok(src.includes("inpRef.current.load(true, { force: true })"), "工具条/空态 CTA 上传成功 → load(true,{force:true})");
+  // 队列成功：目标目录感知回调（onUploaded）优先；未传时回退旧强制刷新。
+  assert.ok(src.includes("onUploaded?: (dir: string, item: UploadItem) => void"), "上传队列入参含 onUploaded(dir,item)");
+  assert.ok(src.includes("if (onUploaded) onUploaded(item.dir, item);"), "队列成功 → onUploaded(item.dir, item)");
+  assert.ok(src.includes("inpRef.current.load(true, { force: true })"), "队列无 onUploaded 回退 → load(true,{force:true})");
+  // useFilesActions 把容器的 onUploadSuccess 接到队列 onUploaded。
+  assert.ok(src.includes("onUploaded: inp.onUploadSuccess"), "useFilesActions 传 onUploaded（= 容器 onUploadSuccess）");
+  // 容器：目标==当前 → load(true,{force:true})；目标≠当前 → enterDir(target,{force:true})。
+  assert.ok(src.includes('if (uploadSuccessAction(target, dirPathRef.current) === "refresh")'), "上传成功按目标目录分流（refresh / enter）");
+  assert.ok(src.includes("void load(true, { force: true });"), "目标==当前 → 强制刷新当前目录");
+  assert.ok(src.includes("enterDir(target, { force: true });"), "目标!=当前 → 进入目标目录（force 取数）");
+  assert.ok(src.includes("onUploadSuccess,"), "容器 useFilesActions 传 onUploadSuccess");
   assert.ok(src.includes("fs.load(true, { force: true })"), "详情覆盖上传成功 → load(true,{force:true})");
   assert.ok(src.includes('cache: "no-store"'), "forceList 带 cache:\"no-store\"");
   // forceListUrl 确定性：与 legacy 端点同形态（尾斜杠）+ 时间戳 + 逐段编码。
@@ -250,7 +263,7 @@ try {
     "/agentteams-proxy/controller/api/v1/humans/alice/files/a%20b/c/?_ts=1",
     "逐段 encodeURIComponent",
   );
-  ok("④ 强制刷新接线：load(true,{force:true}) + forceListUrl 尾斜杠/时间戳/编码 + no-store");
+  ok("④ 上传成功接线：onUploaded(item.dir,item) → 目标==当前强制刷新 / ≠当前 enterDir(force)；覆盖上传不变 + forceListUrl/no-store");
 
   // ── ⑤ 渲染 smoke：触控改动不破初始态渲染；左 CTA 仍在；CSS 注入 ──
   const htmlMid2 = renderToStaticMarkup(

@@ -20,7 +20,7 @@
  *   与 hooks/useCallerLevel 同一 admin.humans 匹配口径）；空 → 「无法识别当前用户」占位。
  *
  * 列职责（沿用 ManagePage 四域列模型；16.67 排版 / 去重；
- * 16.69 master-detail 断点——mid 变体单一职责 = 只出列表）：
+ * 16.69 master-detail 断点——mid 恒出列表，并在任何栏数下持有详情槽）：
  * - l1（4 列 L1 列；F-V3-3：files 域不占 L1 列——ManagePage showL1(section,
  *   cols) = cols===4 && section!=="files"；files 4 栏 = rail + 列表 + 内联
  *   详情，列表只出现一次）：面包屑（目录导航，根层不渲染）+ compact 列表
@@ -39,13 +39,14 @@
  *          见 columnsFor + RowActions）+
  *          回收站弹窗（files/TrashDialog：只消费容器数据，不自取数——
  *          修旧 TrashPanel 双请求）。详情统一由本 section 的「详情槽」（父层）
- *          渲染一次：4 列（files 4 列无右栏）/ 1 列 = mid 持槽，按容器宽度
+ *          渲染一次：任何栏数（ManagePage 对 files 只渲染 mid 单实例，2/3 栏
+ *          也不再挂 right 兄弟）= mid 持槽，按容器宽度
  *          （ResizeObserver；禁 window.innerWidth）断点——files-ux-r2：
  *          ≥1320 且实测列表宽 ≥700 才 split（列表 + 右侧详情 380，详情栏
  *          自成不透明一层）/ 768–1319 drawer（点行 → Drawer 420，列表满宽）/
- *          <768 sheet（点行 → 全屏 Sheet）；2/3 列 = 右栏持槽（mid 只出列表，
- *          防右栏 + mid 双详情）；
- * - right：2/3 列 = 详情槽：选中 → 文件详情（预览 / 下载 / 覆盖 / 删除）/
+ *          <768 sheet（点行 → 全屏 Sheet）；
+ * - right：仅保留给独立静态测试（ManagePage 不再为 files 渲染 right 实例）：
+ *          选中 → 文件详情（预览 / 下载 / 覆盖 / 删除）/
  *          回收站条目详情（恢复 / 彻底删）；未选中 → 空态（图标 + 主文案 +
  *          副文案；F-V3-3：「上传文件」大按钮删除，改一行次要文字「上传
  *          请使用上方工具条」——工具条是唯一主 CTA；列表空态 CTA「上传一个
@@ -1276,6 +1277,38 @@ function findEntryByPath(
   // 测试桩可能未提供搜索字段 → 缺省为空数组（不影响当前目录命中）。
   const search = fs.searchEntries ?? [];
   return fs.files.find(match) ?? search.find(match);
+}
+
+/** 上传目标 / 当前目录归一（纯函数）：去尾斜杠。树目录 rowPath 常带 "/"
+ * （"1/"）——不归一会在 dirPath 带尾斜杠时拼出 "1//file"，还会让「目标 ==
+ * 当前目录」比较失配（上传后该刷新还是该进入目标目录的判定）。 */
+export function normalizeUploadDir(p: string | null | undefined): string {
+  return (p || "").replace(/\/+$/, "");
+}
+
+/** 上传成功后动作（纯函数）：目标 == 当前 → "refresh"（强制刷新当前目录）；
+ * 目标 != 当前 → "enter"（进入上传目标目录，立即看到新文件）。
+ * 同一批多文件：首个成功 enterDir(target) 后 dirPathRef 已指向目标，后续同
+ * 目标成功即落 "refresh"（强制刷新，不复用 reload 去重）。 */
+export function uploadSuccessAction(
+  targetDir: string,
+  currentDir: string,
+): "refresh" | "enter" {
+  return normalizeUploadDir(targetDir) === normalizeUploadDir(currentDir)
+    ? "refresh"
+    : "enter";
+}
+
+/** 上传成功后要滚入视野的行路径（纯函数）：当前目录已加载条目里能找到该
+ * 路径才返回；drop 带 relPath 子目录 / 分页未加载时找不到 → null（不滚、
+ * 不报错）。不改排序 / 选择 / 焦点。 */
+export function revealRowPath(
+  files: readonly HumanFileEntry[],
+  dirPath: string,
+  uploadedPath: string,
+): string | null {
+  if (uploadedPath === "") return null;
+  return files.some((e) => rowPath(e, dirPath) === uploadedPath) ? uploadedPath : null;
 }
 
 /** 空白点击判定（files-ux-r2 C 规则）：点击目标不在行 / 可交互控件内 →
@@ -2799,6 +2832,7 @@ function FileRow({
         role="button"
         tabIndex={0}
         data-hf-row="1"
+        data-hf-path={path}
         title={dirInteractive ? tr("进入目录") : undefined}
         onClick={activate}
         onKeyDown={(e) => {
@@ -2849,6 +2883,7 @@ function FileRow({
       role="button"
       tabIndex={0}
       data-hf-row="1"
+      data-hf-path={path}
       title={dirInteractive ? tr("双击进入目录") : undefined}
       onClick={rowClick}
       onDoubleClick={() => {
@@ -2968,6 +3003,7 @@ function SearchResultRow({
       role="button"
       tabIndex={0}
       data-hf-row="1"
+      data-hf-path={path}
       title={tr("相对路径 {p}", { p: path })}
       onClick={activate}
       onKeyDown={(e) => {
@@ -3319,6 +3355,7 @@ function TreeRowView({
       t={t}
       tabIndex={-1}
       data-hf-row="1"
+      data-hf-path={path}
       // 键盘（方向键 / Space / Enter）由 TreeArea 容器统一接管。
       dispatchKeys={false}
       {...dirDropProps}
@@ -4222,6 +4259,7 @@ function GridCard({
       role="button"
       tabIndex={0}
       data-hf-row="1"
+      data-hf-path={path}
       title={dirInteractive ? tr("双击进入目录") : undefined}
       onClick={select}
       onDoubleClick={onDbl}
@@ -4746,6 +4784,10 @@ interface FilesActions {
 function useUploadQueue(inp: {
   humanName: string;
   load: (silent: boolean, opts?: { force?: boolean }) => void;
+  /** 上传成功回调（目标目录感知）：dir = 上传目标基目录（去尾斜杠），
+   *  item = 刚成功的队列项（含 path，供「滚入视野」定位）。
+   *  未传 → 保留旧行为（load(true,{force:true}) 刷新当前目录）。 */
+  onUploaded?: (dir: string, item: UploadItem) => void;
   tr: Tr;
 }): {
   items: UploadItem[];
@@ -4784,7 +4826,11 @@ function useUploadQueue(inp: {
       .then(
         () => {
           mark(item.id, "success");
-          inpRef.current.load(true, { force: true });
+          // 目标目录感知：由调用方决定「强制刷新当前目录」还是「进入目标
+          // 目录」；未传 onUploaded 时回退旧的当前目录强制刷新（兼容 / 测试）。
+          const onUploaded = inpRef.current.onUploaded;
+          if (onUploaded) onUploaded(item.dir, item);
+          else inpRef.current.load(true, { force: true });
         },
         (err) => {
           mark(item.id, "failed", hfErrorText(err, inpRef.current.tr));
@@ -4844,20 +4890,30 @@ function useFilesActions(
     humanName: string;
     dirPath: string;
     load: (silent: boolean, opts?: { force?: boolean }) => void;
-    /** F-V3-3：统一刷新入口（新建文件夹成功走它；上传成功在队列 hook 内
-     * 以 load(true,{force:true}) 字面调用，行为同 force 刷新）。 */
+    /** F-V3-3：统一刷新入口（新建文件夹成功走它；上传成功经队列 onUploaded
+     * 接 onUploadSuccess：目标==当前 → 强制刷新当前目录；目标!=当前 →
+     * enterDir(target,{force:true})；未传 onUploadSuccess 时队列回退旧
+     * load(true,{force:true})）。 */
     reload: (opts?: { silent?: boolean; force?: boolean }) => void;
     /** 树视图选中的上传目标（相对当前目录）；空 = 当前目录。 */
     uploadDirRef: { current: string };
     /** 目标变化回调（容器据此重渲染弹窗标题；ref 本身不触发渲染）。 */
     onUploadDirChange: (dir: string) => void;
+    /** 上传成功（目标目录感知）：容器据此刷新当前目录 / 进入目标目录 +
+     *  把新文件滚入视野（dir = item.dir 去尾斜杠；item.path = 上传落点）。 */
+    onUploadSuccess?: (dir: string, item: UploadItem) => void;
   },
   tr: Tr,
 ): FilesActions {
   const [folderOpen, setFolderOpen] = React.useState(false);
   const [folderName, setFolderName] = React.useState("");
   const [folderBusy, setFolderBusy] = React.useState(false);
-  const queue = useUploadQueue({ humanName: inp.humanName, load: inp.load, tr });
+  const queue = useUploadQueue({
+    humanName: inp.humanName,
+    load: inp.load,
+    onUploaded: inp.onUploadSuccess,
+    tr,
+  });
   // B1：目标目录单一解析（树选中目录优先；空 = 当前目录），新建 / 上传共用。
   const targetDir = resolveTargetDir(inp.uploadDirRef.current, inp.dirPath);
 
@@ -5707,6 +5763,11 @@ export default function FilesSection({
   const clearTreeFocus = React.useCallback(() => setTreeClearNonce((n) => n + 1), []);
   // 上传目标镜像（ref 供闭包读取；state 让工具条弹窗标题随树选择重渲染）。
   const [uploadTarget, setUploadTarget] = React.useState("");
+  // 上传成功后要滚入视野的行（item.path）：files 更新后按 data-hf-path 找行
+  // → scrollIntoView(center) + 短暂 outline 高亮；不改排序 / 选择 / 焦点。
+  const [revealPath, setRevealPath] = React.useState<string | null>(null);
+  const revealRowRef = React.useRef<HTMLElement | null>(null);
+  const revealTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   // 批量下载进度（{done,total} | null = 未在批量下载）。
   const [batchDl, setBatchDl] = React.useState<{ done: number; total: number } | null>(null);
   // F-V3-3：新鲜度——最近一次 files 腿成功时间（焦点/可见性重取判定）。
@@ -5859,6 +5920,69 @@ export default function FilesSection({
       ),
     [dedup, load],
   );
+
+  // 上传成功后「让新上传的文件行滚入视野」：等 files 落地并能在当前目录条目
+  // 里找到上传落点 → 按 data-hf-path 定位该行 → scrollIntoView(center) +
+  // 短暂 outline 高亮（1.6s）。找不到（drop 带 relPath 子目录不在当前列表 /
+  // 分页未加载 / 已被搜索过滤）→ 不滚、不报错；不改排序 / 选择 / 焦点。
+  // 目标≠当前场景由 enterDir(target, {force:true}) 切目录后同一 effect 接住。
+  React.useEffect(() => {
+    if (revealPath === null) return;
+    const hit = revealRowPath(files, dirPath, revealPath);
+    if (hit === null) return; // 列表仍在途（旧数据）→ 等下一次 files 更新
+    setRevealPath(null);
+    const root = widthRef.current;
+    if (!root) return;
+    const row = Array.from(root.querySelectorAll<HTMLElement>("[data-hf-path]")).find(
+      (el) => el.getAttribute("data-hf-path") === hit,
+    );
+    if (!row) return; // 行不在当前 DOM（如搜索态 / 树折叠未展开）→ 不滚
+    if (typeof row.scrollIntoView === "function") {
+      row.scrollIntoView({ block: "center", inline: "nearest" });
+    }
+    // 清掉上一次高亮（连续上传时只保留最新一行的 ring）。
+    if (revealTimerRef.current) {
+      clearTimeout(revealTimerRef.current);
+      revealTimerRef.current = null;
+    }
+    const prevRow = revealRowRef.current;
+    if (prevRow) {
+      prevRow.style.outline = "";
+      prevRow.style.outlineOffset = "";
+    }
+    revealRowRef.current = row;
+    row.style.outline = "2px solid var(--app-accent, #FF7F16)";
+    row.style.outlineOffset = "-2px";
+    revealTimerRef.current = setTimeout(() => {
+      row.style.outline = "";
+      row.style.outlineOffset = "";
+      if (revealRowRef.current === row) revealRowRef.current = null;
+      revealTimerRef.current = null;
+    }, 1600);
+  }, [revealPath, files, dirPath, filesView, widthRef]);
+  // 卸载时清高亮计时器 + 还原行内联样式（组件卸载后 DOM 即销毁，防御性）。
+  React.useEffect(
+    () => () => {
+      if (revealTimerRef.current) {
+        clearTimeout(revealTimerRef.current);
+        revealTimerRef.current = null;
+      }
+      const prevRow = revealRowRef.current;
+      if (prevRow) {
+        prevRow.style.outline = "";
+        prevRow.style.outlineOffset = "";
+        revealRowRef.current = null;
+      }
+    },
+    [],
+  );
+  // 兜底过期：上传落点迟迟不在当前列表（如 drop 带 relPath 子目录 / 分页
+  // 未加载）→ 8s 后放弃，避免很久以后切目录时突然滚动到旧落点。
+  React.useEffect(() => {
+    if (revealPath === null) return;
+    const timer = setTimeout(() => setRevealPath(null), 8000);
+    return () => clearTimeout(timer);
+  }, [revealPath]);
 
   // ── 全局搜索（跨目录名称 / 路径；状态不写 URL）──────────────────
   // 数据独立于目录列表（files 腿）：根目录递归平铺一次拉取，客户端过滤；
@@ -6243,8 +6367,14 @@ export default function FilesSection({
 
   // 目录导航（面包屑 / 行双击 / 搜索结果目录行共用）：清选择 + 清搜索 +
   // 立即清空列表并取数（请求时经 dirPathRef 瞄准新目录）。
+  // opts.force：上传成功后「进入目标目录」要确保拿到含新文件的列表（目标
+  // 目录可能被浏览器/宿主 HTTP 缓存过旧响应）→ 走 forceList 时间戳+no-store；
+  // 其余入口保持原 load(false) 语义。
   const enterDir = React.useCallback(
-    (p: string) => {
+    (p: string, opts?: { force?: boolean }) => {
+      // 树目录 rowPath 可能带尾斜杠（"1/"）→ 归一，避免 dirPath 带 "/" 时
+      // legacy rowPath 拼出 "1//file" 的次生路径不一致。
+      const target = normalizeUploadDir(p);
       nav.selectFile(null);
       clearSearch();
       // #1666c 切目录立即清空：点进去的瞬间看到加载态，而不是旧目录数据。
@@ -6253,12 +6383,34 @@ export default function FilesSection({
       setStatus("");
       setError("");
       setLoading(true);
-      dirPathRef.current = p; // 请求时读取的 ref 先行更新 → 立即 load 瞄准新目录
-      setDirPath(p);
+      dirPathRef.current = target; // 请求时读取的 ref 先行更新 → 立即 load 瞄准新目录
+      setDirPath(target);
       // 立即取数（不依赖 effect 时序——load 身份已不随目录变化）。
-      void load(false);
+      void load(false, opts?.force ? { force: true } : undefined);
     },
     [nav, clearSearch, load],
+  );
+
+  // 上传成功（目标目录感知；队列 onUploaded → 此回调，覆盖多文件 / 重试 /
+  // drop；详情覆盖上传仍走 FileDetail 的 load(true,{force:true})，不经过这里）：
+  // - 目标 == 当前 dirPath（去尾斜杠比较）→ 强制刷新当前目录（不走可能复用
+  //   在途旧请求的 reload 去重）；
+  // - 目标 != 当前 dirPath → enterDir(target,{force:true})：清选择/搜索、切目录、
+  //   forceList 取数；树视图 children 缓存随 dirPath 重置；
+  // - 两种情况都设置 revealPath → files 落地后新文件行滚入视野。
+  // 同一批多文件：首个成功切到目标后 dirPathRef 已指向目标，后续同目标成功
+  // 按「等于当前」→ 强制刷新。
+  const onUploadSuccess = React.useCallback(
+    (dir: string, item: UploadItem) => {
+      const target = normalizeUploadDir(dir);
+      if (uploadSuccessAction(target, dirPathRef.current) === "refresh") {
+        void load(true, { force: true });
+      } else {
+        enterDir(target, { force: true });
+      }
+      if (item.path) setRevealPath(item.path);
+    },
+    [enterDir, load],
   );
 
   // 16.67 页面级动作（上传/新建文件夹）唯一入口 handlers——工具条按钮与
@@ -6274,6 +6426,7 @@ export default function FilesSection({
       reload,
       uploadDirRef,
       onUploadDirChange: setUploadTarget,
+      onUploadSuccess,
     },
     tr,
   );
@@ -6577,13 +6730,15 @@ export default function FilesSection({
   }
 
   if (variant === "mid" || variant === "full") {
-    // 16.69 mid 单一职责 = 恒渲染列表。详情槽归属：无右栏兄弟时（full /
-    // 4 列 / 1 列）由本实例持有，按容器宽度断点——≥1320 split（列表 +
+    // 16.69 mid 单一职责 = 恒渲染列表。详情槽归属：ManagePage 在任何栏数下
+    // 对 files 只渲染 mid 单实例（2/3 栏不再挂 right 兄弟——旧双实例导致
+    // right 停在根目录、点子目录文件报「所选文件已不在最新数据中」），故
+    // mid/full 恒由本实例持有详情槽，按容器宽度断点——≥1320 split（列表 +
     // 右侧内联详情 380）/ 768–1319 drawer（点行 Drawer 420）/ <768 sheet
-    // （点行全屏 Sheet）；2/3 列 = 右栏实例持槽（mid 纯列表）。
+    // （点行全屏 Sheet）。right 分支仅保留给独立静态测试（ManagePage 不渲染）。
     // files-ux-r2：split 还需「实测列表宽 ≥700」否则自动降级 drawer——
     // 列表被详情栏挤压时列必然溢出（实机「幽灵图标」根因）。
-    const ownsDetail = variant === "full" || cols === 4 || cols === 1;
+    const ownsDetail = variant === "full" || variant === "mid" || cols === 1;
     const mode = effectiveLayoutMode({
       containerWidth: containerW,
       listWidth: listWidthMeasured,
@@ -7010,7 +7165,7 @@ export default function FilesSection({
     );
   }
 
-  // right（2/3 列 = 详情槽；4 栏 files 无右栏——详情由 mid 持槽，
-  // 见 ManagePage sectionNoRight）。
+  // right（仅保留给独立静态测试；ManagePage 对 files 只渲染 mid 单实例，
+  // 详情由 mid 持槽——见 ManagePage sectionNoRightFor）。
   return <DetailPane {...sub} />;
 }

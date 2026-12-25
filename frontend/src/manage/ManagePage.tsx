@@ -79,6 +79,51 @@ export function showL1(section: ManageSection, cols: number): boolean {
   return cols === 4 && section !== "files";
 }
 
+/** 是否不渲染右栏（纯函数；单测见 tests/files-layout-1669.test.ts）：
+ * - files：cols ≥ 2 起不再有 right 兄弟——详情由 mid 单实例持有。旧实现 2/3
+ *   栏同时挂 mid + right 两个 FilesSection，right 停在根目录；mid 进 1/ 后
+ *   共享 selectedFile "1/H6103..." 在 right 根 files 里找不到 →「所选文件已
+ *   不在最新数据中」（1366/1200 复现，1600 无 right 正常）。同时避免两实例
+ *   各拉一次 files/quota/trash 与各自轮询；
+ * - cluster / crd：仅 4 栏无右栏（16.27 A / 16.28，详情/表单已在中栏）；
+ * - 其余域：保持原布局（2/3 栏有右栏、4 栏有右栏）。 */
+export function sectionNoRightFor(section: ManageSection, cols: number): boolean {
+  if (section === "files") return cols >= 2;
+  return (section === "cluster" || section === "crd") && cols === 4;
+}
+
+/** 栏模板（纯函数；单测见 tests/files-layout-1669.test.ts）：
+ * - files：4 栏保持 rail（160/56）+ mid 全宽；2/3 栏 = 3 栏展开时 rail 200 +
+ *   mid 占满，其余 mid 占满（详情槽在 mid 内，不再有独立右栏）；
+ * - 非 files 域模板与改动前逐字一致（2/3/4 栏都不变）。 */
+export function manageGridTemplate(
+  section: ManageSection,
+  cols: 1 | 2 | 3 | 4,
+  railOpen: boolean,
+): string {
+  if (cols === 4) {
+    if (section === "files") {
+      // F-V3-3：files 四栏无 L1 列（列表去重——rail + 中栏列表 + 内联详情）。
+      return railOpen ? "160px minmax(400px, 1fr)" : "56px minmax(400px, 1fr)";
+    }
+    if (sectionNoRightFor(section, cols)) {
+      // 集群/CRD 四栏：域导航 160/56 + L1 列 280（常显）+ mid 全宽（无右栏）。
+      return railOpen
+        ? "160px 280px minmax(400px, 1fr)"
+        : "56px 280px minmax(400px, 1fr)";
+    }
+    return railOpen
+      ? "160px 280px 340px minmax(400px, 1fr)"
+      : "56px 280px 340px minmax(400px, 1fr)";
+  }
+  if (section === "files") {
+    return cols === 3 && railOpen ? "200px minmax(0, 1fr)" : "minmax(0, 1fr)";
+  }
+  return cols === 3 && railOpen
+    ? "200px 360px minmax(420px, 1fr)"
+    : "360px minmax(420px, 1fr)";
+}
+
 /** 初始默认：wide 开、其余关；localStorage 有值则从值。 */
 function readRailDefault(initialWide: boolean): boolean {
   try {
@@ -206,13 +251,12 @@ function ManagePage(props: ManagePageProps) {
   }, []);
   const cols: 1 | 2 | 3 | 4 =
     cw >= XWIDE_W ? 4 : cw >= WIDE_W ? 3 : cw >= MEDIUM_W ? 2 : 1;
-  // 16.27 A / 16.28：集群/CRD 域 xwide 四栏无右栏（详情/表单已在中栏）→ 按 3 栏处理
-  // （域导航 160/56 + L1 列常显 280 + mid）；files 无右栏（详情由 mid 持槽内联）
-  // 且 F-V3-3 起无 L1 列（showL1：列表去重，rail + 列表 + 内联详情）；
-  // 其它域四栏行为不变。
-  const sectionNoRight =
-    (nav.section === "cluster" || nav.section === "crd" || nav.section === "files") &&
-    cols === 4;
+  // 16.27 A / 16.28：集群/CRD 域 xwide 四栏无右栏（详情/表单已在中栏）。
+  // files：cols ≥ 2 一律无右栏——详情由 mid 单实例持有（2/3 栏旧实现同时
+  // 挂 mid + right 双实例 → right 状态停在根目录，点子目录文件报「所选文件
+  // 已不在最新数据中」）；4 栏同时无 L1 列（showL1：列表去重，rail + 列表 +
+  // 内联详情）。其它域行为不变。
+  const sectionNoRight = sectionNoRightFor(nav.section, cols);
 
   // ── 左栏展开/收起（持久化；默认 wide 开、其余关）──
   const [railOpen, setRailOpen] = React.useState<boolean>(() =>
@@ -395,25 +439,7 @@ function ManagePage(props: ManagePageProps) {
     overflowX: "hidden",
   };
 
-  const gridTemplate =
-    cols === 4
-      ? section === "files"
-        ? // F-V3-3：files 四栏无 L1 列（列表去重——rail + 中栏列表 + 内联详情）：
-          //   域导航 160/56 + mid 全宽（持槽内联详情）。
-          railOpen
-            ? "160px minmax(400px, 1fr)"
-            : "56px minmax(400px, 1fr)"
-        : sectionNoRight
-          ? // 集群/CRD 四栏：域导航 160/56 + L1 列 280（常显）+ mid 全宽（无右栏）。
-            railOpen
-              ? "160px 280px minmax(400px, 1fr)"
-              : "56px 280px minmax(400px, 1fr)"
-          : railOpen
-            ? "160px 280px 340px minmax(400px, 1fr)"
-            : "56px 280px 340px minmax(400px, 1fr)"
-      : cols === 3 && railOpen
-        ? "200px 360px minmax(420px, 1fr)"
-        : "360px minmax(420px, 1fr)";
+  const gridTemplate = manageGridTemplate(section, cols, railOpen);
 
   return (
     <div
