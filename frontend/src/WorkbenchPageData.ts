@@ -45,7 +45,10 @@ import {
   createControllerAuthSync,
   type ControllerAuthSync,
 } from "./lib/controllerAuthSync";
-import { controllerAuthScope } from "./lib/controllerAuthCache";
+import {
+  controllerAuthScope,
+  readCachedControllerAuth,
+} from "./lib/controllerAuthCache";
 import { ADMIN_RETRY_DELAYS, retryDelayFor } from "./lib/retryBackoff";
 
 const host = window.QwenPaw.host;
@@ -88,6 +91,8 @@ export interface WorkbenchPageDataCtx {
   setWorkerTree: React.Dispatch<React.SetStateAction<WorkerTreeTeam[]>>;
   setTreeSource: (v: string) => void;
   setSpawnLoading: (v: boolean) => void;
+  /** 管理（team）tab 是否激活；spawns 预取仅在管理页需要时触发。 */
+  manageActiveRef: React.MutableRefObject<boolean>;
   tab: string;
   messages: RoomMessage[];
   setWorkflowEvents: React.Dispatch<React.SetStateAction<WorkflowEvent[]>>;
@@ -105,7 +110,7 @@ export interface WorkbenchPageDataCtx {
 }
 
 export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
-  const { activeRoom, config, setConfig, configRef, configLoadState, setConfigLoadState, setAuthStatus, setMatrixNoneDismissed, setRooms, setRoomsLoading, setInvites, setMutedRooms, setActiveRoom, initialUi, refreshMessages, setWorkerTree, setTreeSource, setSpawnLoading, tab, messages, setWorkflowEvents, setWorkflowLoading, setWorkflowSource, setWorkflowFailReason, setWorkflowFailDetail, setAdminData, setAdminLoading, setAdminFailCount, setSelectedRunId, setTabState, writeUiState, tr } = ctx;
+  const { activeRoom, config, setConfig, configRef, configLoadState, setConfigLoadState, setAuthStatus, setMatrixNoneDismissed, setRooms, setRoomsLoading, setInvites, setMutedRooms, setActiveRoom, initialUi, refreshMessages, setWorkerTree, setTreeSource, setSpawnLoading, manageActiveRef, tab, messages, setWorkflowEvents, setWorkflowLoading, setWorkflowSource, setWorkflowFailReason, setWorkflowFailDetail, setAdminData, setAdminLoading, setAdminFailCount, setSelectedRunId, setTabState, writeUiState, tr } = ctx;
 
   // P0 人工介入闭环：attention / workflow 两个取数面同步喂 pending store
   // （顶栏 banner / 通知中心「待处理」/ 系统通知统一口径）。actions 走
@@ -290,6 +295,11 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // 30s tick 重叠双拉）；树首帧不再被 spawn 拖累。
   const spawnsInFlightRef = React.useRef(false);
   const loadSpawns = React.useCallback(async () => {
+    // spawns 只服务管理页（团队子会话徽标，TeamSection countSpawnNodes）：
+    // 旧行为是挂载 + 任意 tab 切换都无条件打 20 路 /worker-spawns（首屏
+    // 风暴）。现仅在管理页激活时拉；切到管理页时 tab effect 会以 silent
+    // refreshTree 补载一次，不丢数据。
+    if (!manageActiveRef.current) return;
     if (spawnsInFlightRef.current) return;
     spawnsInFlightRef.current = true;
     try {
@@ -314,7 +324,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
     } finally {
       spawnsInFlightRef.current = false;
     }
-  }, []);
+  }, [manageActiveRef]);
 
   const refreshTree = React.useCallback(
     async (silent = false, force?: boolean) => {
@@ -714,10 +724,16 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
           adminPrefetchRef.current = null;
         } else {
           adminPrefetchRef.current = null;
-          // fresh：轮询/手动刷新绕过 LRU 120s 旧值 + cachedFetch 30s TTL/SWR
-          // 旧值（force 回源），保证 humans/teams/workers 下拉选项即时更新；
-          // strong 保持写后强读原语义（consistency=strong）。
-          data = await fetchAdminData(strong ? { strong: true } : { fresh: true });
+          // 场景分流（审计 F6）：
+          // - strong（写后立即读）：4 腿 consistency=strong 强制回源；
+          // - manual（silent=false，手动刷新/登录）：fresh 绕 LRU+TTL 取最新
+          //   并同步 LRU（下拉选项即时更新）；
+          // - background（silent=true：切 tab/30s 轮询）：走 cachedFetch
+          //   30s TTL+SWR——TTL 内零请求，过期先回旧值再条件复验
+          //   （If-None-Match/304），不再每轮 5 路无差别强拉。
+          data = await fetchAdminData(
+            strong ? { strong: true } : silent ? undefined : { fresh: true },
+          );
         }
         if (adminRetryTimerRef.current !== null) {
           clearTimeout(adminRetryTimerRef.current);
@@ -799,6 +815,14 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // 写进 adminData（refreshAdmin 首行 if (!isAdmin) return）。
   React.useEffect(() => {
     if (configLoadState !== "ready" || !hasAdminWarmIdentity) return;
+    // 预热门（审计 F6）：只在「当前已确认 L1」或「上次能力快照为 L1」时
+    // warm。L2/L3 永远不会写 adminData（refreshAdmin 首行 if (!isAdmin)
+    // return），旧行为却给所有已登录身份 warm 5 路（L2 另加 4 路），纯浪费。
+    // 首次登录且无缓存的 L1：等能力探测 isAdmin 翻转后由 isAdmin effect
+    // 触发首拉；cachedFetch 在飞去重，与 warm 并发也只回源一轮。
+    const cachedAdmin =
+      readCachedControllerAuth(configRef.current)?.admin === true;
+    if (!isAdmin && !cachedAdmin) return;
     adminPrefetchRef.current = null;
     let alive = true;
     void (async () => {
@@ -818,7 +842,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [configLoadState, adminWarmKey, hasAdminWarmIdentity]);
+  }, [configLoadState, adminWarmKey, hasAdminWarmIdentity, isAdmin]);
 
   // 记忆 tab=models 但当前非管理员（config/能力已就绪）→ 回首页。
   // config ready 前不判——管理员配置异步窗口内 isAdmin 短暂为 false，

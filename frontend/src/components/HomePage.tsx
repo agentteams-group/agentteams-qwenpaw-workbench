@@ -203,9 +203,9 @@ function HomePage(props: HomePageProps) {
   // room_list_update 增量维护）。已删原「每房拉最后 1 条」effect：
   // 其依赖整个 rooms 数组，任何增量合并都会全量重拉（实测 20+ 房 × 数秒级）。
 
-  // 产物计数（·）：首屏不拉——home 激活 + 4s
-  // 后拉（2.5s→4s + 隐藏页不拉）；避免整页装载窗口内
-  // 触发服务端 75 房深扫（实测冷 55.9s）。
+  // 产物计数（·）：首屏不拉——home 激活 + 8s
+  // 后拉（2.5s→4s→8s + 隐藏页不拉）；让首屏关键请求（auth/admin/workers）
+  // 先完成，再触发服务端 75 房深扫（实测冷 55.9s）。
   React.useEffect(() => {
     if (!homeActive) return undefined;
     let cancelled = false;
@@ -219,7 +219,7 @@ function HomePage(props: HomePageProps) {
         .catch(() => {
           /* 后端不可达时保持空 */
         });
-    }, 4000);
+    }, 8000);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);

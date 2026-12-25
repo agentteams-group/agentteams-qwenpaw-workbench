@@ -226,6 +226,14 @@ test("任务验收卡：批准/拒绝只走 review-decision，成功进入等待
     await act(async () => {
       buttonByText("批准交付")!.click();
     });
+    // UI-03：验收决定须二次确认——第一次点击只进确认区、不提交。
+    assert.equal(submits.length, 0, "点击批准交付不直接提交");
+    assert.match(container.textContent || "", /确认批准交付？批准后本次验收进入终态。/);
+    assert.ok(buttonByText("确认批准"), "确认区提供确认批准按钮");
+    assert.ok(buttonByText("取消"), "确认区提供取消按钮");
+    await act(async () => {
+      buttonByText("确认批准")!.click();
+    });
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
@@ -306,6 +314,13 @@ test("任务验收卡：409/403/回执缺失错误可读、不假装成功且可
       await act(async () => {
         buttonByText("拒绝交付")!.click();
       });
+      assert.match(
+        container.textContent || "",
+        /确认拒绝交付？拒绝后本次验收进入终态，无法撤回。/,
+      );
+      await act(async () => {
+        buttonByText("确认拒绝")!.click();
+      });
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
@@ -374,11 +389,91 @@ test("任务验收卡：缺少 task_id/eventId 时不发请求并给出可读错
     await act(async () => {
       btn.click();
     });
+    const confirmBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => (b.textContent || "").trim() === "确认批准",
+    ) as HTMLButtonElement;
+    assert.ok(confirmBtn, "二次确认按钮出现");
+    await act(async () => {
+      confirmBtn.click();
+    });
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     assert.equal(submits.length, 0, "缺少绑定信息不发起 review-decision");
     assert.match(container.textContent || "", /审批卡缺少任务或提交信息/);
+    root.unmount();
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("任务验收卡：二次确认可取消（不提交），拒绝经确认后才提交", async () => {
+  installDom();
+  const submits: unknown[][] = [];
+  (globalThis as Record<string, unknown>).__taskReviewCardTest = {
+    submit: async (...args: unknown[]) => {
+      submits.push(args);
+    },
+  };
+  const tmp = mkdtempSync(path.join(tmpdir(), "task-review-card-confirm-"));
+  try {
+    const Card = await loadCard(tmp);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const { createRoot } = await import("react-dom/client");
+    const act = React.act as (cb: () => Promise<void> | void) => Promise<void>;
+    const buttons = () =>
+      Array.from(container.querySelectorAll("button")) as HTMLButtonElement[];
+    const buttonByText = (text: string) =>
+      buttons().find((b) => (b.textContent || "").trim() === text);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        E(Card, {
+          approval: taskCard,
+          sender: "@leader:hs",
+          eventId: "$card:hs",
+          t: colors,
+          tr: (text: string) => text,
+        }) as never,
+      );
+    });
+
+    // 取消：确认区收起、回到原按钮、零提交。
+    await act(async () => {
+      buttonByText("拒绝交付")!.click();
+    });
+    assert.match(container.textContent || "", /确认拒绝交付？拒绝后本次验收进入终态，无法撤回。/);
+    assert.ok(buttonByText("确认拒绝"));
+    await act(async () => {
+      buttonByText("取消")!.click();
+    });
+    assert.equal(submits.length, 0, "取消后不提交");
+    assert.ok(buttonByText("批准交付"), "取消后恢复原操作按钮");
+    assert.ok(buttonByText("拒绝交付"));
+    assert.doesNotMatch(container.textContent || "", /确认拒绝交付？/);
+
+    // 拒绝：必须点「确认拒绝」才真正提交 rejected。
+    await act(async () => {
+      buttonByText("拒绝交付")!.click();
+    });
+    await act(async () => {
+      buttonByText("确认拒绝")!.click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(submits.length, 1);
+    assert.deepEqual(submits[0], [
+      "exec-1",
+      {
+        submissionId: "submission-1",
+        requestId: "task-review-v1:abc123",
+        eventId: "$card:hs",
+        decision: "rejected",
+      },
+    ]);
+    assert.match(container.textContent || "", /已提交验收决定，等待确认/);
     root.unmount();
   } finally {
     rmSync(tmp, { recursive: true, force: true });
@@ -497,6 +592,10 @@ test("任务验收卡：先显示提交标题与影响、提交详情与「仅�
     assert.equal(buttonByText("批准"), undefined);
     await act(async () => {
       buttonByText("批准交付")!.click();
+    });
+    assert.equal(submits.length, 0, "首次点击不提交");
+    await act(async () => {
+      buttonByText("确认批准")!.click();
     });
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));

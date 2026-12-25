@@ -698,20 +698,21 @@ export async function fetchL2AdminData(): Promise<AdminData> {
     "admin/l2",
     30000,
     async () => {
-      const [workers, teams, humans, managers] = await Promise.all([
+      // L2 无 L1 管理面权限：humans/managers 恒 403/空（旧版仍发两路给
+      // fetchListSafe 吞掉）→ 直接跳过，L2 启动少 2 路白请求（审计 F6）。
+      // 消费方（SkillCenter/TaskResourceSections）只用 workers/teams。
+      const [workers, teams] = await Promise.all([
         // R1（回灌 dashboard #179，同 fetchAdminData）：slim parallel polling
         // （spec 条件复验 + status 恒重新读 + 按 name 合并）；L2 技能中心正源
         // 同样投影瘦身，400 回退完整列表。
         listWorkerSummaries(),
         fetchControllerJson<unknown>("/teams").then(normalizeList),
-        fetchListSafe("/humans"),
-        fetchListSafe("/managers"),
       ]);
       return {
         workers: workers as WorkerInfo[],
         teams: teams as TeamInfo[],
-        humans: humans as HumanInfo[],
-        managers: managers as ManagerInfo[],
+        humans: [] as HumanInfo[],
+        managers: [] as ManagerInfo[],
       };
     },
     { tags: ["admin"], swrMs: 30000 },

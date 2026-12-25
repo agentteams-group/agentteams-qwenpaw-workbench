@@ -87,6 +87,12 @@ export function RuntimeApprovalCard({
   const [sending, setSending] = React.useState(false);
   const [sent, setSent] = React.useState(false);
   const [error, setError] = React.useState("");
+  // UI-03：任务验收决定（批准交付/拒绝交付）是不可逆终态（拒绝后重试
+  // 409）——两步确认（先选决定，再确认），防误触；工具审批卡（批准/拒绝）
+  // 保持原一步交互，不改变高频路径。
+  const [confirming, setConfirming] = React.useState<
+    "approved" | "rejected" | null
+  >(null);
   const expired =
     typeof approval.expires_at === "number" &&
     approval.expires_at > 0 &&
@@ -120,6 +126,7 @@ export function RuntimeApprovalCard({
       // 任务房人工验收：仅走 Controller review-decision（绑定提交/卡片
       // 事件/请求 id），不向房间发送文本命令（DECISION 文本不会结清）。
       if (!approval.task_id || !approval.context_id || !eventId) {
+        setConfirming(null);
         setError(tr("审批卡缺少任务或提交信息"));
         return;
       }
@@ -136,6 +143,8 @@ export function RuntimeApprovalCard({
         setError(reviewDecisionError(e, tr));
       } finally {
         setSending(false);
+        // 成功进入等待终态 / 失败恢复按钮可重试，两种都收起确认区。
+        setConfirming(null);
       }
       return;
     }
@@ -291,6 +300,56 @@ export function RuntimeApprovalCard({
           <div style={{ fontSize: 12, color: t.textSecondary }}>
             {tr(taskReview ? "已提交验收决定，等待确认" : "已提交，等待 Agent 确认")}
           </div>
+        ) : confirming ? (
+          <div
+            role="alertdialog"
+            aria-label={
+              confirming === "rejected"
+                ? tr("确认拒绝交付")
+                : tr("确认批准交付")
+            }
+            style={{
+              border: `1px solid ${confirming === "rejected" ? "#cf1322" : color}`,
+              borderRadius: 8,
+              padding: "8px 10px",
+              background: t.hoverBg,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 12.5,
+                lineHeight: 1.6,
+                color: confirming === "rejected" ? "#cf1322" : t.text,
+                marginBottom: 8,
+              }}
+            >
+              {confirming === "rejected"
+                ? tr("确认拒绝交付？拒绝后本次验收进入终态，无法撤回。")
+                : tr("确认批准交付？批准后本次验收进入终态。")}
+            </div>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <antd.Button
+                size="small"
+                type={confirming === "approved" ? "primary" : undefined}
+                danger={confirming === "rejected"}
+                loading={sending}
+                disabled={sending}
+                onClick={() => void decide(confirming)}
+              >
+                {tr(confirming === "rejected" ? "确认拒绝" : "确认批准")}
+              </antd.Button>
+              <antd.Button
+                size="small"
+                disabled={sending}
+                onClick={() => setConfirming(null)}
+              >
+                {tr("取消")}
+              </antd.Button>
+              <span style={{ fontSize: 11.5, color: t.textSecondary }}>
+                {tr("仅对本次提交生效")}
+              </span>
+            </div>
+          </div>
         ) : (
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <antd.Button
@@ -298,7 +357,10 @@ export function RuntimeApprovalCard({
               type="primary"
               loading={sending}
               disabled={sending || (!taskReview && !onSendAddressed)}
-              onClick={() => void decide("approved")}
+              onClick={() => {
+                if (taskReview) setConfirming("approved");
+                else void decide("approved");
+              }}
             >
               {tr(taskReview ? "批准交付" : "批准")}
             </antd.Button>
@@ -307,7 +369,10 @@ export function RuntimeApprovalCard({
               danger
               loading={sending}
               disabled={sending || (!taskReview && !onSendAddressed)}
-              onClick={() => void decide("rejected")}
+              onClick={() => {
+                if (taskReview) setConfirming("rejected");
+                else void decide("rejected");
+              }}
             >
               {tr(taskReview ? "拒绝交付" : "拒绝")}
             </antd.Button>

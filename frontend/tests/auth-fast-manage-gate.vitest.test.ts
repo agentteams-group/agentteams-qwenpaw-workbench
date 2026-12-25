@@ -469,7 +469,7 @@ describe("接线：L1 门控与鉴权/数据刷新", () => {
     expect(src).not.toContain('tr("管理数据未就绪")');
   });
 
-  it("WorkbenchPageData：authSync 乐观 SWR + fresh 刷新 + 预取 + 失败重试 + 登录 reset", () => {
+  it("WorkbenchPageData：authSync 乐观 SWR + admin 场景分流刷新 + 预取门 + 失败重试 + 登录 reset", () => {
     const src = read("WorkbenchPageData.ts");
     // 乐观 SWR / 重试 / 低频刷新走 controllerAuthSync（替代单次 fetch）。
     expect(src).toContain("createControllerAuthSync({");
@@ -477,9 +477,15 @@ describe("接线：L1 门控与鉴权/数据刷新", () => {
     expect(src).toContain("authSyncRef.current?.reset()");
     expect(src).toContain("getConfig: () => configRef.current");
     expect(src).not.toContain("const status = await fetchControllerAuth();");
-    // admin 刷新：fresh + 预取 + 自动重试。
-    expect(src).toContain("fetchAdminData(strong ? { strong: true } : { fresh: true })");
-    expect(src).not.toContain("fetchAdminData(\n          strong ? { strong: true } : { lru: true },");
+    // admin 场景分流（审计 F6）：strong 写后强读 / 手动 fresh / 静默 cachedFetch
+    // 30s TTL+SWR；不再让每次轮询与切 tab 都 5 路无差别强拉。
+    expect(src).toContain(
+      "strong ? { strong: true } : silent ? undefined : { fresh: true }",
+    );
+    expect(src).not.toContain("fetchAdminData(strong ? { strong: true } : { fresh: true })");
+    // 预热门：只有已确认 L1 或上次能力快照为 L1 才 warm（L2/L3 不白付 5 路）。
+    expect(src).toContain("readCachedControllerAuth(configRef.current)?.admin === true");
+    expect(src).toContain("if (!isAdmin && !cachedAdmin) return;");
     expect(src).toContain("ADMIN_RETRY_DELAYS");
     expect(src).toContain("adminRefreshRef.current(true, false)");
     expect(src).toContain("fetchAdminData({ fresh: true })"); // warm 预取

@@ -55,6 +55,7 @@ let fetchAdminData: (opts?: {
   lru?: boolean;
   fresh?: boolean;
 }) => Promise<AdminData>;
+let fetchL2AdminData: () => Promise<AdminData>;
 
 beforeAll(async () => {
   (globalThis as Record<string, unknown>).window = {
@@ -72,7 +73,7 @@ beforeAll(async () => {
     },
   };
   (globalThis as Record<string, unknown>).document = { hidden: false };
-  ({ fetchAdminData } = await import("../src/api"));
+  ({ fetchAdminData, fetchL2AdminData } = await import("../src/api"));
 });
 
 function w(name: string, model: string): Row {
@@ -173,6 +174,25 @@ describe("fetchAdminData：LRU 旧值复现 + fresh 强制回源", () => {
     await fetchAdminData({ fresh: true });
     const freshPaths = pathsSince(beforeFresh);
     expect(freshPaths.every((p) => !p.includes("consistency=strong"))).toBe(true);
+  });
+
+  it("fetchL2AdminData：L2 跳过 humans/managers（只打 workers/teams），返回空 L1 管理面", async () => {
+    const beforeL2 = calls.length;
+    const l2 = await fetchL2AdminData();
+    const l2Paths = pathsSince(beforeL2);
+    // L2 无 L1 管理面权限：humans/managers 恒 403/空 → 不再白打两路。
+    expect(l2Paths.some((p) => p.endsWith("/humans"))).toBe(false);
+    expect(l2Paths.some((p) => p.endsWith("/managers"))).toBe(false);
+    expect(l2Paths.some((p) => p.endsWith("/teams"))).toBe(true);
+    expect(
+      l2Paths.some((p) =>
+        p.startsWith("/agentteams-proxy/controller/api/v1/workers"),
+      ),
+    ).toBe(true);
+    expect(l2.teams.map((x) => x.name)).toEqual(["team-a"]);
+    expect(l2.workers.map((x) => x.name)).toEqual(["w1"]);
+    expect(l2.humans).toEqual([]);
+    expect(l2.managers).toEqual([]);
   });
 
   it("默认调用（无 lru）仍走 cachedFetch 30s 缓存；fresh 绕过后覆盖写（下一次默认读新值）", async () => {

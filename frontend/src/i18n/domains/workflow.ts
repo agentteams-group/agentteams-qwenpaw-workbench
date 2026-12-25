@@ -598,6 +598,16 @@ export const workflowDict: Record<string, { en: string }> = {
   "仅对本次提交生效": { en: "Applies only to this submission" },
   "批准交付": { en: "Approve delivery" },
   "拒绝交付": { en: "Reject delivery" },
+  "确认批准交付": { en: "Confirm approval" },
+  "确认拒绝交付": { en: "Confirm rejection" },
+  "确认批准交付？批准后本次验收进入终态。": {
+    en: "Approve delivery? This review decision is final.",
+  },
+  "确认拒绝交付？拒绝后本次验收进入终态，无法撤回。": {
+    en: "Reject delivery? This review decision is final and cannot be undone.",
+  },
+  "确认批准": { en: "Confirm approval" },
+  "确认拒绝": { en: "Confirm rejection" },
 
   // ── beta2 P2-8（AT 1.3.1 /tasks/{id}/meta 写保护 403 hints）──
   "以下字段由服务端维护（只读），请在对应专用动作中修改：": {

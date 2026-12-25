@@ -124,6 +124,12 @@ export default function WorkbenchPage() {
 
   const { activeRoom, setActiveRoom, tab, setTab, setTabState, readUiState, mergeUiState, writeUiState, initialUi, UI_STATE_KEY, wfMem, setWfMem, tabBarRef, tabFade, updateTabFade, scrollTabIntoView, paneRef, lastTeamForceAtRef } = useWorkbenchUi();
 
+  // 管理（team）tab 激活态稳定 ref——ManagePage 的 30s 轮询门控读此 ref；
+  // 数据层也用它门控 spawns 预取（见 WorkbenchPageData.loadSpawns）。
+  // 声明在 useWorkbenchData 之前：ctx 需要传入该 ref。
+  const teamActiveRef = React.useRef(false);
+  teamActiveRef.current = tab === "team";
+
   // Team tab state
   const [rooms, setRooms] = React.useState<TeamRoom[]>([]);
   const [roomsLoading, setRoomsLoading] = React.useState(false);
@@ -353,6 +359,7 @@ export default function WorkbenchPage() {
     setWorkerTree,
     setTreeSource,
     setSpawnLoading,
+    manageActiveRef: teamActiveRef,
     tab,
     messages,
     setWorkflowEvents,
@@ -489,6 +496,17 @@ export default function WorkbenchPage() {
     [setTab, scrollTabIntoView],
   );
   const clearManageSectionReq = React.useCallback(() => setManageSectionReq(null), []);
+  // 回调 prop 稳定化（审计 F8）：HomePage/NotificationCenter 是 React.memo，
+  // 内联箭头每次根渲染新引用 → 聊天消息/流式更新时隐藏大组件跟着整树
+  // reconcile。改成稳定 useCallback，memo 真正生效。
+  const handleGotoCluster = React.useCallback(
+    () => requestManageSection("cluster"),
+    [requestManageSection],
+  );
+  // 通知中心「刷新待决策」：稳定引用（refreshAttention 本身稳定）。
+  const handleRefreshAttention = React.useCallback(() => {
+    void refreshAttention(true);
+  }, [refreshAttention]);
 
   // 全局命令面板（⌘K）：顶栏搜索框点击或快捷键打开（顶层挂载一次）。
   const [paletteOpen, setPaletteOpen] = React.useState(false);
@@ -895,13 +913,10 @@ export default function WorkbenchPage() {
   // 旧版 prev==="" 早退 = 持久化首开 team tab 时 admin 取数零触发（首屏只显拓扑
   // 的根因之二；isAdmin 翻转 effect 兜底能力就绪，本处兜底首访意图）。
   const prevTabRef = React.useRef("");
-  // team（管理）tab 激活态稳定 ref——
-  // ManagePage 的 30s 轮询门控读此 ref（tick 时取当前值）。
   // boolean prop `active={tab === "team"}` 每次切 tab 翻转 → 整树
   // 重渲落进切换帧（实测无 fetch 的 →管理 切换帧 61ms）；ref 身份
   // 恒定 → React.memo(ManagePage) 命中，切 tab 零重渲。
-  const teamActiveRef = React.useRef(false);
-  teamActiveRef.current = tab === "team";
+  // （teamActiveRef 已提前声明在 hook 调用之前，供数据层门控 spawns。）
   React.useEffect(() => {
     const prev = prevTabRef.current;
     prevTabRef.current = tab;
@@ -1644,7 +1659,7 @@ export default function WorkbenchPage() {
                 onOpenRoom={handleHomeOpenRoom}
                 onGotoTab={handleGotoTab}
                 // 首页 SGLang 卡「去集群」→ 管理页集群管理域（一次性 section 深链）。
-                onGotoCluster={() => requestManageSection("cluster")}
+                onGotoCluster={handleGotoCluster}
                 managers={adminData?.managers}
                 // Team Admin 状态（发起任务弹窗标「未设置 Team Admin」）。
                 teams={adminData?.teams}
@@ -1693,7 +1708,7 @@ export default function WorkbenchPage() {
                 attentionSubTab={attentionSubTab}
                 onAttentionSubTabChange={setAttentionSubTab}
                 onOpenAttentionItem={openAttentionByItem}
-                onRefreshAttention={() => void refreshAttention(true)}
+                onRefreshAttention={handleRefreshAttention}
                 // 三源统一口径（与顶栏 banner 同一 selector——数字必相等）。
                 tally={pendingTally}
                 // interrupt 项「去项目」→ 工作流 tab 打开对应项目。
