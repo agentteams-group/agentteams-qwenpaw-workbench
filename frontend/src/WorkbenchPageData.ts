@@ -36,11 +36,32 @@ import { sameSnapshot, useCachedPolling } from "./hooks/useCachedPolling";
 import { usePendingStore } from "./pending/store";
 import { attentionPendingKind, detectMultiSelect } from "./pending/parse";
 import type { PendingItem } from "./pending/types";
+import {
+  clearOriginals,
+  currentOriginalsSession,
+  setOriginalsSession,
+} from "./lib/mediaOriginals";
 
 const host = window.QwenPaw.host;
 const React = host.React;
 const antd = host.antd;
 const { message } = antd;
+
+/**
+ * 同步媒体原文件缓存的账号维度（#407）：账号 = config.matrix.user_id。
+ * 登录 / 导入配置 / 改配置后 refreshConfig 都会回到这里；账号变化 → 撤销
+ * 旧账号的原文件缓存（避免换号后旧附件占盘，新账号用新 key 天然隔离）。
+ * 取不到 user_id → 传空串停用缓存（fail-open：不猜账号、不把新账号附件
+ * 写进旧账号键）。
+ */
+function applyOriginalsAccount(
+  payload: WorkbenchConfig | null | undefined,
+): void {
+  const next = String(payload?.matrix?.user_id || "").trim();
+  const previous = currentOriginalsSession();
+  if (previous && previous !== next) void clearOriginals(previous);
+  setOriginalsSession(next);
+}
 
 export interface WorkbenchPageDataCtx {
   activeRoom: TeamRoom | null;
@@ -130,6 +151,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
       for (let attempt = 0; attempt <= backoffs.length; attempt++) {
         try {
           const payload = await requestJson("/agentteams-proxy/config");
+          applyOriginalsAccount(payload as WorkbenchConfig);
           if (attempt > 0) {
             // eslint-disable-next-line no-console
             console.info(
@@ -171,6 +193,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
           if (configRef.current !== null) return;
           try {
             const payload = await requestJson("/agentteams-proxy/config");
+            applyOriginalsAccount(payload as WorkbenchConfig);
             configRef.current === null
               ? setConfig(payload as WorkbenchConfig)
               : React.startTransition(() =>
@@ -672,6 +695,11 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // 上一个账号的房间/树/管理数据，要等下一轮静默刷新（真机反馈：
   // 「点刷新看起来是刷新了，但团队管理和产物没有刷新」）。
   const onLoginSuccess = React.useCallback(() => {
+    // 切账号 = 媒体缓存换账号维度：先按旧账号撤销原文件缓存并停用缓存键
+    // （新 config 就绪前不把新账号附件写进旧账号键）；refreshConfig 拿到
+    // 新 config.matrix.user_id 后再激活。
+    void clearOriginals(currentOriginalsSession() || "");
+    setOriginalsSession("");
     setRooms([]);
     setWorkerTree([]);
     setTreeSource("");
