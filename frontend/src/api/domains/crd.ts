@@ -123,6 +123,9 @@ export interface TeamInfo {
   totalWorkers: number;
   workerNames: string[];
   message: string;
+  /** 团队管理员（TeamResponse.spec.admin；任务级 Persist / retry-execution
+   * 的团队管理员门控按 admin.name / admin.matrixUserId 判定）。 */
+  admin?: { name?: string; matrixUserId?: string };
   /** CRD 管理「配置团队」预填用（TeamResponse 透传）。 */
   workerMembers?: { name: string; role: string }[];
   heartbeatEvery?: string;
