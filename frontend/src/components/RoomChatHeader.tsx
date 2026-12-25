@@ -87,6 +87,7 @@ export function RoomChatHeader(props: { p: RoomChatProps; c: RoomChatCoreState }
             teams={teams}
             activeRoom={room}
             onSwitchRoom={onSwitchRoom}
+            canEditTeamAvatars={p.canEditTeamAvatars}
           />
         ) : null}
         {/* 房间 ID 已收口到「房间详情」Drawer（标题栏不再展示）。 */}
@@ -197,6 +198,8 @@ export function RoomChatHeader(props: { p: RoomChatProps; c: RoomChatCoreState }
         <MemberStrip
           room={room}
           workerSessionByMxid={workerSessionByMxid}
+          memberWorkerNames={p.memberWorkerNames}
+          memberManagerNames={p.memberManagerNames}
           onOpenPanel={() => setMemberPanelOpen(true)}
         />
         {onNewTask && room.member_count <= 2 ? (

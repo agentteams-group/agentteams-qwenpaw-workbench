@@ -14,7 +14,7 @@ import type { TeamRoom } from "../api";
 import type { WorkerSessionState } from "../workerSessionState";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
-import { MxcAvatar } from "../MxcAvatar";
+import SharedMemberAvatar from "./SharedMemberAvatar";
 import { formatChatTime } from "../util";
 import WorkerSessionDot from "./WorkerSessionDot";
 import { WbTooltip } from "./WbTooltip";
@@ -43,6 +43,8 @@ export function GroupCard({
   workerMxids,
   projectTitles,
   attentionCount,
+  memberWorkerNames,
+  memberManagerNames,
 }: {
   room: TeamRoom;
   user_id?: string;
@@ -57,6 +59,9 @@ export function GroupCard({
   workerMxids?: Set<string>;
   /** 本房间 attention 待决策条数（>0 时 meta 行显琥珀徽章；纯信息，不加点击）。 */
   attentionCount?: number;
+  /** MXID → Worker 容器名 / Manager 名（成员头像优先共享存储头像）。 */
+  memberWorkerNames?: Record<string, string>;
+  memberManagerNames?: Record<string, string>;
 }) {
   const t = useThemeColors();
   const tr = useT();
@@ -240,9 +245,12 @@ export function GroupCard({
           ) : (
             memberEntries.map(([mxid, member], i) => (
               <WbTooltip key={mxid} title={memberShortName(mxid, member)}>
-                <MxcAvatar
-                  url={member.avatar_url}
-                  size="small"
+                <SharedMemberAvatar
+                  name={memberShortName(mxid, member)}
+                  avatarUrl={member.avatar_url}
+                  workerName={memberWorkerNames?.[mxid]}
+                  managerName={memberManagerNames?.[mxid]}
+                  size={24}
                   style={{
                     backgroundColor: PRIMARY,
                     marginLeft: i === 0 ? 0 : -8,
@@ -250,7 +258,7 @@ export function GroupCard({
                   }}
                 >
                   {memberShortName(mxid, member).slice(0, 1)}
-                </MxcAvatar>
+                </SharedMemberAvatar>
               </WbTooltip>
             ))
           )}
@@ -275,6 +283,8 @@ export function DmCard({
   onToggleFavorite,
   sessionState,
   attentionCount,
+  workerName,
+  managerName,
 }: {
   room: TeamRoom;
   user_id?: string;
@@ -286,6 +296,9 @@ export function DmCard({
   sessionState?: WorkerSessionState;
   /** 本房间 attention 待决策条数（>0 时名称行显琥珀徽章；纯信息，不加点击）。 */
   attentionCount?: number;
+  /** 对方是 Worker / Manager 时的共享存储头像目标名（未设置回落 Matrix）。 */
+  workerName?: string;
+  managerName?: string;
 }) {
   const other = Object.entries(room.members || {}).find(
     ([mxid]) => mxid !== user_id,
@@ -327,13 +340,16 @@ export function DmCard({
  {/* 未读徽章挂头像右上角（原名称行内灰胶囊）。 */}
       {(() => {
         const avatar = (
-          <MxcAvatar
-            url={other?.[1].avatar_url}
+          <SharedMemberAvatar
+            name={otherLocalpart || room.name || "?"}
+            avatarUrl={other?.[1].avatar_url}
+            workerName={workerName}
+            managerName={managerName}
             size={32}
             style={{ backgroundColor: GREEN, flexShrink: 0 }}
           >
             {avatarInitial}
-          </MxcAvatar>
+          </SharedMemberAvatar>
         );
         // 自绘 UnreadBubble（居中+含住+白描边环）。
         const ub = unreadBadgeOf(room);

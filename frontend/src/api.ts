@@ -14,6 +14,7 @@ export * from "./api/domains/workspaceFiles";
 export * from "./api/domains/skills";
 export * from "./api/domains/crd";
 export * from "./api/domains/worker";
+export * from "./api/domains/workerAvatar";
 export * from "./api/domains/chat";
 export type { InviteRoom, MemberMessage, RoomInfo, RoomInfoMember, SpawnNode, TeamFileEntry, TeamMember, TeamRoom, WorkerSpawnGroup, WorkerTreeTeam } from "./api/domains/teams";
 export { acceptInvite, fetchMemberMessages, fetchRoomInfo, fetchTeamFiles, fetchTeamsRooms, fetchTeamsStructure, fetchTeamsSync, fetchWorkerSpawns, openDm, rejectInvite } from "./api/domains/teams";

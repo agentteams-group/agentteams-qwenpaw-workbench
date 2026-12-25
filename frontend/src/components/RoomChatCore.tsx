@@ -101,6 +101,7 @@ export function useRoomChatCore(props: RoomChatProps) {
     onThreadPanelLayout,
     memberRoles,
     memberWorkerNames,
+    memberManagerNames,
     workerRuntimeByMxid,
     workerBadge,
     sessionState,
@@ -1281,6 +1282,7 @@ export function useRoomChatCore(props: RoomChatProps) {
         onJump={(eventId) => void handleSearchJump(eventId)}
         workerSessionByMxid={workerSessionByMxid}
         memberWorkerNames={memberWorkerNames}
+        memberManagerNames={memberManagerNames}
         workerRuntimeByMxid={workerRuntimeByMxid}
         workerMxids={workerMxidsTable}
         liveByRunId={liveByRunId}
@@ -1502,6 +1504,7 @@ export function useRoomChatCore(props: RoomChatProps) {
     onThreadPanelLayout,
     memberRoles,
     memberWorkerNames,
+    memberManagerNames,
     workerRuntimeByMxid,
     workerBadge,
     sessionState,

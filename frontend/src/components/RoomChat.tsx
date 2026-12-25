@@ -128,6 +128,8 @@ export interface RoomChatProps {
   memberRoles?: Record<string, string>;
   /** MXID → Worker 容器名（5.0.0-beta.3：成员卡显示审批卡用）。 */
   memberWorkerNames?: Record<string, string>;
+  /** MXID → Manager 名（消息头像优先共享存储 Manager 头像）。 */
+  memberManagerNames?: Record<string, string>;
   /** ：MXID → runtime（头像「查看会话」入口门控）。 */
   workerRuntimeByMxid?: Record<string, string>;
   /** 当前房间对应 Worker 的 phase/runtime 徽章
@@ -169,6 +171,8 @@ export interface RoomChatProps {
  * （/teams/structure）——切换器零新请求，直接复用。 */
   rooms?: TeamRoom[];
   teams?: WorkerTreeTeam[];
+  /** L1 admin 或 L2 human：Chat 团队切换器显示「更换团队头像」入口。 */
+  canEditTeamAvatars?: boolean;
   /** R15：切换房间（父级 openRoom，同时落 ui-state 持久化）。 */
   onSwitchRoom?: (roomId: string) => void;
 }

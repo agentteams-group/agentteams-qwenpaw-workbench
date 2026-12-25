@@ -7,6 +7,7 @@ import {
 } from "../api";
 import { useMediaObjectUrl } from "../useMediaObjectUrl";
 import { MxcAvatar } from "../MxcAvatar";
+import { useSharedManagerAvatar, useSharedWorkerAvatar } from "../useWorkerAvatar";
 import MdText from "./MdText";
 import {
   FilePreview,
@@ -276,6 +277,7 @@ function SenderAvatar({
   onMention,
   onDm,
   workerName,
+  managerName,
   onDetail,
   sessionState,
   onOpenChats,
@@ -288,6 +290,8 @@ function SenderAvatar({
   onDm?: (mxid: string, roomId?: string) => void;
   /** Worker 容器名（有值=Worker 成员，弹层出「Worker 配置」）。 */
   workerName?: string;
+  /** Manager 名（消息头像优先共享存储 Manager 头像）。 */
+  managerName?: string;
   /** 打开成员详情卡（含审批卡）。 */
   onDetail?: (mxid: string) => void;
  /** （头像角落灯）：该发送者的 session 状态——有值才显灯
@@ -303,6 +307,8 @@ function SenderAvatar({
   const [popOpen, setPopOpen] = React.useState(false);
   const name = senderShortName(mxid, room);
   const member = room?.members?.[mxid];
+  const sharedManager = useSharedManagerAvatar(managerName);
+  const sharedWorker = useSharedWorkerAvatar(workerName);
   const isMe = mxid === myUserId;
   // 左键点击弹层（需求：「点击头像可以@和改 worker 配置」）
   // worker chats 是 QwenPaw 独有面——非
@@ -415,7 +421,7 @@ function SenderAvatar({
  {/* （灯在头像角落）：relative 容器 + 角落状态灯。 */}
         <span style={{ position: "relative", display: "inline-flex" }}>
           <MxcAvatar
-            url={member?.avatar_url}
+            url={sharedWorker || sharedManager || member?.avatar_url}
             size={28}
             style={{
               backgroundColor: PRIMARY,

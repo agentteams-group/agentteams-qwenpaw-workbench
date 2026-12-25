@@ -244,6 +244,7 @@ export default function WorkbenchPage() {
     handleGotoRoom,
     memberRoles,
     memberWorkerNames,
+    memberManagerNames,
     workerBadgeMap,
     workerSessionStates,
     messagesFromCache,
@@ -677,6 +678,12 @@ export default function WorkbenchPage() {
   // 17.6 补刀：minWindowTops 按房打标（同 messages 原则——跨房值不同房消费）：
   // remount 首渲染（C1）父侧 state 尚是旧房值（reset 在 C1 父 layout 才落地），
   // 子侧棘轮单向（只升不降）→ 不打标会永久抬高新房渲染窗（windowLimit）。
+  // L1 admin 或 L2 human：管理面写入口（团队/Worker 头像；Controller 仍按
+  // 团队归属/档位校验）。与 9.549 起的头像编辑入口同权。
+  const canManage =
+    !!isAdmin ||
+    (controllerAuth?.state === "matrix_scoped" &&
+      (controllerAuth.permissionLevel ?? 3) <= 2);
   const chatMinWindowTops = scopedMinWindowTops(
     messagesRoomId,
     activeRoom?.room_id,
@@ -729,6 +736,7 @@ export default function WorkbenchPage() {
       onJumpHandled={handleJumpHandledWrapped}
       memberRoles={memberRoles}
       memberWorkerNames={memberWorkerNames}
+      memberManagerNames={memberManagerNames}
       workerBadge={
         activeRoom ? workerBadgeMap[activeRoom.room_id] : undefined
       }
@@ -748,6 +756,7 @@ export default function WorkbenchPage() {
       onOpenRoomAttention={handleOpenRoomAttention}
       rooms={rooms}
       teams={workerTree}
+      canEditTeamAvatars={canManage}
       onSwitchRoom={openRoom}
     />
   ) : null;
@@ -765,6 +774,8 @@ export default function WorkbenchPage() {
         attention?.deployed ? attentionPendingByRoom : undefined
       }
       workerRoleByMxid={workerRoleByMxid}
+      memberWorkerNames={memberWorkerNames}
+      memberManagerNames={memberManagerNames}
  // 回调 prop 稳定化（同 RoomChat）。
       onOpenRoom={openRoom}
       onRefresh={handleRoomsRefresh}
@@ -1422,6 +1433,7 @@ export default function WorkbenchPage() {
                 /* L1 只读 Alert「去设置」跳配置页 */
                 onOpenSettings={gotoSettings}
                 hasToken={isAdmin}
+                canManage={canManage}
                 activeRef={teamActiveRef}
                 treeSource={treeSource}
                 workerSessionByName={workerSessionStates.byName}

@@ -34,6 +34,13 @@ import {
   shouldShowEnsureReady,
 } from "../api/domains/lifecycle";
 import { useAvatarUrl } from "../useAvatar";
+import {
+  notifyManagerAvatarChanged,
+  notifyTeamAvatarChanged,
+  useSharedManagerAvatar,
+  useSharedTeamAvatar,
+  useSharedWorkerAvatar,
+} from "../useWorkerAvatar";
 import { invalidateTags } from "../requestCache";
 import {
   PRIMARY,
@@ -42,6 +49,7 @@ import {
   phaseMeta,
 } from "../components/WorkerManageShared";
 import {
+  PictureIcon,
   PlayIcon,
   SearchIcon,
   SettingsIcon,
@@ -55,6 +63,7 @@ import { computeStandaloneWorkers } from "../crdmanage/standalone";
 import { useCallerLevel } from "../hooks/useCallerLevel";
 import { canControlResources } from "../lib/resourceControl";
 import ManagerDetailPane from "./ManagerDetailPane";
+import WorkerAvatarEditor from "./WorkerAvatarEditor";
 import WorkerDetailPane from "./WorkerDetailPane";
 import TeamSettingsPane from "./TeamSettingsPane";
 import { countSpawnNodes } from "./spawnModel";
@@ -73,20 +82,28 @@ const ABNORMAL_PHASES = new Set(["Failed", "Error"]);
 /** Worker/Leader 头像（mxc → host.fetch blob；加载中/失败 = 首字母兜底）。 */
 function MgAvatar({
   url,
+  workerName,
+  teamName,
   name,
   icon,
   size = 28,
 }: {
   url?: string;
+  /** Worker whose shared Controller avatar should take priority over Matrix. */
+  workerName?: string;
+  /** Team whose shared Controller avatar takes priority over the Worker avatar. */
+  teamName?: string;
   name: string;
   icon?: ReactNS.ReactNode;
   size?: number;
 }) {
+  const teamShared = useSharedTeamAvatar(teamName);
+  const shared = useSharedWorkerAvatar(workerName);
   const obj = useAvatarUrl(url);
   return (
     <antd.Avatar
       size={size}
-      src={obj}
+      src={teamShared || shared || obj}
       icon={icon}
       style={{ flexShrink: 0, fontSize: Math.round(size * 0.4) }}
     >
@@ -253,6 +270,8 @@ function TeamListPane({
                         ? roomAvatars.get(row.leader.mxid)?.avatar_url
                         : undefined
                     }
+                    workerName={row.leader?.worker_name}
+                    teamName={row.name}
                     name={row.leader ? workerDisplayName(row.leader) : row.name}
                     icon={row.leader ? undefined : <TeamIcon size={14} />}
                     size={30}
@@ -526,6 +545,7 @@ function TeamTopologyPane({
   const t = useThemeColors();
   const tr = useT();
   const teamName = team.team_name || UNGROUPED;
+  const [avatarOpen, setAvatarOpen] = React.useState(false);
   // 千锻注入目标 = 同名 Team CR（未分组/CRD 列表缺此团队 = 无注入目标）。
   const adminTeam = React.useMemo(
     () => (data.admin?.teams ?? []).find((x) => x.name === teamName) ?? null,
@@ -586,7 +606,12 @@ function TeamTopologyPane({
           minHeight: 44,
         }}
       >
-        <TeamIcon size={16} />
+        <MgAvatar
+          teamName={teamName}
+          name={teamName}
+          icon={<TeamIcon size={14} />}
+          size={26}
+        />
         <span
           style={{
             fontWeight: 700,
@@ -604,6 +629,38 @@ function TeamTopologyPane({
           {tr("成员")} {team.workers.length}
         </span>
         <div style={{ flex: 1 }} />
+        {/* 换头像 = 团队所有者即可（L1 admin 或 L2 自己团队；canManage），
+            与 Controller /teams/{name}/avatar 的写权限一致。 */}
+        {data.hasToken || data.canManage ? (
+          <button
+            type="button"
+            onClick={() => setAvatarOpen(true)}
+            title={tr("更换团队头像")}
+            aria-label={tr("更换团队头像")}
+            data-testid="team-avatar-edit"
+            style={{
+              width: 44,
+              height: 44,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: "none",
+              background: "transparent",
+              color: t.textSecondary,
+              borderRadius: 8,
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = t.hoverBg;
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = "transparent";
+            }}
+          >
+            <PictureIcon size={16} />
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={() => nav.openTeamSettings()}
@@ -632,6 +689,19 @@ function TeamTopologyPane({
           <SettingsIcon size={16} />
         </button>
       </div>
+      {avatarOpen ? (
+        <WorkerAvatarEditor
+          key={teamName}
+          teamName={teamName}
+          displayName={teamName}
+          onClose={() => setAvatarOpen(false)}
+          onSaved={() => {
+            notifyTeamAvatarChanged(teamName);
+            invalidateTags(["teams", "admin"]);
+            void data.onRefreshAdmin?.(true, true);
+          }}
+        />
+      ) : null}
       {/* 千锻入口卡（整卡按钮 → 注入 / 自定义团队 / 模块更新 / 注入历史） */}
       <MillforgeEntryCard
         t={t}
@@ -684,7 +754,7 @@ function TeamTopologyPane({
                 e.currentTarget.style.background = "transparent";
               }}
             >
-              <MgAvatar url={roomAvatars.get(w.mxid)?.avatar_url} name={workerDisplayName(w)} size={30} />
+              <MgAvatar url={roomAvatars.get(w.mxid)?.avatar_url} workerName={w.worker_name} name={workerDisplayName(w)} size={30} />
               <span
                 style={{
                   fontWeight: w.role === "leader" ? 700 : 400,
@@ -761,6 +831,23 @@ function TeamTopologyPane({
           );
         })}
       </div>
+    </div>
+  );
+}
+
+function ManagerAvatarBadge({ name }: { name: string }) {
+  const shared = useSharedManagerAvatar(name);
+  return (
+    <div style={{
+      width: 28, height: 28, borderRadius: 6,
+      background: "linear-gradient(135deg, #722ed1, #9254de)",
+      display: "flex", alignItems: "center", justifyContent: "center",
+      color: "#fff", fontWeight: 700, fontSize: 13,
+      overflow: "hidden", flexShrink: 0,
+    }}>
+      {shared ? (
+        <img src={shared} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+      ) : "M"}
     </div>
   );
 }
@@ -847,6 +934,11 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
     useCallerLevel({ admin: data.admin, myUserId: data.myUserId, hasToken: data.hasToken }),
   );
 
+  // Manager 头像编辑目标（Manager 行「更换 Manager 头像」入口——与团队头像
+  // 编辑同权：此处 Manager 行仅 L1 管理数据存在时渲染）。
+  // 必须放在下方「列表态右栏留空」早退之前（Rules of Hooks）。
+  const [avatarManager, setAvatarManager] = React.useState<string | null>(null);
+
   // ── Manager zone (team management top) ──
 
 
@@ -874,8 +966,6 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
   if (variant === "right" && nav.teamView === "list" && cols !== 4) return null;
 
   // Manager 行：和团队并列在列表里（"一个等级"）。
-
-
   const managerRows = (data.admin?.managers ?? []) as Array<{
     name: string;
     runtime?: string;
@@ -908,14 +998,7 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
               }}
               onClick={() => nav.openManager(m.name)}
             >
-              <div style={{
-                width: 28, height: 28, borderRadius: 6,
-                background: "linear-gradient(135deg, #722ed1, #9254de)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                color: "#fff", fontWeight: 700, fontSize: 13,
-              }}>
-                {"M"}
-              </div>
+              <ManagerAvatarBadge name={m.name} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 600, color: t.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tr("Manager")}</div>
                 <div style={{ fontSize: 10, color: t.textSecondary }}>{m.runtime ?? "qwenpaw"} · {m.model || "-"}</div>
@@ -924,10 +1007,50 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
                 width: 8, height: 8, borderRadius: "50%",
                 background: m.state === "Running" ? "#52c41a" : m.state === "Sleeping" ? "#faad14" : "#999",
               }} />
+              {data.hasToken ? (
+                <button
+                  type="button"
+                  title={tr("更换 Manager 头像")}
+                  aria-label={tr("更换 Manager 头像")}
+                  data-testid={"manager-avatar-edit-" + m.name}
+                  onClick={(e: ReactNS.MouseEvent) => {
+                    e.stopPropagation();
+                    setAvatarManager(m.name);
+                  }}
+                  style={{
+                    width: 24,
+                    height: 24,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    border: "none",
+                    background: "transparent",
+                    color: t.textSecondary,
+                    borderRadius: 6,
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  <PictureIcon size={12} />
+                </button>
+              ) : null}
             </div>
           ))}
         </div>
       )}
+      {avatarManager ? (
+        <WorkerAvatarEditor
+          key={avatarManager}
+          managerName={avatarManager}
+          displayName={avatarManager}
+          onClose={() => setAvatarManager(null)}
+          onSaved={() => {
+            notifyManagerAvatarChanged(avatarManager);
+            invalidateTags(["teams", "admin"]);
+            void data.onRefreshAdmin?.(true, true);
+          }}
+        />
+      ) : null}
       <TeamListPane
       rows={teamRows}
       teams={data.teams}
@@ -1004,6 +1127,7 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
             worker={workerInfo}
             avatarUrl={roomAvatars.get(workerInfo.matrixUserID)?.avatar_url}
             hasToken={data.hasToken}
+            canManage={data.canManage}
             canControl={canControl}
             sessionState={data.workerSessionByName?.[workerInfo.name]}
             onRefreshAdmin={data.onRefreshAdmin}

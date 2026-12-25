@@ -47,6 +47,9 @@ interface TeamOverviewProps {
  * （Leader/Worker/Manager）——「私聊」视图按对象角色分区显示；
  * 无此 prop 或查不到角色时退回扁平列表（人类 DM 归「其他」）。 */
   workerRoleByMxid?: Record<string, string>;
+  /** MXID → Worker 容器名 / Manager 名（卡片头像优先共享存储头像）。 */
+  memberWorkerNames?: Record<string, string>;
+  memberManagerNames?: Record<string, string>;
 }
 
 function TeamOverview(props: TeamOverviewProps) {
@@ -69,6 +72,8 @@ function TeamOverview(props: TeamOverviewProps) {
     roomProjectNames,
     attentionPendingByRoom,
     workerRoleByMxid,
+    memberWorkerNames,
+    memberManagerNames,
   } = props;
   const [filter, setFilter] = React.useState<"all" | "group" | "dm">("all");
   // B3：房间收藏（客户端本地 localStorage——Element 无房间级收藏协议：
@@ -217,6 +222,7 @@ function TeamOverview(props: TeamOverviewProps) {
   // 群/DM 按 member_count 分派（此前三区各写一份，新增分区会三处漂移）。
   const renderRoomCard = (room: TeamRoom, keyPrefix = "") => {
     const key = `${keyPrefix}${room.room_id}`;
+    const otherMxid = dmOtherMxid(room);
     return (room.member_count ?? 0) > 2 ? (
       <GroupCard
         key={key}
@@ -229,6 +235,8 @@ function TeamOverview(props: TeamOverviewProps) {
         workerMxids={workerMxids}
         projectTitles={roomProjectNames?.[room.room_id]}
         attentionCount={attentionPendingByRoom?.[room.room_id]}
+        memberWorkerNames={memberWorkerNames}
+        memberManagerNames={memberManagerNames}
       />
     ) : (
       <DmCard
@@ -240,6 +248,8 @@ function TeamOverview(props: TeamOverviewProps) {
         onToggleFavorite={toggleFavorite}
         sessionState={workerSessionByRoom?.[room.room_id]}
         attentionCount={attentionPendingByRoom?.[room.room_id]}
+        workerName={otherMxid ? memberWorkerNames?.[otherMxid] : undefined}
+        managerName={otherMxid ? memberManagerNames?.[otherMxid] : undefined}
       />
     );
   };
