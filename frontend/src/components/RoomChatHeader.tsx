@@ -4,6 +4,7 @@ import {
   SearchIcon,
   TodoIcon,
   InfoIcon,
+  MessageIcon,
 } from "./icons";
 import WorkerSessionDot from "./WorkerSessionDot";
 import MemberStrip from "./MemberStrip";
@@ -89,6 +90,18 @@ export function RoomChatHeader(props: { p: RoomChatProps; c: RoomChatCoreState }
             onSwitchRoom={onSwitchRoom}
             canEditTeamAvatars={p.canEditTeamAvatars}
           />
+        ) : null}
+        {/* 助手 1:1（Manager/团队 Leader）：独立会话目录入口（#421）。目录
+            不可用/非助手房间时父级传 false → 不显示，不影响普通聊天。 */}
+        {p.assistantTopicsAvailable && p.onOpenAssistantTopics ? (
+          <antd.Button
+            size="small"
+            icon={<MessageIcon size={14} />}
+            onClick={p.onOpenAssistantTopics}
+            title={tr("管理该助手的独立会话")}
+          >
+            {tr("独立会话")}
+          </antd.Button>
         ) : null}
         {/* 房间 ID 已收口到「房间详情」Drawer（标题栏不再展示）。 */}
         {/* Worker session 运行指示。

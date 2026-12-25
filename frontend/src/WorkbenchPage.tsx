@@ -12,6 +12,13 @@ import {
   type AuthStatus,
 } from "./api";
 import RoomChat from "./components/RoomChat";
+import {
+  AssistantTopicsDrawer,
+  assistantScopeLabel,
+  isAssistantTopicsVisible,
+  useAssistantTopicsDirectory,
+} from "./components/AssistantTopics";
+import { resolveAssistantScope } from "./lib/assistantTopics";
 import { MobileQuickBar, useQuickBarVisible } from "./components/MobileQuickBar";
 import { WbViewportProvider } from "./WbViewportContext";
 import TeamOverview from "./components/TeamOverview";
@@ -691,6 +698,34 @@ export default function WorkbenchPage() {
     activeRoom?.room_id,
     minWindowTops,
   );
+  // 助手独立会话目录（#421）：仅人类 Matrix 身份 + Manager/团队 Leader 1:1
+  // 房间才识别 scope；目录 403/404/409 → 入口隐藏，网络/5xx → 抽屉内中性提示。
+  // 入口 = 聊天标题栏「独立会话」/窄屏 ⋯ 菜单；抽屉在页面尾部顶层挂载。
+  const assistantScope = React.useMemo(() => {
+    if (
+      controllerAuth &&
+      controllerAuth.state !== "matrix_l1" &&
+      controllerAuth.state !== "matrix_scoped"
+    ) {
+      return null;
+    }
+    return resolveAssistantScope({
+      room: activeRoom,
+      userId: config?.matrix?.user_id,
+      managerNamesByMxid: memberManagerNames,
+      teams: workerTree,
+    });
+  }, [activeRoom, controllerAuth, config?.matrix?.user_id, memberManagerNames, workerTree]);
+  const assistantTopics = useAssistantTopicsDirectory(assistantScope, {
+    onOpenRoom: handleGotoRoom,
+  });
+  const assistantTopicsVisible = isAssistantTopicsVisible(assistantTopics.state);
+  const assistantTopicsLabel = assistantScope
+    ? assistantScopeLabel(assistantScope)
+    : undefined;
+  React.useEffect(() => {
+    if (tab !== "chat") assistantTopics.store.closeDrawer();
+  }, [tab, assistantTopics.store]);
   const chatRoomEl = activeRoom ? (
     <RoomChat
       key={activeRoom.room_id}
@@ -761,6 +796,8 @@ export default function WorkbenchPage() {
       teams={workerTree}
       canEditTeamAvatars={canManage}
       onSwitchRoom={openRoom}
+      assistantTopicsAvailable={assistantTopicsVisible}
+      onOpenAssistantTopics={assistantTopics.store.openDrawer}
     />
   ) : null;
 
@@ -1570,6 +1607,12 @@ export default function WorkbenchPage() {
         onClose={() => setAttentionOpen(false)}
         onAnswered={() => void refreshAttention(false)}
         onGotoRoom={handleGotoRoom}
+      />
+      {/* 助手独立会话目录（#421）：Manager / 团队 Leader 1:1 房间标题栏
+          「独立会话」打开；新建 / 切换 / 重命名 / 归档 / 恢复 / 永久删除。 */}
+      <AssistantTopicsDrawer
+        controller={assistantTopics}
+        assistantLabel={assistantTopicsLabel}
       />
       {/* R2：≤600px 底部固定快捷条（文件/工作流/消息/设置），桌面不渲染。 */}
       <MobileQuickBar

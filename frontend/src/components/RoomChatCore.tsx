@@ -38,6 +38,7 @@ import {
   SearchIcon,
   TodoIcon,
   InfoIcon,
+  MessageIcon,
 } from "./icons";
 import { useStickToBottom } from "./useStickToBottom";
 import {
@@ -117,6 +118,8 @@ export function useRoomChatCore(props: RoomChatProps) {
     rooms,
     teams,
     onSwitchRoom,
+    assistantTopicsAvailable,
+    onOpenAssistantTopics,
   } = props;
  // 头像点击 → Worker 会话抽屉（只读，
   // #1295 端点；404 版本门占位）。团队管理不再挂会话 tab。
@@ -1388,6 +1391,15 @@ export function useRoomChatCore(props: RoomChatProps) {
       label:
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><SearchIcon size={13} /> {tr("搜索")}</span>,
     },
+    ...(assistantTopicsAvailable && onOpenAssistantTopics
+      ? [
+          {
+            key: "assistant-topics",
+            label:
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><MessageIcon size={13} /> {tr("独立会话")}</span>,
+          },
+        ]
+      : []),
     {
       key: "info",
       label:
@@ -1415,6 +1427,7 @@ export function useRoomChatCore(props: RoomChatProps) {
     else if (key === "info") setRoomInfoOpen(true);
     else if (key === "project") onOpenProjectFiles?.(room);
     else if (key === "search") setSearchOpen(true);
+    else if (key === "assistant-topics") onOpenAssistantTopics?.();
     else if (key === "tools") setHideTools(!hideTools);
     else if (key === "newtask") onNewTask?.();
   };

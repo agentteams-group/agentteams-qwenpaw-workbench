@@ -179,6 +179,11 @@ export interface RoomChatProps {
   canEditTeamAvatars?: boolean;
   /** R15：切换房间（父级 openRoom，同时落 ui-state 持久化）。 */
   onSwitchRoom?: (roomId: string) => void;
+  /** 助手 1:1 上下文（Manager/团队 Leader）：独立会话目录可用（目录接口
+ * 已就绪或暂时不可用）；未识别 / 403 / 409 → false，标题栏不显示入口。 */
+  assistantTopicsAvailable?: boolean;
+  /** 打开助手独立会话目录抽屉（父级 WorkbenchPage 持有 store）。 */
+  onOpenAssistantTopics?: () => void;
 }
 function RoomChat(props: RoomChatProps) {
   const c = useRoomChatCore(props);
