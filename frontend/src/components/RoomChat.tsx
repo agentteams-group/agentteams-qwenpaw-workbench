@@ -23,6 +23,7 @@ import RoomChatMessages from "./RoomChatMessages";
 import RoomChatSidebar from "./RoomChatSidebar";
 import { RoomChatTyping } from "./RoomChatTyping";
 import { useRoomChatView } from "./RoomChatView";
+import { SecureReceipts } from "./SecureInputCard";
 
 import type { AddressedSend } from "../lib/runtimeHitl";
 
@@ -189,6 +190,7 @@ function RoomChat(props: RoomChatProps) {
     room,
     narrow,
     compactHeader,
+    secureInputReceipts,
   } = core;
 
   // 视图层状态（ChatIR 回合 + 任务事件交错 + 视口窗口化）——
@@ -196,6 +198,7 @@ function RoomChat(props: RoomChatProps) {
   const v = useRoomChatView(props, core);
 
   return (
+    <SecureReceipts.Provider value={secureInputReceipts}>
     <div
       style={{
         display: "flex",
@@ -253,6 +256,7 @@ function RoomChat(props: RoomChatProps) {
         <RoomChatSidebar p={props} c={core} v={v} />
       </div>
     </div>
+    </SecureReceipts.Provider>
   );
 }
 // 面板级 memo——父级（WorkbenchPage）重渲染

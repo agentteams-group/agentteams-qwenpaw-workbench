@@ -3,6 +3,8 @@
 
 export const RUNTIME_APPROVAL_KEY = "org.agentteams.approval";
 export const ANSWER_CONTENT_KEY = "com.agentteams.answer";
+/** secure-input 回执关联 id（Dashboard #420 同键；回执正文另含 target/result）。 */
+export const SECURE_INPUT_RECEIPT_KEY = "org.agentteams.secure_input_receipt";
 
 export type RuntimeApprovalStatus =
   | "pending"

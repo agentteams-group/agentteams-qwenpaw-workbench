@@ -521,4 +521,20 @@ export const chatDict: Record<string, { en: string }> = {
   "图片相册，共 {n} 张": { en: "Image album, {n} images" },
   "第 {n} 张 {name}": { en: "Image {n}: {name}" },
   "下载 {name}": { en: "Download {name}" },
+  // ── beta2 P2-7（Dashboard #420）：targeted secure inputs + linked receipts ──
+  "目标已变化，请重新发起。": {
+    en: "The target changed; start a new request.",
+  },
+  "你已提交": { en: "You submitted" },
+  "你已取消": { en: "You cancelled" },
+  "安全输入回执": { en: "Secure input receipt" },
+  "值将提供给此 Agent 及其运行的工具。保存后可能重启该 Agent。": {
+    en: "The value is provided to this Agent and the tools it runs. Saving may restart the Agent.",
+  },
+  "此值将随请求发给下方服务。请核对地址和请求头名称。": {
+    en: "This value is sent to the service below. Check the address and header name.",
+  },
+  "更新此连接的 API Key，影响使用该连接的所有 Agent。": {
+    en: "Updates this connection's API key and affects every Agent using it.",
+  },
 };

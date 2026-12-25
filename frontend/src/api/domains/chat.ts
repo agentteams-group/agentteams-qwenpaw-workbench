@@ -11,6 +11,7 @@ import {
 import {
   ANSWER_CONTENT_KEY,
   RUNTIME_APPROVAL_KEY,
+  SECURE_INPUT_RECEIPT_KEY,
   parseAnswerContent,
   parseRuntimeApproval,
   type ConfirmationAnswerField,
@@ -92,6 +93,12 @@ export interface RoomMessage {
  * m.thread 不作答复关联证据（任务书 §5：线程是结构性关系，
  * 所有线程回复都指向根，不构成「答复了根卡片」的证据）。 */
   reference?: string;
+  /** secure-input 回执关联（content['org.agentteams.secure_input_receipt']，
+   * Dashboard #420）：值为卡片 id；无该键不设。 */
+  secureInputReceipt?: string;
+  /** Matrix 事件事务 id（unsigned.transaction_id）——secure-input 回执的
+   * 原生关联证据之一（`secure-input-<32hex>-receipt`）。 */
+  transactionId?: string;
   /** 结构化运行时块（content['org.agentteams.run']，协议见
  * SC/AgentTeams/docs/design/runtime-block-protocol.md）。缺省 = 无块，
  * 渲染层回退现有 body 启发式。 */
@@ -881,6 +888,11 @@ export async function fetchRoomMessages(
       const assistantReminder = redacted
         ? undefined
         : parseAssistantReminder(content[ASSISTANT_REMINDER_KEY]);
+      // secure-input 回执关联（Dashboard #420）：显式 content 标记或事件
+      // 事务 id（原生客户端 `secure-input-<32hex>-receipt`）；供
+      // lib/secureInput.secureReceipts 归并 linked receipts。
+      const secureInputReceiptRaw = content[SECURE_INPUT_RECEIPT_KEY];
+      const transactionIdRaw = unsigned.transaction_id;
       // 团队共享文件引用（#87）——容错解析（信封/裸数组/畸形丢弃）。
       const refs = parseFileRefs(content[FILE_REFS_CONTENT_KEY]);
       return {
@@ -924,6 +936,14 @@ export async function fetchRoomMessages(
         ...(taskArtifact ? { taskArtifact } : {}),
         ...(album ? { album } : {}),
         ...(assistantReminder ? { assistantReminder } : {}),
+        ...(!redacted &&
+        typeof secureInputReceiptRaw === "string" &&
+        secureInputReceiptRaw
+          ? { secureInputReceipt: secureInputReceiptRaw }
+          : {}),
+        ...(!redacted && typeof transactionIdRaw === "string" && transactionIdRaw
+          ? { transactionId: transactionIdRaw }
+          : {}),
         ...(editedBy
           ? {
               edited: true as const,

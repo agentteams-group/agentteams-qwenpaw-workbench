@@ -64,6 +64,7 @@ import {
   buildHitlTimelineState,
   type HitlTimelineEvent,
 } from "../lib/runtimeHitl";
+import { secureReceipts } from "../lib/secureInput";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -427,19 +428,38 @@ export function useRoomChatCore(props: RoomChatProps) {
     void onLoadMore?.();
   }, [revealWindow, onLoadMore]);
 
+  // secure-input 回执归并（Dashboard #420）：Manager 的卡片 + 当前用户的
+  // 回执 → 隐藏回执消息（聊天列表/线程面板都不重复显示）、在卡片上显示摘要。
+  // 与卡片渲染同门控（仅 L1 会话）；Manager 名表缺省时退化为「卡片发送者」。
+  const secureInputReceipts = React.useMemo<ReturnType<typeof secureReceipts>>(
+    () => {
+      if (!secureInputEnabled || !user_id) {
+        return { receipts: new Map(), hidden: new Set() };
+      }
+      return secureReceipts(
+        messages,
+        Object.keys(memberManagerNames || {}),
+        user_id,
+      );
+    },
+    [messages, memberManagerNames, user_id, secureInputEnabled],
+  );
+
   // 过滤无正文无附件的行（Tuwunel 历史偶见空 body 的 m.text 事件）。
   // memo——此前每次渲染（含 hover/chatsTick 等非数据渲染）都重建数组 →
   // threadGroups useMemo 缓存失效（每渲染 O(n²) 重跑）。messages 不变复用引用。
   const visibleMessages = React.useMemo(
     () =>
       messages.filter((m) => {
+        // linked receipts 从列表隐藏（只留卡片上的回执摘要）。
+        if (secureInputReceipts.hidden.has(m.event_id)) return false;
         if (!(m.body || m.url) && m.msgtype === "m.text") return false;
         if (hideTools && m.msgtype === "m.text" && isToolMessage(m.body || "")) {
           return false;
         }
         return true;
       }),
-    [messages, hideTools],
+    [messages, hideTools, secureInputReceipts],
   );
 
   // worker 判定（§4.2 worker-run 内联门控）：成员名表 ∪ 会话状态表 ∪
@@ -1485,6 +1505,7 @@ export function useRoomChatCore(props: RoomChatProps) {
     onSendApproval,
     onSendAddressed,
     secureInputEnabled,
+    secureInputReceipts: secureInputReceipts.receipts,
     hitlState,
     onSendEdit,
     onRedact,

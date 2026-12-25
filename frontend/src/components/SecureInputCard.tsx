@@ -9,12 +9,27 @@ import {
   type SecureInputRequest,
 } from "../api/domains/secureInput";
 import { httpErrorStatus } from "../api/shared";
-import { sealSecureInput } from "../lib/secureInput";
-import type { AddressedSend } from "../lib/runtimeHitl";
+import {
+  sealSecureInput,
+  validBinding,
+  type SecureInputReceipt,
+  type SecureInputReceiptKind,
+} from "../lib/secureInput";
+import {
+  SECURE_INPUT_RECEIPT_KEY,
+  type AddressedSend,
+} from "../lib/runtimeHitl";
+import { formatTimeShort } from "../util";
 
 const host = window.QwenPaw.host;
 const React = host.React;
 const antd = host.antd;
+
+/** 关联回执摘要（卡片 id → target/结果/时间）：由 RoomChat 按当前房间消息
+ * 归并后注入（Dashboard #420 `SecureReceipts` 同语义）。 */
+export const SecureReceipts = React.createContext<
+  ReadonlyMap<string, SecureInputReceipt>
+>(new Map());
 
 interface SecureInputCardProps {
   id: string;
@@ -22,6 +37,247 @@ interface SecureInputCardProps {
   eventId: string;
   myUserId: string;
   onSendAddressed?: AddressedSend;
+}
+
+function receiptLabelText(
+  tr: (text: string) => string,
+  kind: SecureInputReceiptKind,
+): string {
+  return kind === "submitted"
+    ? tr("你已提交")
+    : kind === "cancelled"
+      ? tr("你已取消")
+      : tr("未保存");
+}
+
+/** 卡片上的回执摘要：target · 你已提交/你已取消/未保存 + 时间。 */
+function ReceiptSummary({ receipt }: { receipt: SecureInputReceipt }) {
+  const tr = useT();
+  const t = useThemeColors();
+  return (
+    <div
+      data-secure-receipt=""
+      role="status"
+      style={{
+        marginTop: 6,
+        fontSize: 11.5,
+        color: t.textSecondary,
+        wordBreak: "break-word",
+      }}
+    >
+      {tr("安全输入回执")} · <bdi>{receipt.target}</bdi> ·{" "}
+      {receiptLabelText(tr, receipt.kind)} {formatTimeShort(receipt.time)}
+    </div>
+  );
+}
+
+export interface SecureInputCardViewProps {
+  data: SecureInputRequest;
+  receipt?: SecureInputReceipt;
+  myUserId: string;
+  busy?: boolean;
+  secret?: string;
+  notice?: string;
+  onSecretChange?: (value: string) => void;
+  onSubmit?: (normalized: string) => void;
+  onCancel?: () => void;
+}
+
+/**
+ * 卡片可渲染视图（纯呈现，无网络/轮询；便于 SSR 单测）。
+ * 绑定不自洽（Dashboard #420 validBinding）时按「当前账号无权填写」处理，
+ * 不显示任何可填表单。
+ */
+export function SecureInputCardView({
+  data,
+  receipt,
+  myUserId,
+  busy = false,
+  secret = "",
+  notice = "",
+  onSecretChange,
+  onSubmit,
+  onCancel,
+}: SecureInputCardViewProps) {
+  const tr = useT();
+  const t = useThemeColors();
+  if (
+    !myUserId ||
+    !data.recipient ||
+    data.recipient !== myUserId ||
+    !data.endpoint ||
+    !data.name ||
+    !validBinding(data)
+  ) {
+    return (
+      <div role="status" style={{ fontSize: 12, color: t.textSecondary }}>
+        {tr("当前账号无权填写。")}
+      </div>
+    );
+  }
+
+  const display = data.display;
+  const label = display?.label || tr("凭据");
+  const isMCPUpdate = data.provider === "mcp";
+  // 密码 / 环境变量 / 请求头值按原样提交（不 trim），其余凭据去首尾空白。
+  const preserveValue =
+    (isMCPUpdate && data.credentialType === "basic") ||
+    data.provider === "agent-env" ||
+    data.provider === "mcp-header";
+  const purpose =
+    display?.description?.trim() ||
+    (data.provider === "github"
+      ? tr("用于授权 GitHub 连接。")
+      : data.provider === "openai" || data.provider === "bailian"
+        ? tr("用于配置模型连接。")
+        : data.provider === "agent-env"
+          ? tr("值将提供给此 Agent 及其运行的工具。保存后可能重启该 Agent。")
+          : data.provider === "mcp-header"
+            ? tr("此值将随请求发给下方服务。请核对地址和请求头名称。")
+            : data.provider === "model-key"
+              ? tr("更新此连接的 API Key，影响使用该连接的所有 Agent。")
+              : isMCPUpdate
+                ? tr("用于更新此 MCP 连接的后端认证。")
+                : tr("用于授权此连接。"));
+  const statusLabel =
+    data.status === "processing"
+      ? tr("正在保存…")
+      : data.status === "saved"
+        ? tr("已保存")
+        : data.status === "cancelled"
+          ? tr("已取消")
+          : data.status === "conflict"
+            ? data.field
+              ? tr("目标已变化，请重新发起。")
+              : isMCPUpdate
+                ? tr("连接已变化，请重新发起。")
+                : tr("同名资源已存在，未覆盖")
+            : data.status === "failed"
+              ? tr("未完成，请检查处理结果")
+              : "";
+
+  return (
+    <section
+      style={{
+        border: `1px solid ${t.border}`,
+        borderRadius: 12,
+        padding: "10px 12px",
+        background: t.cardBg,
+        maxWidth: 440,
+        minWidth: 0,
+        fontSize: 13,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 6,
+          fontWeight: 600,
+        }}
+      >
+        <ShieldIcon size={14} />
+        <span style={{ wordBreak: "break-word" }}>
+          {display?.title || tr("安全输入")}
+        </span>
+        {statusLabel ? (
+          <span
+            role="status"
+            style={{ fontSize: 12, fontWeight: 400, color: t.textSecondary }}
+          >
+            {statusLabel}
+          </span>
+        ) : null}
+      </div>
+      {data.status !== "pending" && receipt ? (
+        <ReceiptSummary receipt={receipt} />
+      ) : null}
+      {data.status === "pending" ? (
+        <form
+          style={{ marginTop: 8, display: "grid", gap: 8 }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const normalized = preserveValue ? secret : secret.trim();
+            if (normalized) onSubmit?.(normalized);
+          }}
+        >
+          <div>{purpose}</div>
+          <div style={{ fontSize: 12, color: t.textSecondary }}>
+            <div>
+              {tr("目标连接")} · <bdi>{data.target || data.name}</bdi>
+            </div>
+            {data.provider !== "agent-env" ? (
+              <div
+                dir="ltr"
+                style={{
+                  wordBreak: "break-all",
+                  fontFamily: "ui-monospace, monospace",
+                }}
+              >
+                {data.endpoint}
+              </div>
+            ) : null}
+          </div>
+          {globalThis.crypto?.subtle && data.publicKey ? (
+            <>
+              <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+                <span>{label}</span>
+                <antd.Input
+                  type="password"
+                  value={secret}
+                  placeholder={display?.placeholder || tr("请输入凭证")}
+                  autoComplete="off"
+                  maxLength={4096}
+                  disabled={busy}
+                  onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) =>
+                    onSecretChange?.(e.target.value)
+                  }
+                />
+              </label>
+              <div style={{ fontSize: 11, color: t.textSecondary }}>
+                {tr("凭证加密提交，不会发到聊天，也不会作为模型输入。")}
+              </div>
+            </>
+          ) : (
+            <div role="alert" style={{ fontSize: 12, color: "#d4380d" }}>
+              {tr("请使用 HTTPS 或本机地址打开。")}
+            </div>
+          )}
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <antd.Button
+              size="small"
+              disabled={busy}
+              onClick={() => onCancel?.()}
+            >
+              {tr("取消")}
+            </antd.Button>
+            <antd.Button
+              size="small"
+              type="primary"
+              htmlType="submit"
+              disabled={
+                busy ||
+                !secret ||
+                !globalThis.crypto?.subtle ||
+                !data.publicKey
+              }
+            >
+              {display?.submitLabel || tr("确认提交")}
+            </antd.Button>
+          </div>
+        </form>
+      ) : null}
+      {notice ? (
+        <div
+          role="status"
+          style={{ marginTop: 6, fontSize: 11, color: t.textSecondary }}
+        >
+          {notice}
+        </div>
+      ) : null}
+    </section>
+  );
 }
 
 /** 一次性凭据卡片：凭据只在浏览器内加密后 POST 给 Controller，聊天里只回执。 */
@@ -34,6 +290,7 @@ export function SecureInputCard({
 }: SecureInputCardProps) {
   const tr = useT();
   const t = useThemeColors();
+  const receipt = React.useContext(SecureReceipts).get(id);
   const [data, setData] = React.useState<SecureInputRequest | null>(null);
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
@@ -47,9 +304,12 @@ export function SecureInputCard({
         next.id !== id ||
         next.recipient !== myUserId ||
         !next.endpoint ||
-        !next.name
+        !next.name ||
+        !validBinding(next)
       ) {
-        throw new Error(tr("当前账号无权填写。"));
+        setData(null);
+        setError(tr("当前账号无权填写。"));
+        return;
       }
       setData(next);
       setError("");
@@ -76,31 +336,36 @@ export function SecureInputCard({
   }, [data, load]);
 
   const reportResult = async (result: SecureInputRequest) => {
-    const conflict =
-      result.provider === "mcp"
-        ? tr("连接已变化，请重新发起。")
-        : tr("同名连接已存在。");
+    // 回执正文是跨客户端协议（Dashboard #420 同款中文串）：不随界面语言
+    // 翻译，否则 Dashboard / 本客户端的 linked receipts 解析会失配。
+    const conflict = result.field
+      ? "目标已变化，请重新发起。"
+      : result.provider === "mcp"
+        ? "连接已变化，请重新发起。"
+        : "同名连接已存在。";
     const resultText =
       result.status === "saved"
-        ? tr("已保存，请验证连接。")
+        ? "已保存，请验证连接。"
         : result.status === "cancelled"
-          ? tr("已取消。")
+          ? "已取消。"
           : result.status === "conflict"
-            ? `${conflict}${tr("凭证未保存。")}`
-            : tr("未完成，请检查配置。");
-    const receipt = tr("安全输入 · {name} · {result}", {
-      name: result.name || data?.name || "",
-      result: resultText,
-    });
+            ? `${conflict}凭证未保存。`
+            : "未完成，请检查配置。";
+    const targetText = result.field
+      ? result.target || result.name
+      : result.name || data?.name || "";
+    const receipt = `安全输入 · ${targetText} · ${resultText}`;
     if (!onSendAddressed) {
       setNotice(tr("未能通知平台助手，请在会话中告知处理结果。"));
       return;
     }
+    // 回执关联（Dashboard #420）：m.reference 指向卡片事件 + 显式 content
+    // 标记；回执不发送凭据，只发 target/结果。命中后本人侧隐藏该消息并在
+    // 卡片上显示摘要（见 lib/secureInput.secureReceipts）。
     const ok = await Promise.resolve(
-      onSendAddressed(sender, receipt, undefined, {
-        event_id: eventId,
-        sender,
-        body: data?.name || "",
+      onSendAddressed(sender, receipt, {
+        [SECURE_INPUT_RECEIPT_KEY]: id,
+        "m.relates_to": { rel_type: "m.reference", event_id: eventId },
       }),
     );
     if (ok === false) {
@@ -146,6 +411,11 @@ export function SecureInputCard({
     );
   }
   if (error) {
+    // 申请已过期但本人已留回执（如另一台设备提交/取消过）：摘要比过期错误
+    // 更有用，仍不显示可填表单。
+    if (receipt && error === tr("申请已过期，请让平台助手重新发起。")) {
+      return <ReceiptSummary receipt={receipt} />;
+    }
     return (
       <div role="status" style={{ fontSize: 12, color: t.textSecondary }}>
         {error}
@@ -171,146 +441,17 @@ export function SecureInputCard({
     );
   }
 
-  const display = data.display;
-  const label = display?.label || tr("凭据");
-  const isMCPUpdate = data.provider === "mcp";
-  const isPassword = isMCPUpdate && data.credentialType === "basic";
-  const purpose =
-    display?.description?.trim() ||
-    (data.provider === "github"
-      ? tr("用于授权 GitHub 连接。")
-      : data.provider === "openai" || data.provider === "bailian"
-        ? tr("用于配置模型连接。")
-        : isMCPUpdate
-          ? tr("用于更新此 MCP 连接的后端认证。")
-          : tr("用于授权此连接。"));
-  const statusLabel =
-    data.status === "processing"
-      ? tr("正在保存…")
-      : data.status === "saved"
-        ? tr("已保存")
-        : data.status === "cancelled"
-          ? tr("已取消")
-          : data.status === "conflict"
-            ? isMCPUpdate
-              ? tr("连接已变化，请重新发起。")
-              : tr("同名资源已存在，未覆盖")
-            : data.status === "failed"
-              ? tr("未完成，请检查处理结果")
-              : "";
-
   return (
-    <section
-      style={{
-        border: `1px solid ${t.border}`,
-        borderRadius: 12,
-        padding: "10px 12px",
-        background: t.cardBg,
-        maxWidth: 440,
-        minWidth: 0,
-        fontSize: 13,
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 6,
-          fontWeight: 600,
-        }}
-      >
-        <ShieldIcon size={14} />
-        <span style={{ wordBreak: "break-word" }}>
-          {display?.title || tr("安全输入")}
-        </span>
-        {statusLabel ? (
-          <span
-            role="status"
-            style={{ fontSize: 12, fontWeight: 400, color: t.textSecondary }}
-          >
-            {statusLabel}
-          </span>
-        ) : null}
-      </div>
-      {data.status === "pending" ? (
-        <form
-          style={{ marginTop: 8, display: "grid", gap: 8 }}
-          onSubmit={(event) => {
-            event.preventDefault();
-            const normalized = isPassword ? secret : secret.trim();
-            if (normalized) void finish("submit", normalized);
-          }}
-        >
-          <div>{purpose}</div>
-          <div style={{ fontSize: 12, color: t.textSecondary }}>
-            <div>
-              {tr("目标连接")} · <bdi>{data.target || data.name}</bdi>
-            </div>
-            <div
-              dir="ltr"
-              style={{ wordBreak: "break-all", fontFamily: "ui-monospace, monospace" }}
-            >
-              {data.endpoint}
-            </div>
-          </div>
-          {globalThis.crypto?.subtle && data.publicKey ? (
-            <>
-              <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
-                <span>{label}</span>
-                <antd.Input
-                  type="password"
-                  value={secret}
-                  placeholder={display?.placeholder || tr("请输入凭证")}
-                  autoComplete="off"
-                  maxLength={4096}
-                  disabled={busy}
-                  onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) =>
-                    setSecret(e.target.value)
-                  }
-                />
-              </label>
-              <div style={{ fontSize: 11, color: t.textSecondary }}>
-                {tr("凭证加密提交，不会发到聊天，也不会作为模型输入。")}
-              </div>
-            </>
-          ) : (
-            <div role="alert" style={{ fontSize: 12, color: "#d4380d" }}>
-              {tr("请使用 HTTPS 或本机地址打开。")}
-            </div>
-          )}
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <antd.Button
-              size="small"
-              disabled={busy}
-              onClick={() => void finish("cancel")}
-            >
-              {tr("取消")}
-            </antd.Button>
-            <antd.Button
-              size="small"
-              type="primary"
-              htmlType="submit"
-              disabled={
-                busy ||
-                !secret ||
-                !globalThis.crypto?.subtle ||
-                !data.publicKey
-              }
-            >
-              {display?.submitLabel || tr("确认提交")}
-            </antd.Button>
-          </div>
-        </form>
-      ) : null}
-      {notice ? (
-        <div
-          role="status"
-          style={{ marginTop: 6, fontSize: 11, color: t.textSecondary }}
-        >
-          {notice}
-        </div>
-      ) : null}
-    </section>
+    <SecureInputCardView
+      data={data}
+      receipt={receipt}
+      myUserId={myUserId}
+      busy={busy}
+      secret={secret}
+      notice={notice}
+      onSecretChange={setSecret}
+      onSubmit={(normalized) => void finish("submit", normalized)}
+      onCancel={() => void finish("cancel")}
+    />
   );
 }

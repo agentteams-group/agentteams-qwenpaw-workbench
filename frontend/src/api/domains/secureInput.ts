@@ -22,7 +22,10 @@ export interface SecureInputRequest {
   id: string;
   recipient: string;
   name: string;
+  /** 目标显示（AT 1.3.1：name[ · field][ · model]；旧 provider 可为空）。 */
   target?: string;
+  /** 定向凭据字段（agent-env / mcp-header / model-key，AT #1984 起）。 */
+  field?: string;
   endpoint: string;
   publicKey?: string;
   provider?: string;
