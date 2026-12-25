@@ -38,6 +38,9 @@ const DEFAULT_FILES = [
   "tests/chat-thread-panel.vitest.test.ts",
   // beta2 dashboard #434/#436：房间用量面板 + 头像预设画廊静态渲染。
   "tests/dash1-ui.vitest.test.ts",
+  // beta2 消息格式切片：#423 附件 caption/报告、#432 image_album、
+  // AT #2008 assistant_reminder 结构化卡（SSR 分支渲染）。
+  "tests/chat-message-format-ui.vitest.test.ts",
   // process-bar-ux.vitest.test.ts 需要 jsdom（@vitest-environment jsdom +
   // react-dom/client createRoot）——容器无 jsdom/happy-dom，本地 shim
   // 通道无法覆盖，如实记为门局限（可 CLI 显式指定文件试跑）。
