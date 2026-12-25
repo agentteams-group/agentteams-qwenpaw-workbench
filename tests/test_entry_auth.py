@@ -134,7 +134,7 @@ def test_verify_entry_scoped_account_not_admin(monkeypatch):
     assert out["ok"] is True
     assert out["admin"] is False
     assert out["state"] == "matrix_scoped"
-    assert "L1" in out.get("note", "")
+    assert "L2/L3 只读账号" in out.get("note", "")
 
 
 def _write_cfg(monkeypatch, tmp_path, data):
