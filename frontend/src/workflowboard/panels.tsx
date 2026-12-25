@@ -11,6 +11,7 @@ import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
 import TaskFileTraceSections from "../components/TaskFileTraceSections";
 import { TaskResourceSections } from "./TaskResourceSections";
+import { TaskWorkerDiagnostics } from "./TaskWorkerDiagnostics";
 import { canEditTaskMeta } from "../lib/metaEntry";
 import { UserIcon } from "../components/icons";
 import {
@@ -274,6 +275,11 @@ export function TaskInspectionDrawer(props: {
             title={node ? nodeLabel(node) : taskId}
             onChanged={props.onDone}
           />
+          {/* Worker 运行诊断（AT 1.3.1 `GET /monitoring/worker/{name}`，
+              Dashboard #418）：仅 L1 管理员可见、按需单次拉取（不轮询）；
+              看该任务 Worker 的最近退出（OOM/退出码/时间/内存上限）与
+              当前状态/实时采样。无 assignee 时不显示。 */}
+          {assignee ? <TaskWorkerDiagnostics worker={assignee} /> : null}
           <div>
             <div style={{ color: t.textSecondary, fontSize: 11, marginBottom: 3 }}>{tr("tracing 过滤提示")}</div>
             <antd.Typography.Text
