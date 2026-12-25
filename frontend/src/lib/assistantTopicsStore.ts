@@ -228,14 +228,16 @@ export class AssistantTopicsStore {
 
   // ── 抽屉 ────────────────────────────────────────────────────────────
 
-  openDrawer(): void {
+  // 绑定箭头属性：WorkbenchPage 会把 openDrawer 作为回调传给 RoomChat/标题栏，
+  // 传引用后仍须持有 this（否则 this.state 为 undefined）。
+  readonly openDrawer = (): void => {
     const { scope, phase } = this.state;
     if (!scope || phase === "hidden" || phase === "idle" || phase === "loading") return;
     this.set({ drawerOpen: true });
     if (phase === "unavailable") void this.load();
-  }
+  };
 
-  closeDrawer(): void {
+  readonly closeDrawer = (): void => {
     this.set({
       drawerOpen: false,
       view: "active",
@@ -249,7 +251,7 @@ export class AssistantTopicsStore {
       renameDraft: "",
       confirmingDeleteId: undefined,
     });
-  }
+  };
 
   setView(view: AssistantTopicsView): void {
     if (this.state.busy || this.state.view === view) return;
