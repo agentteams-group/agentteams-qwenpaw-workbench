@@ -103,3 +103,36 @@ async def test_sweep_exception_swallowed_and_flag_reset():
     t._do_sweep = do_sweep_ok
     await t._sweep()
     assert ok == [1]
+
+
+@pytest.mark.asyncio
+async def test_demand_lease_pauses_ticks_then_resumes():
+    """需求租约：启动保留一轮 warm；无请求时停扫；mark_demand 后续租恢复。"""
+    calls: list[float] = []
+
+    async def do_sweep():
+        calls.append(time.time())
+
+    state = _state(scan_at=0.0)
+    t = BgTicker(
+        "t-demand",
+        state,
+        do_sweep,
+        tick=0.02,
+        ttl=0.0,
+        startup_delay=0.0,
+        demand_ttl=0.07,
+    )
+    t.start()
+    try:
+        await asyncio.sleep(0.05)
+        assert len(calls) >= 1, "startup warm scan must run once"
+        await asyncio.sleep(0.14)
+        quiet = len(calls)
+        await asyncio.sleep(0.10)
+        assert len(calls) == quiet, "no demand -> tick must not scan"
+        t.mark_demand()
+        await asyncio.sleep(0.08)
+        assert len(calls) > quiet, "mark_demand must resume scans"
+    finally:
+        await t.stop()

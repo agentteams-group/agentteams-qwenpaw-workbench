@@ -39,6 +39,9 @@ class BgTicker:
       共存，骨架只碰这两个键。
     - do_sweep：扫描体 async callable（无参）。
     - tick / ttl / startup_delay：秒。
+    - demand_ttl：秒；非 None 时启用“需求租约”——只有最近 demand_ttl 秒内
+      有 /workers-status 或 /projects-workflow 请求（mark_demand）才按 tick
+      扫描；启动保留一轮 warm，之后无页面需求自然静默（避免 24/7 空转）。
     """
 
     def __init__(
@@ -49,6 +52,7 @@ class BgTicker:
         tick: float = 30.0,
         ttl: float = 30.0,
         startup_delay: float = 3.0,
+        demand_ttl: Optional[float] = None,
     ) -> None:
         self.name = name
         self.state = state
@@ -56,6 +60,8 @@ class BgTicker:
         self.tick = tick
         self.ttl = ttl
         self.startup_delay = startup_delay
+        self.demand_ttl = demand_ttl
+        self._last_demand = 0.0
         self.log = logging.getLogger(
             f"qwenpaw.plugins.agentteams_qwenpaw_workbench.{name}"
         )
@@ -63,6 +69,15 @@ class BgTicker:
         self._stop_event = asyncio.Event()
 
     # ── 前台入口：fire-and-forget 触发 ──────────────────────────────
+
+    def mark_demand(self) -> None:
+        """记录一次前台需求（端点被调用）；tick 循环据此判断是否继续扫描。"""
+        self._last_demand = time.time()
+
+    def _demand_active(self) -> bool:
+        if self.demand_ttl is None:
+            return True
+        return (time.time() - self._last_demand) < self.demand_ttl
 
     def ensure_fresh(self, force: bool = False) -> None:
         """过期（或 force 无视 TTL）且未扫描中 → 起后台扫描。
@@ -103,19 +118,38 @@ class BgTicker:
 
     # ── tick 循环与生命周期 ────────────────────────────────────────
 
+    async def _wait(self, timeout: float) -> bool:
+        """等 stop 事件最多 timeout 秒；返回 True=已停止，False=超时。
+
+        asyncio.Event.wait() 不接受 timeout（Python 3.11/3.14 皆然）；旧写法
+        ``await self._stop_event.wait(self.tick)`` 在任务首次调度就抛
+        TypeError，后台 tick 循环实际从未运行（只有端点按需 ensure_fresh）。
+        """
+        try:
+            await asyncio.wait_for(self._stop_event.wait(), timeout=timeout)
+            return True
+        except asyncio.TimeoutError:
+            return False
+
     async def _run(self) -> None:
         # 启动让行（address_probe 同款 startup_delay），随后每 tick 一次
         # ensure_fresh（TTL 未过期自动跳过）。
-        await self._stop_event.wait(self.startup_delay)
+        if await self._wait(self.startup_delay):
+            return
         while not self._stop_event.is_set():
-            self.ensure_fresh()
-            await self._stop_event.wait(self.tick)
+            if self._demand_active():
+                self.ensure_fresh()
+            if await self._wait(self.tick):
+                return
 
     def start(self) -> None:
         """启动 tick 循环（幂等，进程内单实例）。"""
         if self._task and not self._task.done():
             return
         self._stop_event.clear()
+        # 启动保留一轮 warm（让首个 /workers-status 不必等下一 tick）；
+        # 之后无需求则在 demand_ttl 后静默，端点被调用时 mark_demand 续租。
+        self._last_demand = time.time()
         self._task = asyncio.create_task(self._run())
         self.log.info(
             "%s aggregator started (tick=%.0fs, ttl=%.0fs)",

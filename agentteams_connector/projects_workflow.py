@@ -46,6 +46,7 @@ logger = logging.getLogger(
 
 _TICK = 30.0  # 后台 tick 周期（秒）
 _TTL = 30.0  # 快照新鲜度阈值（ensure_fresh 判据）
+_DEMAND_TTL = 120.0  # 无端点调用超过此秒数 → tick 停止扫描（需求租约）
 _CONCURRENCY = 4  # 扫描并发（与旧前端扇出同档）
 _STARTUP_DELAY = 6.0  # 启动让行（比 worker_status 稍后，避开启动风暴）
 _MAX_PROJECTS = 100  # 逐项目扇出安全上限（与旧前端 slice(0, 100) 一致）
@@ -245,6 +246,10 @@ async def _do_sweep() -> None:
             del _snap["workflows"][pid]
 
 
+def mark_demand() -> None:
+    """记录一次 /projects-workflow 需求（tick 需求租约）。"""
+    _ticker_ref().mark_demand()
+
 def start() -> None:
     """启动 tick 循环（幂等，进程内单实例）。由 plugin.register_startup_hook 调用。"""
     _ticker_ref().start()
@@ -264,6 +269,7 @@ _ticker = BgTicker(
     tick=_TICK,
     ttl=_TTL,
     startup_delay=_STARTUP_DELAY,
+    demand_ttl=_DEMAND_TTL,
 )
 logger.info(
     "projects workflow aggregator configured (tick=%.0fs, ttl=%.0fs)",

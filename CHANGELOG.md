@@ -34,10 +34,11 @@
 - **独立会话 store 生命周期**：只随 scope 重建（`openRoom`/`makeId`/`api` 经 ref 取最新值），修活动房每条消息/房间列表刷新导致 store 重建 → 抽屉被关、新建草稿丢失、目录重复拉取。
 - **发起任务弹窗**：Leader 行改 `role="radio"` + `aria-checked` + Tab/Enter/Space 可选；列表容器 `minmax(0,1fr)` + 行 `minWidth:0`，390px 下不再横向溢出；提示病句修正。
 - **其他**：Team Admin 下拉补 accessible name；安全输入/上下文用量轮询在后台标签页停止；错误 detail 提取收敛到 `httpErrorDetail`；发行包移除无效 sourcemap（`dist/*.map` 本就在 `.gitignore`）。
+- **请求编排根因修复（第二轮）**：`/attention` 并发 miss 单飞 + TTL 45s（严格大于前端 30s 轮询，避免每轮同拍穿透 1+N 扇出）；两路后台聚合器改**需求租约**（启动保留一轮 warm，120s 内无 `/workers-status`、`/projects-workflow` 请求则静默，端点调用续租）；修复 `asyncio.Event.wait(timeout)` 在 `BgTicker._run` 与 `address_probe._run` 两处后台循环的根因（Python 3.11 不接受 timeout → 任务首次调度 TypeError，tick 实际从未运行）；Team Admin 配置保存改为等页头 adminData 刷新完成后再提示「已保存」（消除 toast 已保存/页头仍「未设置」的相反结论）。
 
 **范围外（未做/后续）**：R3 `project_uid`/`project_key`（未来 AgentTeams 版本，仍在 `feat/workbench-0.5.2` 线）；`/api/v1/tasks` 任务列表（1.3.1 无 TaskForge）；#438 专用审片工作区（AT 1.3.1 无 `preview/` producer，仅就绪判定 + 任务文件审稿预览入口）；#424 的 artifact-library/任务文件夹/HTML 沙箱预览/文档封面；#425 的连续语音/AssistantRail；#421 的头像迁移/poses；视频 Range 播放（代理无 Range，仅完整 200 缓存）；其余可选 P2 见 `state/r1-2/evidence/wb-beta2-dashboard-gap-20261225.md`。
 
-**验证**（最终 head）：`tsc --noEmit` 0；`i18n-gate` DICT=3479 缺 0 重 0；`vitest-gate` **25 文件 / 416 用例通过**（本地注册门；全量 73 个 vitest 文件中其余不在该门内）；`node:test` **26 文件 / 164 用例通过**；`pytest` **936 passed**；`vite build` OK（833 modules）；发行包 **846 条目**（不含 sourcemap）；QwenPaw 2.3.1 + AgentTeams 1.3.1 实机复验记录见 PR/证据。
+**验证**（最终 head）：`tsc --noEmit` 0；`i18n-gate` DICT=3479 缺 0 重 0；`vitest-gate` **25 文件 / 416 用例通过**（本地注册门；全量 73 个 vitest 文件中其余不在该门内）；`node:test` **26 文件 / 164 用例通过**；`pytest` **939 passed**；`vite build` OK（833 modules）；发行包 **846 条目**（不含 sourcemap）；QwenPaw 2.3.1 + AgentTeams 1.3.1 实机复验记录见 PR/证据。
 
 ## 0.5.2-beta1（AgentTeams 1.3.0 对齐 + HITL/secure-input + PDF/PPT 预览 · 2026-12-18）
 

@@ -39,6 +39,7 @@ logger = logging.getLogger(
 
 _TICK = 30.0  # 后台 tick 周期（秒）
 _TTL = 30.0  # 快照新鲜度阈值（ensure_fresh 判据）
+_DEMAND_TTL = 120.0  # 无端点调用超过此秒数 → tick 停止扫描（需求租约）
 _NAMES_TTL = 60.0  # worker 名单缓存（roster 变化慢，60s 够用）
 _CONCURRENCY = 4  # 扫描并发（与旧前端扇出同档）
 _STARTUP_DELAY = 3.0  # 启动让行（address_probe 同款，不抢宿主启动网络）
@@ -206,6 +207,10 @@ async def _do_sweep() -> None:
     _agg["scan_at"] = time.time()
 
 
+def mark_demand() -> None:
+    """记录一次 /workers-status 需求（tick 需求租约）。"""
+    _ticker_ref().mark_demand()
+
 def start() -> None:
     """启动 tick 循环（幂等，进程内单实例）。由 plugin.register_startup_hook 调用。"""
     _ticker_ref().start()
@@ -224,6 +229,7 @@ _ticker = BgTicker(
     tick=_TICK,
     ttl=_TTL,
     startup_delay=_STARTUP_DELAY,
+    demand_ttl=_DEMAND_TTL,
 )
 logger.info(
     "worker status aggregator configured (tick=%.0fs, ttl=%.0fs, names_ttl=%.0fs)",

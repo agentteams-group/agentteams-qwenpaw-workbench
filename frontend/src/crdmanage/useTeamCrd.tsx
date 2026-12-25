@@ -794,16 +794,18 @@ export function useTeamCrd({ teams, workers, humans, onRefresh, tr, catalog, reg
           );
         }
       }
+ // 走收起动画（afterClose 清 cfgTeam）。
+      setCfgOpen(false);
+      // 团队配置保存=团队结构+admin 变更 → 失效再刷（写后强读）。
+      invalidateTags(["teams", "admin"]);
+      // 先等页头数据（adminData）刷新完成再提示「已保存」：否则 toast 与
+      // 页头摘要会出现相反结论（toast 已保存、页头仍「未设置 Team Admin」）。
+      await onRefresh?.(true, true);
       antd.message.success(
         changed.length
           ? tr("已保存，已更新 {n} 个 Worker 模型", { n: okCount })
           : tr("已保存"),
       );
- // 走收起动画（afterClose 清 cfgTeam）。
-      setCfgOpen(false);
-      // 团队配置保存=团队结构+admin 变更 → 失效再刷（写后强读）。
-      invalidateTags(["teams", "admin"]);
-      onRefresh?.(true, true);
     } catch (e) {
       antd.message.error(e instanceof Error ? e.message : tr("操作失败"));
     } finally {

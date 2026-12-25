@@ -43,13 +43,16 @@ from urllib.parse import quote as _quote
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-# 30s 进程内聚合缓存（GET /attention 的重复轮询不再打 controller）。
-_CACHE_TTL = 30.0
+# 进程内聚合缓存：前端每 30s 轮询一次；TTL 必须严格大于轮询间隔，否则
+# 30s 到期正好与下一次轮询同拍 → 每轮都穿透并触发 1+N 项目扇出。
+_CACHE_TTL = 45.0
 #: 未部署（旧 controller）结果缓存更久：每 30s 重扫 N 个项目是纯浪费。
 _NOT_DEPLOYED_TTL = 120.0
 # 模块级缓存——名字以 ``_cache`` 结尾（tests/conftest 的
 # ``_clear_module_caches`` 按此约定统一清，防跨测试泄漏）。
 _attention_cache: Dict[str, Any] = {}
+# 单飞：并发 miss（多窗口/前后端缓存同时过期）只跑一轮 _fetch_all。
+_attention_inflight_cache: Dict[str, Any] = {}
 # answered 文件读写锁（进程内；单进程插件）。
 _LOCK = threading.Lock()
 
@@ -114,6 +117,30 @@ def _requested_ts(v: Any) -> float:
 
 
 # ── 读侧：聚合 ─────────────────────────────────────────────────────
+
+
+async def _fetch_attention(include_resolved: bool) -> Dict[str, Any]:
+    """单飞读取：同一 include_resolved 的并发 miss 共享一轮 _fetch_all。
+
+    缓存过期瞬间（或首屏多窗口同时打开）不再各自扫 1+N 个项目；
+    等待者拿到结果副本，避免调用方写 ``cached`` 影响其他请求。
+    """
+    key = "1" if include_resolved else "0"
+    task = _attention_inflight_cache.get(key)
+    if task is None or task.done():
+        task = asyncio.create_task(_fetch_all(include_resolved))
+        _attention_inflight_cache[key] = task
+
+        def _done(t: "asyncio.Task[Dict[str, Any]]") -> None:
+            if _attention_inflight_cache.get(key) is t:
+                _attention_inflight_cache.pop(key, None)
+            if not t.cancelled():
+                # 消费异常，避免 "Future exception was never retrieved"；
+                # 真正的错误仍由等待者 await 抛出/由路由映射 502。
+                t.exception()
+
+        task.add_done_callback(_done)
+    return dict(await asyncio.shield(task))
 
 
 async def _fetch_all(include_resolved: bool) -> Dict[str, Any]:
@@ -395,7 +422,10 @@ def build_attention_router() -> APIRouter:
                 result = dict(hit[1])
                 result["cached"] = True
                 return await _enrich_history(_with_answered(result))
-        result = await _fetch_all(inc == 1)
+            result = await _fetch_attention(inc == 1)
+        else:
+            # 手动刷新保持“绕过缓存 + 绕开单飞”的强语义（用户主动要新值）。
+            result = await _fetch_all(inc == 1)
         result["cached"] = False
         ttl = _CACHE_TTL if result.get("deployed", True) else _NOT_DEPLOYED_TTL
         _attention_cache[key] = (time.monotonic() + ttl, result)
