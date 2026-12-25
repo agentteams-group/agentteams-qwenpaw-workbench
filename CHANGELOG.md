@@ -1,3 +1,24 @@
+## 0.5.2-beta2（AgentTeams 1.3.1 对齐 + 共享头像 + 任务房验收/持续/重试 + 房间用量/头像预设 + 归档/诊断/产物卡 · 2026-12-25）
+
+基于 `v0.5.2-beta1`（面向 AgentTeams 1.3.0）继续，**面向 AgentTeams 1.3.1**；不含 `feat/workbench-0.5.2`（0.5.2-beta9 未来版本线）的功能（如 R3 `project_uid`/`project_key`）。
+
+**AgentTeams 1.3.1 对齐（工作台相关 1.3.0→1.3.1 增量）**
+- **任务房人工验收卡**：`org.agentteams.approval` 的 `runtime:"task"` / `reply_format:"task_review"` 渲染「批准/拒绝」；`POST /api/v1/tasks/{id}/review-decision`（`{submissionId,requestId,eventId,decision}`，仅 2xx `status:"submitted"` 视为成功）；任务详情展示 `humanApproval`/`submissionId`/`candidate`/`review`，验收卡先显示提交标题与影响；attention 的 `kind=approval` 不再接受 DECISION/【干预答复】文本，改为引导到任务房审批卡；重复提交/终态/错误码（400/403/404/405/409）可读。
+- **任务详情资源 `GET /api/v1/tasks/{id}?team=`**：持久模式（Persist）、执行代次（`executionGeneration`）、恢复/重试上下文（`recovery`）、handoff 通知状态（`notifications.handoff`）等。`POST /tasks/{id}/persist`（L1/团队 admin；`{mode:"follow_up"|"off",goal}`）；`POST /tasks/{id}/retry-execution`（需 in_progress + active recovery + checkpoint；`{mainTaskId,generation,reason}`）；`POST /tasks/{id}/retry-handoff`（`{nativeId:"matrix:$..."}`）；均校验回执并刷新。**不调用 `/api/v1/tasks` 列表**（1.3.1 无 TaskForge，其 503 属预期）。
+- **任务房归档/恢复/删除**：`GET /api/v1/task-rooms/archived` + `POST /api/v1/task-rooms/{roomId}/archive|unarchive|delete`；聊天左栏「已归档任务房」入口、房间信息抽屉归档区（归档≠删除、15 天自动归档说明、权限门控）；归档/取消归档后强制刷新房间列表。
+- **Worker 运行诊断**（管理员按需）：`GET /api/v1/monitoring/worker/{name}`；显示 `lastExit`（存在时）与实时 CPU/内存采样；无轮询、无权限时不显示。
+- **任务产物下载卡**：`org.agentteams.task_artifact`（`m.notice`；大文件 / 敏感 / `referenceOnly`）；忽略 marker 自带 url，按校验字段走 `GET /tasks/{id}/files?team=&artifactId=&version=` 鉴权下载；敏感确认；`TaskFileTraceSections` 补下载入口。
+- **消息格式与提醒**：附件+报告单事件（`body` 作为报告 Markdown 渲染，不再当文件名丢弃）；`com.agentteams.image_album` 多图相册（`version=1`、2–20 图校验、异常回退单图、灯箱/说明/懒加载）；`org.agentteams.assistant_reminder` 结构化提醒卡；内部 `org.agentteams.coordination` 投影/摘要不进聊天正文。
+- **共享头像**（Controller 共享 OSS）：`GET/PUT/DELETE /api/v1/workers|teams|managers/{name}/avatar`（ETag、`matrixSynced`/`matrixError`）；Worker/Team 头像在聊天团队头、Worker 卡片、消息/成员详情/成员面板/@ 候选/线程摘要、Manage 行与详情统一显示（优先共享、回退 Matrix/首字母）；Worker/Team/Manager 编辑器（恢复默认、同步失败提示与「重试同步」）；objectURL 缓存与回收。
+- **头像预设画廊**：`GET /api/v1/avatars/presets?kind=human|agent` + `GET /api/v1/avatars/{kind}/{id}`（PNG 代理 + ETag/304、懒加载）；个人头像 6 系列 94 预设（默认 open-peeps 6×4）；Worker/Team/Manager 3 系列 30 预设（animal/pixelbot/model-girl）；接口不可用时回退上传/内置素材。
+- **房间 Token 用量**：`GET /api/v1/chat/usage?room_id=`（`input/output/cached/turns/updated/workers`）；浮层显示总量、输入/输出、缓存命中率、per-worker 占比与未归属；打开时 10s 轮询、隐藏页跳过；`404/405` → `{available:false}` 中性降级（老房间无用量数据时不报错）。
+- **模型目录**：补 `qwen3.8-flash` builtin alias（17 个，保留既有 16 个）。
+- **兼容/修复**：QwenPaw 2.3.x L0 版本门禁改为 `plugin.json` 声明范围（不再误报）；后台 dialer 拨号前主动探测 controller 能力（修 file-sync 每 5 分钟 401）；file-sync ETag 规范化 + presign 501 哨兵免重试；L2 会话恒用自身 Matrix token（`matrix_scoped`）；cluster-info 兼容 embedded 部署（回退 `embedded` 容器/镜像 tag）；sync 触发测试时序（轮询 `last_result`）。
+
+**范围外（未做/后续）**：R3 `project_uid`/`project_key`（未来 AgentTeams 版本，仍在 `feat/workbench-0.5.2` 线）；`/api/v1/tasks` 任务列表（1.3.1 无 TaskForge）；#438 审片工作区（`preview/` 生产者在 1.3.1 尚不存在）；助手独立会话、语音导航、shared-files 写、`.agent-exports` 等 P2（清单见 `state/r1-2/evidence/wb-beta2-dashboard-gap-20261225.md`）。
+
+**验证**：`npx tsc --noEmit` 0；`i18n-gate` 缺 0 重 0；`vitest-gate` 通过；`pytest` 全量通过；`vite build`；QwenPaw001（→ Node1 1.3.1）实机验证记录另附。
+
 ## 0.5.2-beta1（AgentTeams 1.3.0 对齐 + HITL/secure-input + PDF/PPT 预览 · 2026-12-18）
 
 基于统一入口/登录线，补齐 AgentTeams 1.3.0 适配、Dashboard 缺口，以及 P1 的 HITL/secure-input 与附件预览；版本号保持 `0.5.2-beta1`。
