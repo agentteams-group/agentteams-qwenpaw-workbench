@@ -2,7 +2,7 @@
 //
 // 语义对照（dashboard 同源，已对 AgentTeams v1.2.0 generator.go 校验）：
 // - configured = 经现有 Higress AI route + provider 可解析的请求模型 alias；
-// - builtin = 官方内置 alias（16 个），选择后仍需对应路由映射才能真正转发；
+// - builtin = 官方内置 alias（17 个），选择后仍需对应路由映射才能真正转发；
 // - 自由输入走通配路由（保留 写前校验：拒路径/URL/空格）。
 //
 // 数据源 = 插件 Higress 面代理（gateway/ai-routes + /gateway/ai-providers，消费
@@ -45,7 +45,9 @@ export interface ModelSelectionOption {
   binding?: ModelBindingLite;
 }
 
-/** AgentTeams v1.2.0 内置请求模型 alias（16 个，对齐 controller generator.go）。
+/** AgentTeams 内置请求模型 alias（17 个，对齐 controller generator.go）。
+ * qwen3.8-flash = Dashboard #401 新增的 Qwen 3.8 Flash 默认模型 alias
+ * （通义 Token 套餐 / 阿里云百炼连接表单默认值）；保留既有 16 个条目。
  * 选择一个内置 alias 只是命名请求模型；实际转发仍需匹配的路由映射。 */
 const BUILTIN_MODEL_ALIASES: readonly string[] = [
   "gpt-5.4",
@@ -55,6 +57,7 @@ const BUILTIN_MODEL_ALIASES: readonly string[] = [
   "claude-opus-4-6",
   "claude-sonnet-4-6",
   "claude-haiku-4-5",
+  "qwen3.8-flash",
   "qwen3.6-plus",
   "qwen3.5-plus",
   "deepseek-chat",
@@ -281,7 +284,7 @@ function listAvailableRequestModelAliases(
   return buildModelBindings([...aliases], routes, providers).filter((b) => b.available);
 }
 
-/** 选择器选项 = configured（route 可解析，带绑定详情）∪ builtin（官方 16，去重）。 */
+/** 选择器选项 = configured（route 可解析，带绑定详情）∪ builtin（官方 17，去重）。 */
 export function buildModelSelectionOptions(
   routes: AiRouteLite[],
   providers: LlmProviderLite[],
