@@ -30,7 +30,7 @@ def client(monkeypatch):
         "controller_urls": ["http://10.0.0.1:8090"],
         "controller_token": "ctok123",
         "matrix_homeservers": ["http://matrix.example"],
-        "matrix": {"user_id": "@luo:matrix.example", "access_token": ""},
+        "matrix": {"user_id": "@alice:matrix.example", "access_token": ""},
     }
 
     def fake_load():

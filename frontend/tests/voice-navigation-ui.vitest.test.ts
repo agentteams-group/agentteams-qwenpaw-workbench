@@ -187,7 +187,7 @@ describe("语音识别 mock → 导航/筛选/填草稿（不自动发送）", (
     });
   });
 
-  it("Node1 502（unavailable）→ 保留原行为：识别结果回填草稿 + failure 分类", async () => {
+  it("AT 1.3.1 502（unavailable）→ 保留原行为：识别结果回填草稿 + failure 分类", async () => {
     const { outcome, intents } = await speak("打开工作流", {
       draft: "",
       resolve: async () => failure("unavailable", 502),

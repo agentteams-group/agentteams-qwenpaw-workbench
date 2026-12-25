@@ -555,7 +555,7 @@ async def ensure_admin_session(
             }
     login = await _login_any(slots, username, password, _ENTRY_TIMEOUT)
     if not login.get("ok"):
-        # 旧身份的 token 不能继续冒充当前账号（实测：入口账号改成 luo、
+        # 旧身份的 token 不能继续冒充当前账号（实测：入口账号改成另一个账号、
         # 登录失败后页面仍显示 @admin 当前身份）。账号已不一致 → 清掉旧
         # Matrix 会话，让界面诚实显示未登录；同一账号登录失败则保留旧
         # token（可能仍有效，例如只是临时网络失败）。

@@ -14,7 +14,7 @@
 //   POST /tasks/{id}/retry-handoff?team= body {nativeId:"matrix:$..."}
 //        → 200/202 {status, eventId}
 //
-// 注意（QP001→Node1 实测 2026-12-25）：`GET /api/v1/tasks` 列表在无
+// 注意（QwenPaw→AT 1.3.1 实测 2026-12-25）：`GET /api/v1/tasks` 列表在无
 // TaskForge 索引的 1.3.1 部署返回 503（预期），本域只读单任务资源，
 // 不依赖列表索引；`GET /tasks/{id}` 必须带任务所属 team（团队名），
 // 否则 404 task not found。

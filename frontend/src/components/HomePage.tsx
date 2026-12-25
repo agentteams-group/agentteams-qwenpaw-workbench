@@ -247,7 +247,7 @@ function HomePage(props: HomePageProps) {
   // 本卡同批漏修，14.33 补平）。指纹=ranks JSON。
   const SG_FAST_MS = 1000;
   const SG_SLOW_MS = 5000;
-  // 连续失败（如 Node1 sglang 未启用 → 502）退到慢档：1s 快档会在失败时
+  // 连续失败（如 AT 1.3.1 sglang 未启用 → 502）退到慢档：1s 快档会在失败时
   // 持续每 ~2.5s 重打一次，白占一条浏览器连接（与鉴权/admin 抢连接）。
   const SG_FAIL_MS = 15000;
   const sgCadenceRef = React.useRef(SG_FAST_MS);

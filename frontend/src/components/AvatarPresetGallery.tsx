@@ -4,7 +4,7 @@
 //   统一画廊展示（不再按性别拆组）；
 // - 缩略图懒加载：IntersectionObserver 进入可视区（含 240px 余量）才
 //   fetch 预设 PNG；离开/卸载即 revoke object URL；内联回退预设直接显示 src；
-// - 预设图单张约 4–171KB（Node1 实测：shapes/pixelbot ~4KB、animal ~27KB、
+// - 预设图单张约 4–171KB（AT 1.3.1 实测：shapes/pixelbot ~4KB、animal ~27KB、
 //   local-* ~38–49KB、open-peeps/model-girl ~139–171KB）；human 94 张全量
 //   约 6–7MB（其中 open-peeps 24 张就 ~3.6MB）→ 禁止一次性加载；
 // - 选中只回传预设对象；取图/保存由父编辑器负责（human 走 Matrix profile

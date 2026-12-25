@@ -213,7 +213,7 @@ export function SettingsTabView(props: {
       (entryAddressWan || "").trim(),
   );
   // 当前 Matrix token 的身份 vs 表单里的入口账号：不一致=旧登录没换掉
-  // （实测：账号改成 luo 但登录失败后页面仍显示 @admin 当前身份）。
+  // （实测：账号改成 alice 但登录失败后页面仍显示 @admin 当前身份）。
   const tokenLocalpart = String(config?.matrix?.user_id || "")
     .replace(/^@/, "")
     .split(":")[0];

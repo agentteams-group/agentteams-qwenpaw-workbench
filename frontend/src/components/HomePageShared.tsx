@@ -30,7 +30,7 @@ export interface NewTaskTarget {
 }
 
 /** 团队名 → Team Admin 名索引（按 resource name 与 teamName 双键；teamName
- * 是显示名，workerTree 的 team_name 实测是 resource name，如 sysdev-team）。
+ * 是显示名，workerTree 的 team_name 实测是 resource name，如 alpha-team）。
  * 同键后写覆盖前写（teams 顺序稳定，实际极少重名）。 */
 export function buildTeamAdminIndex(teams?: TeamInfo[]): Map<string, string> {
   const index = new Map<string, string>();

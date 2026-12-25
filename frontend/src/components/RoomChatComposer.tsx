@@ -206,7 +206,7 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
     [tr],
   );
 
-  // 失败提示限频（组件级 60s 一次）：Node1 当前 /navigation/resolve 502，
+  // 失败提示限频（组件级 60s 一次）：AT 1.3.1 当前 /navigation/resolve 502，
   // 避免每句语音都弹提示；识别结果仍回填草稿（不丢）。
   const voiceNavNotice = React.useCallback(
     (kind: NavigationFailureKind) => {

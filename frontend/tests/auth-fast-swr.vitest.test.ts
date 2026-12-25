@@ -98,7 +98,7 @@ function auth(
   };
 }
 
-const L1 = auth("matrix_l1", true, { name: "luo" });
+const L1 = auth("matrix_l1", true, { name: "alice" });
 const SCOPED = auth("matrix_scoped", false, { name: "bob" });
 const UNREACHABLE = auth("unreachable", false, { reachable: false });
 
@@ -191,7 +191,7 @@ describe("controllerAuthCache：键 / 白名单 / 失效", () => {
 
     const storage = new MemoryStorage();
     writeCachedControllerAuth(a, L1, storage);
-    expect(readCachedControllerAuth(a, storage)?.name).toBe("luo");
+    expect(readCachedControllerAuth(a, storage)?.name).toBe("alice");
     expect(readCachedControllerAuth(b, storage)).toBeNull();
     expect(readCachedControllerAuth(c, storage)).toBeNull();
   });

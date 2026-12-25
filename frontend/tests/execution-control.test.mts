@@ -15,7 +15,7 @@ import {
   type ExecutionMessageLike,
 } from "../src/lib/executionControl.ts";
 
-const USER = "@luo:matrix.local";
+const USER = "@alice:matrix.local";
 const AGENT = "@worker:matrix.local";
 
 function signal(overrides: Record<string, unknown> = {}) {

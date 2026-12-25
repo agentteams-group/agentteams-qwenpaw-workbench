@@ -1,7 +1,7 @@
 """代理重定向/二进制体修复回归（F1 尾斜杠 / F2 Location 改写 / F3 二进制体）。
 
 实测定位的问题（宿主侧 curl 证据）：
-1. GET /api/agentteams-proxy/controller/api/v1/humans/luo/files → 301 且无
+1. GET /api/agentteams-proxy/controller/api/v1/humans/alice/files → 301 且无
    Location 头：旧归一化 split 丢空段把尾斜杠吃掉（/files/ → /files），
    上游 301，_passthrough_headers 又不透传 Location → 客户端只能点 body
    里的链接，落进宿主不存在的 /api/v1/... 路径（宿主 404）；
@@ -30,7 +30,7 @@ from agentteams_connector import config as cfgmod
 from agentteams_connector import router as router_mod
 
 LAN = "http://10.0.0.1:8090"
-FILES = "/api/v1/humans/luo/files"
+FILES = "/api/v1/humans/alice/files"
 
 
 class _Resp:
@@ -134,7 +134,7 @@ def _last_call(clients: list[_Client]) -> tuple[str, str, dict]:
 
 
 def test_trailing_slash_preserved(prb):
-    """T1：/controller/api/v1/humans/luo/files/ → 上游 path 保留 /files/ 结尾。"""
+    """T1：/controller/api/v1/humans/alice/files/ → 上游 path 保留 /files/ 结尾。"""
     clients, spec = prb
     spec.append((LAN, _Resp(401, b"")))
     with _app() as tc:
@@ -148,7 +148,7 @@ def test_consecutive_slashes_still_collapsed(prb):
     clients, spec = prb
     spec.append((LAN, _Resp(401, b"")))
     with _app() as tc:
-        tc.get("/controller//api//v1/humans/luo/files")
+        tc.get("/controller//api//v1/humans/alice/files")
     _m, u, _k = _last_call(clients)
     assert u == f"{LAN}{FILES}", f"连续斜杠未压平: {u}"
 
@@ -159,7 +159,7 @@ def test_consecutive_slashes_still_collapsed(prb):
 def test_location_same_origin_absolute_rewritten(prb):
     """T2：上游 301 同源绝对 Location → 代理内部路径，status/body 不变。"""
     clients, spec = prb
-    body = b'<a href="/api/v1/humans/luo/files/">Moved Permanently</a>.'
+    body = b'<a href="/api/v1/humans/alice/files/">Moved Permanently</a>.'
     spec.append(
         (
             LAN,
@@ -284,7 +284,7 @@ def test_controller_put_forwards_if_none_match(prb):
     spec.append((LAN, _Resp(204, b"")))
     with _app() as tc:
         r = tc.put(
-            "/controller/api/v1/teams/sysdev-team/shared-files/a.txt",
+            "/controller/api/v1/teams/alpha-team/shared-files/a.txt",
             content=b"hello",
             headers={
                 "Content-Type": "application/octet-stream",
@@ -305,7 +305,7 @@ def test_controller_delete_forwards_file_sha256(prb):
     digest = "a" * 64
     with _app() as tc:
         r = tc.delete(
-            "/controller/api/v1/humans/luo/files/a.txt",
+            "/controller/api/v1/humans/alice/files/a.txt",
             headers={"X-File-SHA256": digest},
         )
     assert r.status_code == 204
@@ -340,7 +340,7 @@ def test_agent_exports_write_blocked_403(prb, method):
     clients, spec = prb
     spec.append((LAN, _Resp(200, b'{"ok":true}')))
     with _app() as tc:
-        args = ("/controller/api/v1/humans/luo/files/.agent-exports/report.md",)
+        args = ("/controller/api/v1/humans/alice/files/.agent-exports/report.md",)
         r = getattr(tc, method)(*args, **({} if method == "delete" else {"content": b"x"}))
     assert r.status_code == 403, r.text
     assert "read-only" in r.text
@@ -352,7 +352,7 @@ def test_agent_exports_read_allowed(prb):
     clients, spec = prb
     spec.append((LAN, _Resp(200, b'{"entries":[]}')))
     with _app() as tc:
-        r = tc.get("/controller/api/v1/humans/luo/files/.agent-exports/")
+        r = tc.get("/controller/api/v1/humans/alice/files/.agent-exports/")
     assert r.status_code == 200
     assert _last_call(clients)[0] == "GET"
 
@@ -363,10 +363,10 @@ def test_normal_human_writes_still_forwarded(prb):
     spec.append((LAN, _Resp(200, b'{"ok":true}')))
     with _app() as tc:
         r = tc.put(
-            "/controller/api/v1/humans/luo/files/docs/a.txt",
+            "/controller/api/v1/humans/alice/files/docs/a.txt",
             content=b"x",
             headers={"Content-Type": "application/octet-stream"},
         )
     assert r.status_code == 200
     _m, u, _k = _last_call(clients)
-    assert u.endswith("/api/v1/humans/luo/files/docs/a.txt")
+    assert u.endswith("/api/v1/humans/alice/files/docs/a.txt")

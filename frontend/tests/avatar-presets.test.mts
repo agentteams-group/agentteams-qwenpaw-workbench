@@ -11,7 +11,7 @@ import {
   presetsForSeries,
 } from "../src/lib/avatarPresets.ts";
 
-// 真实目录形状（Node1 v1.3.1 实测：human 6 系列 / 94 张；agent 3 系列 / 30 张）。
+// 真实目录形状（AT 1.3.1 v1.3.1 实测：human 6 系列 / 94 张；agent 3 系列 / 30 张）。
 const HUMAN = {
   series: [
     { id: "local-dragon-ball", label: "龙珠" },

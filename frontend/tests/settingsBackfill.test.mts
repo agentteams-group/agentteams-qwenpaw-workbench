@@ -5,14 +5,14 @@ import { test } from "node:test";
 import { settingsBackfillKey } from "../src/lib/settingsBackfill.ts";
 
 const base = {
-  matrix: { user_id: "@luo:hs" },
+  matrix: { user_id: "@alice:hs" },
   entry_url: "http://192.168.54.107:6867",
   entry_url_wan: "https://dash.example.com:7113",
   address_mode: "wan",
-  admin_username: "luo",
+  admin_username: "alice",
   config_schema: "single",
   entry_auth_lan: null,
-  entry_auth_wan: { type: "basic", username: "luo" },
+  entry_auth_wan: { type: "basic", username: "alice" },
 };
 
 test("相同配置 → 相同回填键", () => {
@@ -31,7 +31,7 @@ test("账号 / 服务器 / 地址模式 / 认证方式任一变化 → 键变化
     k,
     settingsBackfillKey({
       ...base,
-      entry_auth_wan: { type: "bearer", username: "luo" },
+      entry_auth_wan: { type: "bearer", username: "alice" },
     }),
   );
   assert.notEqual(

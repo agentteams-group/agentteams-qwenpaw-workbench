@@ -82,7 +82,7 @@ function h(name: string): Row {
   return { name, displayName: name, matrixUserID: `@${name}:local`, permissionLevel: 2 };
 }
 function t(name: string): Row {
-  return { name, teamName: name, admin: { name: "luo" } };
+  return { name, teamName: name, admin: { name: "alice" } };
 }
 
 beforeEach(() => {

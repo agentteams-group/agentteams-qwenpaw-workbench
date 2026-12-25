@@ -164,7 +164,7 @@ describe("humanFiles API：#428 createOnly / digest / 只读 fail-closed", () =>
   it("writeFileSync createOnly 发 If-None-Match:*；普通写入不带该头", async () => {
     fetchHandler = async () =>
       jsonResp({ path: "a.txt", size: 1, etag: "e1" });
-    await humanApi.writeFileSync("luo", "a.txt", new Blob(["x"]), { createOnly: true });
+    await humanApi.writeFileSync("alice", "a.txt", new Blob(["x"]), { createOnly: true });
     const put = fetchCalls.find((c) => (c.init?.method || "GET") === "PUT");
     expect(put).toBeTruthy();
     const h = new Headers(put?.init?.headers);
@@ -173,7 +173,7 @@ describe("humanFiles API：#428 createOnly / digest / 只读 fail-closed", () =>
 
     fetchCalls.length = 0;
     fetchHandler = async () => jsonResp({ path: "b.txt", size: 1, etag: "e2" });
-    await humanApi.writeFileSync("luo", "b.txt", new Blob(["x"]), "e1");
+    await humanApi.writeFileSync("alice", "b.txt", new Blob(["x"]), "e1");
     const put2 = fetchCalls.find((c) => (c.init?.method || "GET") === "PUT");
     const h2 = new Headers(put2?.init?.headers);
     expect(h2.get("if-match")).toBe("e1");
@@ -183,16 +183,16 @@ describe("humanFiles API：#428 createOnly / digest / 只读 fail-closed", () =>
   it("deleteFile 带 X-File-SHA256；不带 digest 时保持兼容（无该头）", async () => {
     fetchHandler = async () => jsonResp({ trashId: "t1" });
     const digest = "a".repeat(64);
-    await humanApi.deleteFile("luo", "docs/a.txt", digest);
+    await humanApi.deleteFile("alice", "docs/a.txt", digest);
     const del = fetchCalls.find((c) => (c.init?.method || "GET") === "DELETE");
     expect(del).toBeTruthy();
     const h = new Headers(del?.init?.headers);
     expect(h.get("x-file-sha256")).toBe(digest);
-    expect(del?.path).toBe("/agentteams-proxy/controller/api/v1/humans/luo/files/docs/a.txt");
+    expect(del?.path).toBe("/agentteams-proxy/controller/api/v1/humans/alice/files/docs/a.txt");
 
     fetchCalls.length = 0;
     fetchHandler = async () => jsonResp({ trashId: "t2" });
-    await humanApi.deleteFile("luo", "docs/b.txt");
+    await humanApi.deleteFile("alice", "docs/b.txt");
     const del2 = fetchCalls.find((c) => (c.init?.method || "GET") === "DELETE");
     expect(new Headers(del2?.init?.headers).get("x-file-sha256")).toBeNull();
   });
@@ -200,11 +200,11 @@ describe("humanFiles API：#428 createOnly / digest / 只读 fail-closed", () =>
   it("写/删/上传到 .agent-exports 一律在联网前 fail-closed", async () => {
     const digest = "b".repeat(64);
     const checks: Array<Promise<unknown>> = [
-      humanApi.writeFileSync("luo", ".agent-exports/a.txt", new Blob(["x"])),
-      humanApi.writeFileSync("luo", "docs/../.agent-exports/a.txt", "x"),
-      humanApi.uploadFile("luo", ".agent-exports/a.txt", new Blob(["x"])),
-      humanApi.deleteFile("luo", ".agent-exports/a.txt", digest),
-      humanApi.restoreTrash("luo", "trash-1", false, "files/.agent-exports/a.txt"),
+      humanApi.writeFileSync("alice", ".agent-exports/a.txt", new Blob(["x"])),
+      humanApi.writeFileSync("alice", "docs/../.agent-exports/a.txt", "x"),
+      humanApi.uploadFile("alice", ".agent-exports/a.txt", new Blob(["x"])),
+      humanApi.deleteFile("alice", ".agent-exports/a.txt", digest),
+      humanApi.restoreTrash("alice", "trash-1", false, "files/.agent-exports/a.txt"),
     ];
     for (const p of checks) {
       let err: unknown = null;
@@ -234,7 +234,7 @@ describe("humanFiles API：#428 createOnly / digest / 只读 fail-closed", () =>
           },
         ],
       });
-    const r = await humanApi.listTrash("luo");
+    const r = await humanApi.listTrash("alice");
     expect(r.entries.map((e) => e.id)).toEqual(["1"]);
   });
 });

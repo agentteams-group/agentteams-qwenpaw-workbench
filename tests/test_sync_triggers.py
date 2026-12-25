@@ -19,7 +19,7 @@ from agentteams_connector.file_sync_engine import (
     SyncTriggers,
 )
 
-HUMAN = "luo"
+HUMAN = "alice"
 BASE = f"/api/v1/humans/{HUMAN}"
 
 

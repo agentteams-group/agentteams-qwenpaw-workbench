@@ -101,7 +101,7 @@ function check(name: string, cond: boolean, detail?: string): void {
 
 // ── 用例 7：m.mentions.user_ids 含当前用户 → @我 命中 ───────────────
 {
-  const me = "@luo:matrix.local";
+  const me = "@alice:matrix.local";
   check(
     "7a mention hit",
     classifyMentions({ "m.mentions": { user_ids: ["@bot:matrix.local", me] } }, me) === true,

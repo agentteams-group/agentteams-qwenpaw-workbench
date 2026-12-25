@@ -673,7 +673,7 @@ describe("resolveNavigation（AT 契约 + 错误分类 + 降级）", () => {
     ).toEqual({ ok: true, action: "ignore" });
   });
 
-  it("Node1 实测 502 → unavailable（保留识别结果回填草稿，不阻塞）", async () => {
+  it("AT 1.3.1 实测 502 → unavailable（保留识别结果回填草稿，不阻塞）", async () => {
     reset(() =>
       json({ message: "语音导航模型请求失败，请检查配置或稍后重试" }, 502),
     );

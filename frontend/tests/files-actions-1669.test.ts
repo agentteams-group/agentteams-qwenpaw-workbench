@@ -104,8 +104,8 @@ function ok(name: string): void {
 const nav = { selectedFile: null, selectFile() {} };
 const data = {
   teams: [],
-  admin: { humans: [{ name: "luo", matrixUserID: "@luo:local" }] },
-  myUserId: "@luo:local",
+  admin: { humans: [{ name: "alice", matrixUserID: "@alice:local" }] },
+  myUserId: "@alice:local",
   hasToken: true,
 };
 
@@ -236,18 +236,18 @@ try {
   assert.ok(src.includes('cache: "no-store"'), "forceList 带 cache:\"no-store\"");
   // forceListUrl 确定性：与 legacy 端点同形态（尾斜杠）+ 时间戳 + 逐段编码。
   assert.equal(
-    forceListUrl("luo", "docs", 123),
-    "/agentteams-proxy/controller/api/v1/humans/luo/files/docs/?_ts=123",
+    forceListUrl("alice", "docs", 123),
+    "/agentteams-proxy/controller/api/v1/humans/alice/files/docs/?_ts=123",
     "子目录 force URL（尾斜杠 + 时间戳）",
   );
   assert.equal(
-    forceListUrl("luo", "", 123),
-    "/agentteams-proxy/controller/api/v1/humans/luo/files/?_ts=123",
+    forceListUrl("alice", "", 123),
+    "/agentteams-proxy/controller/api/v1/humans/alice/files/?_ts=123",
     "根目录 force URL",
   );
   assert.equal(
-    forceListUrl("luo", "a b/c", 1),
-    "/agentteams-proxy/controller/api/v1/humans/luo/files/a%20b/c/?_ts=1",
+    forceListUrl("alice", "a b/c", 1),
+    "/agentteams-proxy/controller/api/v1/humans/alice/files/a%20b/c/?_ts=1",
     "逐段 encodeURIComponent",
   );
   ok("④ 强制刷新接线：load(true,{force:true}) + forceListUrl 尾斜杠/时间戳/编码 + no-store");

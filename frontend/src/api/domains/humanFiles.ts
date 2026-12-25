@@ -44,7 +44,7 @@
 // 解析条目**、不替用户写清单。UI 只做：计数字段展示 + 计数级漂移提示 +
 // 导出清单原文 + 403 提示。
 //
-// {name} = Human CR 的 name 字段（如 "luo"），不是文件名；
+// {name} = Human CR 的 name 字段（如 "alice"），不是文件名；
 // {path...} = 文件相对路径（逐段 percent-encode，保留 "/"），空 = 列根目录。
 //
 // 权限矩阵（Controller 裁决；前端门控仅 best-effort）：

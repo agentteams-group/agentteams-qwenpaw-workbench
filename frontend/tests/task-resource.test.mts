@@ -119,7 +119,7 @@ const reviewMod = (await import(path.join(tmp, "taskReview.mjs"))) as {
 /** Controller v1.3.1 task_resource.go 形状（关键字段）。 */
 const AT_TASK = {
   id: "exec-1",
-  team: "sysdev-team",
+  team: "alpha-team",
   kind: "execution",
   status: "submitted",
   title: "Build the thing",
@@ -136,7 +136,7 @@ const AT_TASK = {
 
 const AT_MAIN = {
   id: "main-1",
-  team: "sysdev-team",
+  team: "alpha-team",
   kind: "main",
   status: "in_progress",
   title: "Main task",
@@ -166,7 +166,7 @@ test("parseTaskResourcePayload: {version, task} 与顶层 task 两种信封", ()
   });
   assert.ok(envelope);
   assert.equal(envelope.id, "exec-1");
-  assert.equal(envelope.team, "sysdev-team");
+  assert.equal(envelope.team, "alpha-team");
   assert.equal(envelope.kind, "execution");
   assert.equal(envelope.humanApproval, "pending");
   assert.equal(envelope.submissionId, "submission-abc");
@@ -271,11 +271,11 @@ test("parseTaskHandoff / parseTaskPersist / parseTaskRecovery 边界", () => {
 
 test("fetchTaskResource: 必须带 team；404/405 → null；其余错误照抛", async () => {
   reset(() => json({ version: "v", task: AT_TASK }));
-  const ok = await resourceMod.fetchTaskResource("exec-1", "sysdev-team");
+  const ok = await resourceMod.fetchTaskResource("exec-1", "alpha-team");
   assert.equal(ok?.id, "exec-1");
   assert.equal(
     calls[0].path,
-    "/agentteams-proxy/controller/api/v1/tasks/exec-1?team=sysdev-team",
+    "/agentteams-proxy/controller/api/v1/tasks/exec-1?team=alpha-team",
   );
 
   // team 限定名（CR/effective 名不一致）404 → 去 team 回退；resource.team
@@ -289,7 +289,7 @@ test("fetchTaskResource: 必须带 team；404/405 → null；其余错误照抛"
   });
   const fallback = await resourceMod.fetchTaskResource("exec-1", "wrong-team");
   assert.equal(fallback?.id, "exec-1");
-  assert.equal(fallback?.team, "sysdev-team");
+  assert.equal(fallback?.team, "alpha-team");
   assert.equal(calls.length, 2);
   assert.equal(
     calls[1].path,
@@ -297,29 +297,29 @@ test("fetchTaskResource: 必须带 team；404/405 → null；其余错误照抛"
   );
 
   reset(() => json({ message: "task not found" }, 404));
-  assert.equal(await resourceMod.fetchTaskResource("missing", "sysdev-team"), null);
+  assert.equal(await resourceMod.fetchTaskResource("missing", "alpha-team"), null);
 
   reset(() => json({ message: "method not allowed" }, 405));
-  assert.equal(await resourceMod.fetchTaskResource("old", "sysdev-team"), null);
+  assert.equal(await resourceMod.fetchTaskResource("old", "alpha-team"), null);
 
   reset(() => json({ message: "boom" }, 500));
   await assert.rejects(
-    () => resourceMod.fetchTaskResource("t", "sysdev-team"),
+    () => resourceMod.fetchTaskResource("t", "alpha-team"),
     /HTTP 500: boom/,
   );
 });
 
 test("fetchTaskHandoff: 404/字段缺席 → null；失败通知可读", async () => {
   reset(() => json({ version: "v", task: AT_MAIN }));
-  const notice = await resourceMod.fetchTaskHandoff("main-1", "sysdev-team");
+  const notice = await resourceMod.fetchTaskHandoff("main-1", "alpha-team");
   assert.equal(notice?.status, "failed");
   assert.equal(notice?.retryNativeId, "matrix:$evt-failed");
 
   reset(() => json({ version: "v", task: { id: "main-1", status: "planned" } }));
-  assert.equal(await resourceMod.fetchTaskHandoff("main-1", "sysdev-team"), null);
+  assert.equal(await resourceMod.fetchTaskHandoff("main-1", "alpha-team"), null);
 
   reset(() => json({ message: "task not found" }, 404));
-  assert.equal(await resourceMod.fetchTaskHandoff("nope", "sysdev-team"), null);
+  assert.equal(await resourceMod.fetchTaskHandoff("nope", "alpha-team"), null);
 });
 
 test("setTaskPersist: body/team/receipt（follow_up 与 off）", async () => {
@@ -327,15 +327,15 @@ test("setTaskPersist: body/team/receipt（follow_up 与 off）", async () => {
   const saved = await resourceMod.setTaskPersist(
     "main-1",
     { mode: "follow_up", goal: "  等测试通过  " },
-    "sysdev-team",
+    "alpha-team",
   );
-  assert.equal(calls[0].path, "/agentteams-proxy/controller/api/v1/tasks/main-1/persist?team=sysdev-team");
+  assert.equal(calls[0].path, "/agentteams-proxy/controller/api/v1/tasks/main-1/persist?team=alpha-team");
   assert.equal(calls[0].init?.method, "POST");
   assert.deepEqual(bodyOf(calls[0]), { mode: "follow_up", goal: "等测试通过" });
   assert.equal((saved.persist as Record<string, unknown>).mode, "follow_up");
 
   reset(() => json({ ok: true, task: { id: "main-1", status: "in_progress" } }));
-  await resourceMod.setTaskPersist("main-1", { mode: "off", goal: "ignored" }, "sysdev-team");
+  await resourceMod.setTaskPersist("main-1", { mode: "off", goal: "ignored" }, "alpha-team");
   assert.deepEqual(bodyOf(calls[0]), { mode: "off", goal: "" });
 });
 
@@ -378,11 +378,11 @@ test("retryTaskExecution: 必填 team/reason；回执校验", async () => {
   const receipt = await resourceMod.retryTaskExecution(
     "exec-1",
     { mainTaskId: "main-1", generation: 3, reason: "  stalled  " },
-    "sysdev-team",
+    "alpha-team",
   );
   assert.equal(
     calls[0].path,
-    "/agentteams-proxy/controller/api/v1/tasks/exec-1/retry-execution?team=sysdev-team",
+    "/agentteams-proxy/controller/api/v1/tasks/exec-1/retry-execution?team=alpha-team",
   );
   assert.deepEqual(bodyOf(calls[0]), {
     mainTaskId: "main-1",
@@ -440,16 +440,16 @@ test("retryTaskExecution: 必填 team/reason；回执校验", async () => {
 
 test("retryTaskHandoff: 仅 matrix:$ native；body/team/回执", async () => {
   reset(() => json({ status: "pending", eventId: "rec-1" }));
-  await resourceMod.retryTaskHandoff("main-1", "matrix:$evt-failed", "sysdev-team");
+  await resourceMod.retryTaskHandoff("main-1", "matrix:$evt-failed", "alpha-team");
   assert.equal(
     calls[0].path,
-    "/agentteams-proxy/controller/api/v1/tasks/main-1/retry-handoff?team=sysdev-team",
+    "/agentteams-proxy/controller/api/v1/tasks/main-1/retry-handoff?team=alpha-team",
   );
   assert.deepEqual(bodyOf(calls[0]), { nativeId: "matrix:$evt-failed" });
 
   calls.length = 0;
   await assert.rejects(
-    () => resourceMod.retryTaskHandoff("main-1", "http:$evt", "sysdev-team"),
+    () => resourceMod.retryTaskHandoff("main-1", "http:$evt", "alpha-team"),
     /invalid failed handoff attempt/,
   );
   assert.equal(calls.length, 0);
@@ -463,19 +463,19 @@ test("retryTaskHandoff: 仅 matrix:$ native；body/team/回执", async () => {
 
 test("fetchTaskReviewContext: 读 submissionId + humanApproval（不猜）", async () => {
   reset(() => json({ version: "v", task: AT_TASK }));
-  const ctx = await reviewMod.fetchTaskReviewContext("exec-1", "sysdev-team");
+  const ctx = await reviewMod.fetchTaskReviewContext("exec-1", "alpha-team");
   assert.equal(ctx?.submissionId, "submission-abc");
   assert.equal(ctx?.humanApproval, "pending");
   assert.equal(ctx?.candidateSummary, "done");
   assert.equal(ctx?.status, "submitted");
   assert.equal(
     calls[0].path,
-    "/agentteams-proxy/controller/api/v1/tasks/exec-1?team=sysdev-team",
+    "/agentteams-proxy/controller/api/v1/tasks/exec-1?team=alpha-team",
   );
 
   reset(() => json({ version: "v", task: { id: "exec-2", status: "in_progress" } }));
   assert.equal(
-    await reviewMod.fetchTaskReviewContext("exec-2", "sysdev-team"),
+    await reviewMod.fetchTaskReviewContext("exec-2", "alpha-team"),
     null,
     "无 submissionId → 不提供评审上下文",
   );
@@ -542,39 +542,39 @@ test("submitTaskReviewDecision: 精确 body + 202 status:submitted 校验", asyn
 test("canManageTask: L1 管理员 / 团队管理员门控（fail-closed）", () => {
   const teams = [
     {
-      name: "sysdev",
-      teamName: "sysdev-team",
+      name: "alpha",
+      teamName: "alpha-team",
       admin: { name: "alice", matrixUserId: "@alice:hs" },
     },
     { name: "other", teamName: "other-team", admin: { name: "bob" } },
   ];
-  assert.equal(findTaskTeam(teams, "sysdev")?.teamName, "sysdev-team");
-  assert.equal(findTaskTeam(teams, "sysdev-team")?.name, "sysdev");
+  assert.equal(findTaskTeam(teams, "alpha")?.teamName, "alpha-team");
+  assert.equal(findTaskTeam(teams, "alpha-team")?.name, "alpha");
   assert.equal(findTaskTeam(teams, "missing"), null);
-  assert.equal(findTaskTeam(undefined, "sysdev"), null);
+  assert.equal(findTaskTeam(undefined, "alpha"), null);
 
   // L1 管理员（admin 能力或 permissionLevel=1）不受团队限制。
-  assert.equal(canManageTask({ admin: true }, "sysdev-team"), true);
-  assert.equal(canManageTask({ permissionLevel: 1 }, "sysdev-team"), true);
+  assert.equal(canManageTask({ admin: true }, "alpha-team"), true);
+  assert.equal(canManageTask({ permissionLevel: 1 }, "alpha-team"), true);
   // L2 团队管理员：admin.name 匹配（matrixUserId 缺席时按用户名）。
   assert.equal(
     canManageTask(
       { permissionLevel: 2, username: "alice", teams },
-      "sysdev-team",
+      "alpha-team",
     ),
     true,
   );
   // L2 普通成员 / 别的团队管理员 / 团队歧义 → 不展示入口。
   assert.equal(
-    canManageTask({ permissionLevel: 2, username: "carol", teams }, "sysdev-team"),
+    canManageTask({ permissionLevel: 2, username: "carol", teams }, "alpha-team"),
     false,
   );
   assert.equal(
-    canManageTask({ permissionLevel: 2, username: "bob", teams }, "sysdev-team"),
+    canManageTask({ permissionLevel: 2, username: "bob", teams }, "alpha-team"),
     false,
   );
   assert.equal(
-    canManageTask({ permissionLevel: 2, username: "alice", teams: [] }, "sysdev-team"),
+    canManageTask({ permissionLevel: 2, username: "alice", teams: [] }, "alpha-team"),
     false,
   );
   // 有 matrixUserId 时优先按 Matrix 身份比较。
@@ -586,7 +586,7 @@ test("canManageTask: L1 管理员 / 团队管理员门控（fail-closed）", () 
         matrixUserId: "@alice:hs",
         teams,
       },
-      "sysdev-team",
+      "alpha-team",
     ),
     true,
   );
@@ -598,16 +598,16 @@ test("canManageTask: L1 管理员 / 团队管理员门控（fail-closed）", () 
         matrixUserId: "@mallory:hs",
         teams,
       },
-      "sysdev-team",
+      "alpha-team",
     ),
     false,
   );
   // L3 / 未知 / 无 team → fail-closed。
   assert.equal(
-    canManageTask({ permissionLevel: 3, username: "alice", teams }, "sysdev-team"),
+    canManageTask({ permissionLevel: 3, username: "alice", teams }, "alpha-team"),
     false,
   );
-  assert.equal(canManageTask(null, "sysdev-team"), false);
+  assert.equal(canManageTask(null, "alpha-team"), false);
   assert.equal(canManageTask({ admin: true }, undefined), true);
   assert.equal(
     canManageTask({ permissionLevel: 2, username: "alice", teams }, undefined),

@@ -37,15 +37,15 @@ import {
 const E = React.createElement;
 
 // ── fixtures ─────────────────────────────────────────────────────────
-const LUO = "@luo:matrix.example.com:8448";
+const ALICE = "@alice:matrix.example.com:8448";
 const WANG = "@wang:matrix.example.com:8448";
 
 const HUMANS: HumanInfo[] = [
   {
-    name: "luo",
+    name: "alice",
     phase: "Active",
     displayName: "罗",
-    matrixUserID: LUO,
+    matrixUserID: ALICE,
     permissionLevel: 1,
     accessibleTeams: [],
     accessibleWorkers: [],
@@ -234,12 +234,12 @@ beforeEach(() => {
 // ── ① 纯逻辑 ─────────────────────────────────────────────────────────
 describe("teamAdmin 纯逻辑（回显 / diff / 校验）", () => {
   it("回显：team.admin.name → cfg.admin + adminBase；未设置 = 空串", () => {
-    expect(teamAdminName(makeTeam({ name: "luo", matrixUserId: LUO }))).toBe("luo");
-    expect(teamAdminMatrixUserId(makeTeam({ name: "luo", matrixUserId: LUO }))).toBe(LUO);
+    expect(teamAdminName(makeTeam({ name: "alice", matrixUserId: ALICE }))).toBe("alice");
+    expect(teamAdminMatrixUserId(makeTeam({ name: "alice", matrixUserId: ALICE }))).toBe(ALICE);
     expect(teamAdminName(makeTeam())).toBe("");
     expect(teamAdminMatrixUserId(makeTeam())).toBe("");
-    const cfg = cfgFormFromTeam(makeTeam({ name: "luo", matrixUserId: LUO }));
-    expect(cfg.admin).toBe("luo");
+    const cfg = cfgFormFromTeam(makeTeam({ name: "alice", matrixUserId: ALICE }));
+    expect(cfg.admin).toBe("alice");
     expect(cfgFormFromTeam(makeTeam()).admin).toBe("");
     // 其它字段仍按原基线回显（未破坏既有行为）。
     expect(cfg.peerMentions).toBe(true);
@@ -247,16 +247,16 @@ describe("teamAdmin 纯逻辑（回显 / diff / 校验）", () => {
   });
 
   it("diff：A→A 未改不发；空→A 设置；A→空 清空；A→B 切换（trim）", () => {
-    expect(buildTeamAdminPatch("luo", "luo", HUMANS)).toBeUndefined();
+    expect(buildTeamAdminPatch("alice", "alice", HUMANS)).toBeUndefined();
     expect(buildTeamAdminPatch("", "", HUMANS)).toBeUndefined();
-    expect(buildTeamAdminPatch("luo", "  luo  ", HUMANS)).toBeUndefined();
+    expect(buildTeamAdminPatch("alice", "  alice  ", HUMANS)).toBeUndefined();
     expect(buildTeamAdminPatch("", "wang", HUMANS)).toEqual({
       name: "wang",
       matrixUserId: WANG,
     });
-    expect(buildTeamAdminPatch("luo", "", HUMANS)).toBeNull();
-    expect(buildTeamAdminPatch("luo", "   ", HUMANS)).toBeNull();
-    expect(buildTeamAdminPatch("luo", "wang", HUMANS)).toEqual({
+    expect(buildTeamAdminPatch("alice", "", HUMANS)).toBeNull();
+    expect(buildTeamAdminPatch("alice", "   ", HUMANS)).toBeNull();
+    expect(buildTeamAdminPatch("alice", "wang", HUMANS)).toEqual({
       name: "wang",
       matrixUserId: WANG,
     });
@@ -272,11 +272,11 @@ describe("teamAdmin 纯逻辑（回显 / diff / 校验）", () => {
 
   it("applyTeamAdminPatch：只写改动字段（未改动 body 不出现 admin 键）", () => {
     const b1: Record<string, unknown> = { description: "x" };
-    expect(applyTeamAdminPatch(b1, "luo", "luo", HUMANS)).toBeUndefined();
+    expect(applyTeamAdminPatch(b1, "alice", "alice", HUMANS)).toBeUndefined();
     expect("admin" in b1).toBe(false);
 
     const b2: Record<string, unknown> = {};
-    applyTeamAdminPatch(b2, "luo", "", HUMANS);
+    applyTeamAdminPatch(b2, "alice", "", HUMANS);
     expect("admin" in b2).toBe(true);
     expect(b2.admin).toBeNull();
     // 显式 `"admin":null` 键 = Controller UnmarshalJSON 置 AdminProvided 的
@@ -291,19 +291,19 @@ describe("teamAdmin 纯逻辑（回显 / diff / 校验）", () => {
   });
 
   it("保存前校验：只拦「改动了且新名字非空、但不在 humans 里」", () => {
-    expect(teamAdminInvalidName("luo", "luo", HUMANS)).toBeNull();
+    expect(teamAdminInvalidName("alice", "alice", HUMANS)).toBeNull();
     expect(teamAdminInvalidName("ghost", "ghost", HUMANS)).toBeNull(); // 未改不发 admin
-    expect(teamAdminInvalidName("luo", "", HUMANS)).toBeNull(); // 清空允许
+    expect(teamAdminInvalidName("alice", "", HUMANS)).toBeNull(); // 清空允许
     expect(teamAdminInvalidName("", "wang", HUMANS)).toBeNull();
     expect(teamAdminInvalidName("", "ghost", HUMANS)).toBe("ghost");
-    expect(teamAdminInvalidName("luo", "ghost", HUMANS)).toBe("ghost");
+    expect(teamAdminInvalidName("alice", "ghost", HUMANS)).toBe("ghost");
   });
 
   it("下拉选项：名字（显示名）· @mxid；无 MXID 不拼空段", () => {
-    expect(humanOptionLabel(HUMANS[0])).toBe(`luo（罗） · ${LUO}`);
+    expect(humanOptionLabel(HUMANS[0])).toBe(`alice（罗） · ${ALICE}`);
     expect(humanOptionLabel(HUMANS[2])).toBe("nomx（无 MXID）");
     const opts = teamAdminOptions(HUMANS);
-    expect(opts.map((o) => o.value)).toEqual(["luo", "wang", "nomx"]);
+    expect(opts.map((o) => o.value)).toEqual(["alice", "wang", "nomx"]);
     expect(opts[1].label).toBe(`wang（王） · ${WANG}`);
   });
 
@@ -399,11 +399,11 @@ async function runSave(
 
 describe("useTeamCrd 保存链路：PUT /teams/{name} 的 admin 语义", () => {
   it("现有 admin 回显 + 未改动：body 不含 admin 字段", async () => {
-    const { body, puts } = await runSave(makeTeam({ name: "luo", matrixUserId: LUO }), "none");
+    const { body, puts } = await runSave(makeTeam({ name: "alice", matrixUserId: ALICE }), "none");
     expect(puts).toHaveLength(1);
     expect("admin" in body).toBe(false);
-    expect(captured!.cfg.admin).toBe("luo");
-    expect(captured!.adminBase).toBe("luo");
+    expect(captured!.cfg.admin).toBe("alice");
+    expect(captured!.adminBase).toBe("alice");
   });
 
   it("空 → 选人：body.admin = {name, matrixUserId}", async () => {
@@ -413,7 +413,7 @@ describe("useTeamCrd 保存链路：PUT /teams/{name} 的 admin 语义", () => {
 
   it("A → B 切换：body.admin = 新对象（带新 MXID）", async () => {
     const { body } = await runSave(
-      makeTeam({ name: "luo", matrixUserId: LUO }),
+      makeTeam({ name: "alice", matrixUserId: ALICE }),
       "set",
     );
     expect(body.admin).toEqual({ name: "wang", matrixUserId: WANG });
@@ -421,7 +421,7 @@ describe("useTeamCrd 保存链路：PUT /teams/{name} 的 admin 语义", () => {
 
   it("选中 → 清空：body.admin === null（显式 `admin` 键）", async () => {
     const { body } = await runSave(
-      makeTeam({ name: "luo", matrixUserId: LUO }),
+      makeTeam({ name: "alice", matrixUserId: ALICE }),
       "clear",
     );
     expect("admin" in body).toBe(true);
@@ -505,16 +505,16 @@ function renderForm(team: TeamInfo, overrides: Record<string, unknown> = {}): st
 
 describe("CrdCfgForm Team Admin 行（SSR）", () => {
   it("可编辑：下拉回显当前 admin、候选含 humans、展示名称 + MXID、提示区分访问权限", () => {
-    const html = renderForm(makeTeam({ name: "luo", matrixUserId: LUO }));
+    const html = renderForm(makeTeam({ name: "alice", matrixUserId: ALICE }));
     expect(html).toContain("团队管理员（Team Admin）");
     expect(html).toContain('data-select="1"');
-    expect(html).toContain('data-value="luo"');
+    expect(html).toContain('data-value="alice"');
     expect(html).toContain('data-allow-clear="1"');
     // 候选来自 humans（含显示名 + MXID）。
-    expect(html).toContain("luo（罗） · " + LUO);
+    expect(html).toContain("alice（罗） · " + ALICE);
     expect(html).toContain("wang（王） · " + WANG);
     // 当前 admin 名称 + MXID 回显。
-    expect(html).toContain(`当前团队管理员：luo（${LUO}）`);
+    expect(html).toContain(`当前团队管理员：alice（${ALICE}）`);
     // 提示：Team Admin = Leader 私聊的人类负责人，区别于「访问与权限」。
     expect(html).toContain("仅团队管理员可对话");
     expect(html).toContain("人员管理 → 访问与权限");
@@ -528,11 +528,11 @@ describe("CrdCfgForm Team Admin 行（SSR）", () => {
     expect(html).toContain('data-value=""');
     expect(html).toContain("未设置（Leader 仅接受团队管理员私聊）");
     expect(html).toContain("未设置 Team Admin");
-    expect(html).not.toContain(`data-value="luo"`);
+    expect(html).not.toContain(`data-value="alice"`);
   });
 
-  it("草稿改动（草稿 wang ≠ 团队现值 luo）：显示新名称/MXID + 「未保存」标记", () => {
-    const team = makeTeam({ name: "luo", matrixUserId: LUO });
+  it("草稿改动（草稿 wang ≠ 团队现值 alice）：显示新名称/MXID + 「未保存」标记", () => {
+    const team = makeTeam({ name: "alice", matrixUserId: ALICE });
     const html = renderForm(team, {
       cfg: { ...cfgFormFromTeam(team), admin: "wang" },
     });
@@ -542,11 +542,11 @@ describe("CrdCfgForm Team Admin 行（SSR）", () => {
   });
 
   it("非 L1（canEditAdmin=false）：只读展示当前 admin（名称 + MXID），不渲染下拉", () => {
-    const html = renderForm(makeTeam({ name: "luo", matrixUserId: LUO }), {
+    const html = renderForm(makeTeam({ name: "alice", matrixUserId: ALICE }), {
       canEditAdmin: false,
     });
     expect(html).not.toContain("data-select");
-    expect(html).toContain(`当前团队管理员：luo（${LUO}）`);
+    expect(html).toContain(`当前团队管理员：alice（${ALICE}）`);
     expect(html).toContain("当前账号只读：仅管理员（L1）可设置团队管理员");
     // 提示文案仍展示（解释概念）。
     expect(html).toContain("人员管理 → 访问与权限");
@@ -561,7 +561,7 @@ describe("CrdCfgForm Team Admin 行（SSR）", () => {
 });
 
 // ── ④ TeamSettingsPane SSR（页头摘要）────────────────────────────────
-function renderPane(team: TeamInfo, myUserId = LUO): string {
+function renderPane(team: TeamInfo, myUserId = ALICE): string {
   const data = {
     teams: [],
     admin: { teams: [team], workers: [], humans: HUMANS, managers: [] },
@@ -579,9 +579,9 @@ function renderPane(team: TeamInfo, myUserId = LUO): string {
 
 describe("TeamSettingsPane 页头 Team Admin 摘要（SSR）", () => {
   it("已设置：显示「当前团队管理员：名称（MXID）」+ 团队设置标题", () => {
-    const html = renderPane(makeTeam({ name: "luo", matrixUserId: LUO }));
+    const html = renderPane(makeTeam({ name: "alice", matrixUserId: ALICE }));
     expect(html).toContain("团队设置 · t1");
-    expect(html).toContain(`当前团队管理员：luo（${LUO}）`);
+    expect(html).toContain(`当前团队管理员：alice（${ALICE}）`);
     expect(html).not.toContain("未设置 Team Admin——");
   });
 
@@ -591,8 +591,8 @@ describe("TeamSettingsPane 页头 Team Admin 摘要（SSR）", () => {
   });
 
   it("非 L1（L2 调用者）也能看到摘要（只读不影响展示）", () => {
-    const html = renderPane(makeTeam({ name: "luo", matrixUserId: LUO }), WANG);
-    expect(html).toContain(`当前团队管理员：luo（${LUO}）`);
+    const html = renderPane(makeTeam({ name: "alice", matrixUserId: ALICE }), WANG);
+    expect(html).toContain(`当前团队管理员：alice（${ALICE}）`);
   });
 });
 

@@ -66,10 +66,10 @@ def _install(monkeypatch, spec):
 
 
 LOGIN_OK = {
-    "user_id": "@admin:matrix-local.agentteams.io:18080",
+    "user_id": "@admin:matrix.example:18080",
     "access_token": "tok-123",
     "device_id": "DEV1",
-    "home_server": "matrix-local.agentteams.io:18080",
+    "home_server": "matrix.example:18080",
 }
 
 
@@ -181,7 +181,7 @@ def test_ensure_admin_session_reuses_valid_token(monkeypatch, tmp_path):
         "admin_username": "admin",
         "admin_password": "pw",
         "matrix": {
-            "user_id": "@admin:matrix-local.agentteams.io:18080",
+            "user_id": "@admin:matrix.example:18080",
             "access_token": "tok-old",
             "device_id": "DEV0",
         },

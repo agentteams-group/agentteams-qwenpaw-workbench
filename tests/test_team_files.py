@@ -132,7 +132,7 @@ class _FakeClient:
 
 WORKERS = [
     {"name": WORKER, "team": "biz-team"},
-    {"name": "other", "team": "sysdev-team"},
+    {"name": "other", "team": "alpha-team"},
 ]
 
 

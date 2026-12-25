@@ -60,10 +60,10 @@ function makeTeam(
 
 const WORKER_TREE: WorkerTreeTeam[] = [
   {
-    team_name: "sysdev-team",
+    team_name: "alpha-team",
     workers: [
-      { worker_name: "sysdev-leader", mxid: "@sysdev-leader:local", role: "leader", spawns: [] },
-      { worker_name: "sysdev-worker", mxid: "@sysdev-worker:local", role: "worker", spawns: [] },
+      { worker_name: "alpha-leader", mxid: "@alpha-leader:local", role: "leader", spawns: [] },
+      { worker_name: "alpha-worker", mxid: "@alpha-worker:local", role: "worker", spawns: [] },
     ],
   },
   {
@@ -88,9 +88,9 @@ const MANAGERS: ManagerInfo[] = [
 ];
 
 const TEAMS: TeamInfo[] = [
-  makeTeam("sysdev-team", "SysDev Team", {
-    name: "luo",
-    matrixUserId: "@luo:matrix.example.com:8448",
+  makeTeam("alpha-team", "SysDev Team", {
+    name: "alice",
+    matrixUserId: "@alice:matrix.example.com:8448",
   }),
   // 未设置 admin（GET /teams 省略 admin 字段 / 空对象两种形态都覆盖）。
   makeTeam("ops-team", "Ops Team"),
@@ -112,10 +112,10 @@ describe("buildNewTaskTargets：Leader 行附带所属团队 Team Admin 状态",
       treeSource: "controller-workers",
       tr,
     });
-    const sys = targetOf(targets, "leader:sysdev-leader");
-    expect(sys.team).toBe("sysdev-team");
+    const sys = targetOf(targets, "leader:alpha-leader");
+    expect(sys.team).toBe("alpha-team");
     expect(sys.teamAdminMissing).toBe(false);
-    expect(sys.teamAdminName).toBe("luo");
+    expect(sys.teamAdminName).toBe("alice");
     expect(sys.crossTeam).toBeUndefined();
 
     const ops = targetOf(targets, "leader:ops-leader");
@@ -129,7 +129,7 @@ describe("buildNewTaskTargets：Leader 行附带所属团队 Team Admin 状态",
     expect(mgr.teamAdminName).toBeUndefined();
     // 顺序：Leader（按树序）在前、Manager 殿后。
     expect(targets.map((t) => t.key)).toEqual([
-      "leader:sysdev-leader",
+      "leader:alpha-leader",
       "leader:ops-leader",
       "manager:manager",
     ]);
@@ -154,7 +154,7 @@ describe("buildNewTaskTargets：Leader 行附带所属团队 Team Admin 状态",
       teams: [makeTeam("other-team", "Other")],
       tr,
     });
-    expect(targetOf(targets, "leader:sysdev-leader").teamAdminMissing).toBeUndefined();
+    expect(targetOf(targets, "leader:alpha-leader").teamAdminMissing).toBeUndefined();
   });
 
   it("teamName 显示名也能匹配（resource name 与 teamName 双键索引）", () => {
@@ -173,12 +173,12 @@ describe("buildNewTaskTargets：Leader 行附带所属团队 Team Admin 状态",
       teams: TEAMS,
       tr,
     });
-    expect(targetOf(targets, "leader:sd-leader").teamAdminName).toBe("luo");
+    expect(targetOf(targets, "leader:sd-leader").teamAdminName).toBe("alice");
     expect(targetOf(targets, "leader:sd-leader").teamAdminMissing).toBe(false);
     // 索引双键：name 与 teamName 都指向同一 admin。
     const index = buildTeamAdminIndex(TEAMS);
-    expect(index.get("sysdev-team")).toBe("luo");
-    expect(index.get("SysDev Team")).toBe("luo");
+    expect(index.get("alpha-team")).toBe("alice");
+    expect(index.get("SysDev Team")).toBe("alice");
     expect(index.get("ops-team")).toBe("");
     expect(index.has("ops-team")).toBe(true);
   });
@@ -279,11 +279,11 @@ function renderModal(
 
 const TARGETS: NewTaskTarget[] = [
   {
-    key: "leader:sysdev-leader",
-    label: "sysdev-leader",
-    team: "sysdev-team",
-    mxid: "@sysdev-leader:local",
-    teamAdminName: "luo",
+    key: "leader:alpha-leader",
+    label: "alpha-leader",
+    team: "alpha-team",
+    mxid: "@alpha-leader:local",
+    teamAdminName: "alice",
     teamAdminMissing: false,
   },
   {
@@ -320,14 +320,14 @@ describe("NewTaskModal：仅团队管理员可对话提示（SSR）", () => {
     const html = renderModal(TARGETS);
     expect(count(html, "未设置 Team Admin")).toBe(1);
     expect(count(html, "私聊可能不响应")).toBe(1);
-    expect(html).toContain("Team Admin：luo");
+    expect(html).toContain("Team Admin：alice");
     // 已设 admin 的行不出现「未设置」字样（整页仅未设那行一处）。
     expect(count(html, "私聊可能不响应")).toBe(1);
   });
 
   it("混合列表：未设置标记 / 已设 Team Admin 名称 / 跨团队入口 各只落在对应行", () => {
     const html = renderModal(TARGETS);
-    // 弹窗级提示各出现一次（未设置 = ops 行；Team Admin：= sysdev 行）；
+    // 弹窗级提示各出现一次（未设置 = ops 行；Team Admin：= alpha 行）；
     // 「跨团队入口」= Manager 行 1 + 提示里「Manager 跨团队入口不受此限」1。
     expect(count(html, "未设置 Team Admin")).toBe(1);
     expect(count(html, "私聊可能不响应")).toBe(1);

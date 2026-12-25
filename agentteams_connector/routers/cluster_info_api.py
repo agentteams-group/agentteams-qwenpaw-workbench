@@ -106,7 +106,7 @@ def build_cluster_info_router() -> APIRouter:
 
         Compose deployments run a dedicated ``agentteams-controller`` container;
         the embedded all-in-one deployment runs the controller inside the
-        embedded container (its name is deployment-defined, e.g. r185-embedded).
+        embedded container (its name is deployment-defined, e.g. the embedded all-in-one container).
         Prefer the exact names, then fall back to an embedded container/image.
         err is set when the Docker API itself refused the listing (e.g. 403 for a
         non-admin token), so the reason is not reported as "container missing".

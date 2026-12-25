@@ -8,7 +8,7 @@
  * PUT create-only，DELETE 必须 X-File-SHA256；`tasks/`、`projects/` 受保护）。
  *
  * 权限：`controller-auth.admin === true` 才显示上传/新建文件夹/复制/移动/
- * 删除；非管理员仅只读浏览。列表读取失败（如 QP001 的 Docker 网关 403）
+ * 删除；非管理员仅只读浏览。列表读取失败（如 QwenPaw 的 Docker 网关 403）
  * 时保留提示并停用写入口，绝不崩。
  */
 import type * as ReactNS from "react";

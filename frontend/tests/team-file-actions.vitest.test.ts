@@ -244,8 +244,8 @@ describe("路径守卫与 URL 构造", () => {
     expect(guards.joinTeamPath("", "a.txt")).toBe("a.txt");
     expect(guards.parentTeamPath("docs/a.txt")).toBe("docs");
     expect(guards.parentTeamPath("a.txt")).toBe("");
-    expect(guards.teamSharedFilesPath("sysdev team", "docs/a b.txt")).toBe(
-      "/agentteams-proxy/controller/api/v1/teams/sysdev%20team/shared-files/docs/a%20b.txt",
+    expect(guards.teamSharedFilesPath("alpha team", "docs/a b.txt")).toBe(
+      "/agentteams-proxy/controller/api/v1/teams/alpha%20team/shared-files/docs/a%20b.txt",
     );
   });
 
@@ -436,7 +436,7 @@ describe("复制 / 移动 / 删除：先读回校验后带摘要删源", () => {
 
 describe("UI 可见性 / 降级（SSR）", () => {
   const baseProps = {
-    team: "sysdev-team",
+    team: "alpha-team",
     prefix: "",
     entries: [
       { name: "plan.md", key: "plan.md", isPrefix: false, size: 12 },
@@ -496,7 +496,7 @@ describe("UI 可见性 / 降级（SSR）", () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>新建文件夹<\/button>/);
   });
 
-  it("列表 403（如 QP001 Docker 网关不可用）：展示降级提示并停用写入口，不崩", () => {
+  it("列表 403（如 QwenPaw Docker 网关不可用）：展示降级提示并停用写入口，不崩", () => {
     const html = render({
       entries: [],
       error: "HTTP 403: 团队共享文件需要 Controller 管理员 token（L1）；当前 token 无 Docker 网关权限",
@@ -522,7 +522,7 @@ describe("UI 可见性 / 降级（SSR）", () => {
       E(ProjectFiles, {
         room: {
           room_id: "!r:local",
-          name: "Team: sysdev-team",
+          name: "Team: alpha-team",
           member_count: 1,
           members: {},
         },
@@ -530,7 +530,7 @@ describe("UI 可见性 / 降级（SSR）", () => {
       }),
     );
     expect(html).toContain("团队共享文件");
-    expect(html).toContain("sysdev-team");
+    expect(html).toContain("alpha-team");
   });
 
   it("权限/降级接线：auth.admin 决定写入口；列表失败停用动作", () => {

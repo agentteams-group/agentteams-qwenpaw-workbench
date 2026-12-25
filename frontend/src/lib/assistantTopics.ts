@@ -300,7 +300,7 @@ function mxidLocalpart(mxid: string): string {
  * （Manager MXID / team leader MXID），其次房名 `Manager: <name>`，最后
  * `@manager` 默认别名兜底。`Project:/TASK/Team:/Worker:` 房不认（即使
  * 2 人且含 Manager 成员）。不按房名/成员猜主会话房 ID——目录接口返回的
- * `mainRoomId` 才是权威（Node1 实测主会话房 ID 可能不在 sync 房间列表里）。 */
+ * `mainRoomId` 才是权威（AT 1.3.1 实测主会话房 ID 可能不在 sync 房间列表里）。 */
 export function resolveAssistantScope(
   input: ResolveAssistantScopeInput,
 ): AssistantTopicScope | null {

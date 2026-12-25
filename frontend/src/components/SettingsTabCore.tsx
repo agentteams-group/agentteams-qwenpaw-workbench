@@ -557,7 +557,7 @@ export function useSettingsTabCore({
         username: adminUsername,
         password: adminPassword,
         // 已存密码只属于「同一个已存账号」——改了账号名还留空=沿用旧账号
-        // 密码（实测：改成 luo 登录失败，报管理员账号或密码不正确）。
+        // 密码（实测：改成 alice 登录失败，报管理员账号或密码不正确）。
         hasSavedPassword:
           Boolean(config?.admin_password) &&
           Boolean(String(config?.admin_username || "").trim()) &&

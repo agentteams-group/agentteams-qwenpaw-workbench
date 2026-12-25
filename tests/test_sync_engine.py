@@ -21,7 +21,7 @@ from agentteams_connector.file_sync_engine import (
     _utc_stamp,
 )
 
-HUMAN = "luo"
+HUMAN = "alice"
 BASE = f"/api/v1/humans/{HUMAN}"
 
 
@@ -220,7 +220,7 @@ def test_remote_new_file_downloaded(tmp_path):
 
 
 # ── 3b) 生产形态回归：presign 501 → 直连 200 + 带引号 ETag 头 ─────
-# live 复现（2026-12-23 QP002/r185-d）：controller 文件下载 ETag 头
+# live 复现（2026-12-23 live AT 1.3.1）：controller 文件下载 ETag 头
 # 带引号（httputil.EtagQuoted），manifest/state 存裸 etag → 旧实现
 # TOCTOU 守卫字符串直比永远 mismatch → 已下载字节被丢弃 → 永久
 # remaining:3 + 每轮 presign 501 重试噪音。两条断言分别钉住：
@@ -246,7 +246,7 @@ def test_direct_download_quoted_etag_header_not_mismatch(tmp_path):
             return jresult(200, {"ok": True})
         if method == "GET" and path.startswith(f"{BASE}/files/"):
             if params.get("presign") == "1":
-                # controller 文档化降级哨兵（r185-d 未配
+                # controller 文档化降级哨兵（live controller 未配
                 # AGENTTEAMS_FS_PUBLIC_ENDPOINT）
                 return jresult(
                     501,
@@ -808,19 +808,19 @@ def test_human_cfg_carries_recursive_and_selection():
 
     cfg = {
         "humans": {
-            "luo": {
+            "alice": {
                 "include": ["files/文档/**"],
                 "recursive": False,
                 "selection": {"文档": True, "照片": False},
             }
         }
     }
-    got = fse.human_cfg(cfg, "luo")
+    got = fse.human_cfg(cfg, "alice")
     assert got["include"] == ["files/文档/**"]
     assert got["recursive"] is False
     assert got["selection"] == {"文档": True, "照片": False}
     # 缺省：递归 True、selection 空（旧配置零变化）
-    d = fse.human_cfg({}, "luo")
+    d = fse.human_cfg({}, "alice")
     assert d["recursive"] is True and d["selection"] == {}
 
 

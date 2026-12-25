@@ -219,7 +219,7 @@ const flush = async (act: (cb: () => Promise<void> | void) => Promise<void>) => 
 
 const persistResource = {
   id: "main-1",
-  team: "sysdev-team",
+  team: "alpha-team",
   kind: "main",
   status: "in_progress",
   title: "Main task",
@@ -259,7 +259,7 @@ test("TaskPersistSection：状态展示 / 关闭 / 开启 / 权限门控 / 错�
       root.render(
         E(TaskPersistSection, {
           taskId: "main-1",
-          teamId: "sysdev-team",
+          teamId: "alpha-team",
           resource: persistResource,
           canManage: true,
           onChanged: async () => {
@@ -284,7 +284,7 @@ test("TaskPersistSection：状态展示 / 关闭 / 开启 / 权限门控 / 错�
     assert.deepEqual(calls[0], [
       "main-1",
       { mode: "off", goal: "" },
-      "sysdev-team",
+      "alpha-team",
     ]);
     assert.equal(changed, 1, "成功后刷新任务");
 
@@ -296,7 +296,7 @@ test("TaskPersistSection：状态展示 / 关闭 / 开启 / 权限门控 / 错�
       root.render(
         E(TaskPersistSection, {
           taskId: "main-1",
-          teamId: "sysdev-team",
+          teamId: "alpha-team",
           resource: { ...persistResource, persist: undefined },
           canManage: true,
           onChanged: async () => {
@@ -317,7 +317,7 @@ test("TaskPersistSection：状态展示 / 关闭 / 开启 / 权限门控 / 错�
     assert.deepEqual(calls[1], [
       "main-1",
       { mode: "follow_up", goal: "" },
-      "sysdev-team",
+      "alpha-team",
     ]);
 
     // 无权限（查看者）：仅状态，零按钮。
@@ -328,7 +328,7 @@ test("TaskPersistSection：状态展示 / 关闭 / 开启 / 权限门控 / 错�
       root.render(
         E(TaskPersistSection, {
           taskId: "main-1",
-          teamId: "sysdev-team",
+          teamId: "alpha-team",
           resource: persistResource,
           canManage: false,
           onChanged: async () => undefined,
@@ -346,7 +346,7 @@ test("TaskPersistSection：状态展示 / 关闭 / 开启 / 权限门控 / 错�
       root.render(
         E(TaskPersistSection, {
           taskId: "main-1",
-          teamId: "sysdev-team",
+          teamId: "alpha-team",
           resource: persistResource,
           canManage: true,
           onChanged: async () => undefined,
@@ -372,7 +372,7 @@ test("TaskPersistSection：状态展示 / 关闭 / 开启 / 权限门控 / 错�
       root.render(
         E(TaskPersistSection, {
           taskId: "main-1",
-          teamId: "sysdev-team",
+          teamId: "alpha-team",
           resource: { ...persistResource, status: "blocked", persist: undefined },
           canManage: true,
           onChanged: async () => undefined,
@@ -389,7 +389,7 @@ test("TaskPersistSection：状态展示 / 关闭 / 开启 / 权限门控 / 错�
 
 const execBase = {
   id: "exec-1",
-  team: "sysdev-team",
+  team: "alpha-team",
   kind: "execution",
   status: "in_progress",
   title: "Build the thing",
@@ -435,7 +435,7 @@ test("TaskExecutionRetry：门控 / 理由必填 / 请求 + 回执 / 409 可重�
         root.render(
           E(TaskExecutionRetry, {
             taskId: "exec-1",
-            teamId: "sysdev-team",
+            teamId: "alpha-team",
             title: "Build the thing",
             resource,
             canManage,
@@ -483,7 +483,7 @@ test("TaskExecutionRetry：门控 / 理由必填 / 请求 + 回执 / 409 可重�
     assert.deepEqual(calls[0], [
       "exec-1",
       { mainTaskId: "main-1", generation: 3, reason: "stalled" },
-      "sysdev-team",
+      "alpha-team",
     ]);
     assert.equal(changed, 1, "成功后刷新任务/工作流");
     assert.ok(

@@ -18,7 +18,7 @@
 **P2 追加（2026-12-25 · Dashboard #407/#420/#421/#424/#425/#428/#429 + AT P2-5/7/8）**
 - **targeted secure inputs + 回执**（#420/AT P2-7）：`agent-env`/`mcp-header`/`model-key` 新 provider + `field`/`target` 绑定校验（非法绑定按「当前账号无权填写」处理）；用户回执（`m.reference`/`org.agentteams.secure_input_receipt`/txn）从聊天隐藏并在卡片显示「安全输入回执 · target · 你已提交/你已取消/未保存」；回执正文规范中文（不随 UI 语言翻译）。
 - **任务 meta 写保护提示**（AT P2-8）：`persist`/`task_archived`/`task_deleting`/review decision 等服务端字段只读显示 + 专用动作提示；改动只读字段阻止保存并列出字段；403 detail 分类可读文案。
-- **团队共享文件受保护写**（#429/AT P2-5）：管理员上传/新建文件夹/复制/移动/删除；`PUT` create-only（`If-None-Match:*`）+ 读回 SHA-256 校验；`DELETE` 带 `X-File-SHA256`；`tasks/`、`projects/` 保护、`L2`/非管理员 fail-closed；QP001 读通道 403 时中性降级并禁用写入口。
+- **团队共享文件受保护写**（#429/AT P2-5）：管理员上传/新建文件夹/复制/移动/删除；`PUT` create-only（`If-None-Match:*`）+ 读回 SHA-256 校验；`DELETE` 带 `X-File-SHA256`；`tasks/`、`projects/` 保护、`L2`/非管理员 fail-closed；只读宿主读通道 403 时中性降级并禁用写入口。
 - **Agent 导出只读 + 副本校验**（#428）：默认个人列表/搜索/回收站过滤 `.agent-exports`，新增只读「Agent 文件」浏览/预览/下载；`.agent-exports` 下写/删/恢复 fail-closed（前端 + connector 403）；重命名/移动先读回校验每个目标 SHA-256 再删源；删除带 `X-File-SHA256`。
 - **助手独立会话**（#421/AT P2-4）：Manager/Leader 1:1 标题栏「独立会话」抽屉——进行中/已归档、新建（标题/首条消息）、打开、重命名、归档/恢复、永久删除（二次确认）；`/assistant/conversations` GET/POST/PATCH/DELETE（目录 `mainRoomId` 为权威）；401/403/404/409 隐藏入口、5xx 中性提示；不代发首条消息；不移植头像迁移/poses。
 - **语音导航**（#425/AT P2-3）：`POST /navigation/resolve` → 工作台动作（页签/房间/看板状态与负责人筛选/搜索/已归档任务房/文件搜索预填/房间内滚底·成员·搜索）；纯草稿指令只填不发；**语音路径零 handleSend**；502/503/失败回填草稿 + 限频提示；`continuous`/`AssistantRail` 不搬。
@@ -26,9 +26,13 @@
 - **文件/任务文件预览对齐**（#424 子集）：图片/视频首帧缩略图（网格/列表/树/详情、懒加载、≤16MiB、失败回退）；`FilePreview` 视频内播分支（≤128MiB 守卫、下载兜底）；任务文件按发布路径分组 + 任务文件「审稿预览」入口（敏感仅下载）；`previewable` 纳入视频。**未做**：artifact-library/任务文件夹（工作台无该子系统）、HTML 沙箱预览、文档封面、聊天气泡缩略图。
 - **#438 审片工作区**：AT 1.3.1 无 `preview/` producer（`preview/current.json`/草稿缺失）→ 不建专用工作区；提供 `reviewWorkspacePlan` 就绪判定 + 任务文件「审稿预览」入口，待 producer 后再接。
 
+**团队管理 / 私聊提示 / 管理页刷新（round-1647 追加）**
+- **Team Admin 设置/展示**：管理 → 团队管理 → 团队设置新增「团队管理员（Team Admin）」下拉（候选来自 `admin.humans`，可清空；显示名称 + MXID；非 L1 只读）；保存语义（未改动不发；`{name,matrixUserId?}`；清空发 `{admin:null}`）；发起任务·选择 Leader 弹窗新增「仅团队管理员可对话」提示 + 到团队设置的指引；未设 Team Admin 的 Leader 行有标记；Manager 跨团队入口不适用。
+- **管理页鉴权/刷新提速**：`/controller-auth` 去掉冗余 `/me` 探针（4.0–4.9s→~1.5s，缓存 4ms）；`unreachable` 2s 短缓存 + `/me` 单次重试；前端乐观 SWR、2/4/8/15s 重试、60s 低频刷新、admin `fresh` 强制回源；L1 门控与 adminData 解耦（AdminDataGate）；workers spec/status 并行、spawns 2 / avatar 3 并发限制、sglang 失败退避 15s（刷新风暴治理）。
+
 **范围外（未做/后续）**：R3 `project_uid`/`project_key`（未来 AgentTeams 版本，仍在 `feat/workbench-0.5.2` 线）；`/api/v1/tasks` 任务列表（1.3.1 无 TaskForge）；#438 专用审片工作区（AT 1.3.1 无 `preview/` producer，仅就绪判定 + 任务文件审稿预览入口）；#424 的 artifact-library/任务文件夹/HTML 沙箱预览/文档封面；#425 的连续语音/AssistantRail；#421 的头像迁移/poses；视频 Range 播放（代理无 Range，仅完整 200 缓存）；其余可选 P2 见 `state/r1-2/evidence/wb-beta2-dashboard-gap-20261225.md`。
 
-**验证**（P2 追加后）：tsc 0；`i18n-gate` DICT=3460 缺 0 重 0；`vitest-gate` **328 通过 / 0 失败**；`pytest` **921 passed**；`vite build` OK（828 modules）；QwenPaw001（→ Node1 1.3.1）复验记录见 PR/证据。
+**验证**（最终 head）：`tsc --noEmit` 0；`i18n-gate` DICT=3478 缺 0 重 0；`vitest-gate` **25 文件 / 416 用例通过**；`pytest` **936 passed**；`vite build` OK（833 modules）；QwenPaw 2.3.1 + AgentTeams 1.3.1 实机复验记录见 PR/证据。
 
 ## 0.5.2-beta1（AgentTeams 1.3.0 对齐 + HITL/secure-input + PDF/PPT 预览 · 2026-12-18）
 
@@ -865,7 +869,7 @@ Coding CLI 面板（安装/升级/settings）从「三行列表 + 单 settings �
 本批 = 15.29 使用反馈 3 件：① LLM 调优「首段输出超时 / 输出中断超时」**有的 Worker 预填充当前值、有的没有**；② Qwen Code settings **还是没法用**（没有结构化表单）；③ 另两个 coding CLI（opencode / qoder）配置**覆盖了吗**？三件全部按层归因、单点修复。
 
 **修复**
-- **流式超时「有的有有的没有」= 运行时 env 读 flaky（真根因，非配置差异）**：15.28 已把 stream 组预填链接到 `GET /workers/{name}/runtime-env` 实读容器 PID 1 实际值。但实测该端点**间歇性 flaky**——同镜像/同 runtime 的 29 个 Worker 里 5 个 `count=0`、24 个 `count=55`，同一 Worker 复测 55↔空抖动；深挖发现 flaky 形态是 **docker exec 挂起 ~20-30s 且成串突发**（连读 12 次 3 次挂 20s+、正常读 1.3s），不是简单的空读。空 env/挂起时预填退化为 QwenPaw 内置默认 30s（真实生效值却是 entrypoint 设的 300s），两种都错 → 用户见「有的有有的没有」。修（`runtime_env_api.py`，参考既有 `upgrade_api._probe_cache` 先例）：① **exec cap 8s**（正常 1.3s，挂起 8s 快速失败而非 30s）② **120s TTL 缓存**（env 值只在容器重建 / llm stream hot-apply 时变，首次成功后面板免疫 flaky）③ **stale 回退**（fresh 失败但有历史缓存 → 返旧值，永不返空/不挂——预填链永远拿到真值）④ **`?fresh=1` 绕过**（保存后确认 hot-applied 真值）。+4 回归测试（缓存命中零 re-exec / stale 回退 / 无缓存 502 / fresh 绕过）。**真机 E2E**：sysdev-lead 首次 fresh 1.65s→后续 11 次 ~0s 缓存命中；5 worker 实读最大延迟 8.01s（tech-writer 挂起被 8s cap 封顶 502，不 20-30s）。
+- **流式超时「有的有有的没有」= 运行时 env 读 flaky（真根因，非配置差异）**：15.28 已把 stream 组预填链接到 `GET /workers/{name}/runtime-env` 实读容器 PID 1 实际值。但实测该端点**间歇性 flaky**——同镜像/同 runtime 的 29 个 Worker 里 5 个 `count=0`、24 个 `count=55`，同一 Worker 复测 55↔空抖动；深挖发现 flaky 形态是 **docker exec 挂起 ~20-30s 且成串突发**（连读 12 次 3 次挂 20s+、正常读 1.3s），不是简单的空读。空 env/挂起时预填退化为 QwenPaw 内置默认 30s（真实生效值却是 entrypoint 设的 300s），两种都错 → 用户见「有的有有的没有」。修（`runtime_env_api.py`，参考既有 `upgrade_api._probe_cache` 先例）：① **exec cap 8s**（正常 1.3s，挂起 8s 快速失败而非 30s）② **120s TTL 缓存**（env 值只在容器重建 / llm stream hot-apply 时变，首次成功后面板免疫 flaky）③ **stale 回退**（fresh 失败但有历史缓存 → 返旧值，永不返空/不挂——预填链永远拿到真值）④ **`?fresh=1` 绕过**（保存后确认 hot-applied 真值）。+4 回归测试（缓存命中零 re-exec / stale 回退 / 无缓存 502 / fresh 绕过）。**真机 E2E**：alpha-lead 首次 fresh 1.65s→后续 11 次 ~0s 缓存命中；5 worker 实读最大延迟 8.01s（tech-writer 挂起被 8s cap 封顶 502，不 20-30s）。
 - **Coding CLI settings「没法用 / 没结构化表单」——真根因是两个存量 bug，不是没字段**：① **树编辑器渲染自 `base` 而非 `draft`**：`SettingsTreeEditor` 的 `topEntries=Object.entries(base)`，而输入框 `onChange` 写 `draft` → 受控值绑 base、编辑态写 draft，**改了值输入框不更新**；更致命的是 `base` 为空（全新 CLI 常态，controller 契约 `exists:false, settings:{}`）时 `topEntries` 恒空 → **表单只剩一行「模型」，没有任何结构化字段**（15.26 换内容驱动树编辑器时丢了 dashboard 的「JSON 补丁」兜底）。修：**改从 `draft` 渲染**（结构+值都反映编辑，首帧与 base 一致、编辑后真实更新）。② **浅合并 clobber**：保存时 `Object.assign(patch, buildSecretPatch(...))` 浅合并——secret 与同层非 secret 字段（qwen-code `security.auth` 的 `apiKey` + `baseUrl`、opencode `provider` 的 `apiKey` + `baseUrl`）互相覆盖，**编辑同层字段时另一个字段的改动被丢**。改 `deepMergePatch`。③ **空态结构化表单（seed 模板）**：base 空时按 CLI 预填常用字段成起点（qwen-code=`security.auth{selectedType/apiKey/baseUrl}`；opencode/qoder 模板留空靠 JSON 补丁）——保存即 PUT merge 创建文件；**恢复 dashboard 的「JSON 补丁」逃逸口**（任意字段，同键以补丁为准，非法即阻止）；seed-secret 路径渲染为密码框、留空保存时**剥离不写空串**（`stripEmptyLeavesNotInBase`：base 该处非空主动清空=保留 ""、seed 预填留空=丢弃）；用户主动清空 base 非空字段仍保留 ""（清除语义）。
 - **另两个 coding CLI 覆盖情况（对照 coding-cli-management SKILL.md 实证，非猜测）**：controller 写**全局** `~/.config/opencode/opencode.json`，但 **OpenCode 1.19.0 `run --dir` 只读项目级** `<workspace>/.config/opencode/opencode.json` → 全局配置对 headless 可能不生效；**Qoder 鉴权走 `QODER_PERSONAL_ACCESS_TOKEN` env（非 settings）**，表单只管 model/tools/mcp；**Qwen Code 0.25.1 默认模型 bug**（settings 的 model 可能仍请求 `qwen3.7-max`，自定义网关无此模型 → 403）。三坑以**选中 CLI 时顶部 warning Alert** 前置提示，不藏。
 
@@ -1910,7 +1914,7 @@ tsc 0 / poller 冒烟 8 断言 / i18n 1395 键 0 缺 0 重 / pytest 211（+6 新
 - SGLang 凭据行加悬停说明：本地推理服务通常无认证，仅公网网关 Basic 门才填，默认留空
 - 运维页「模型网关路由」卡移除——模型页已有同款「模型网关配置」（功能超集），重复视图删除
 
-## 知识库首渲竞态（反馈「知识库是 sysdev-team，可一开始显示 daily-* 等本机 agent，切 tab 才正常」）
+## 知识库首渲竞态（反馈「知识库是 alpha-team，可一开始显示 daily-* 等本机 agent，切 tab 才正常」）
 
 根因：初始探测（远端 worker 列表）在飞期间默认渲染"本机宿主 Agent"视图——首帧闪本机列表。现改：探测中一律 loading，探测结束才落远端/本机视图（手动切本机不受影响）。提示文案与实际权限对齐（L1 管理员见全部团队，L2 见自己团队）。
 

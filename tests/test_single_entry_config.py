@@ -347,7 +347,7 @@ def test_put_username_change_requires_new_password(client, monkeypatch):
     assert r.status_code == 200, r.text
     rev = http.get("/config").json()["config_rev"]
     r = http.put(
-        "/config", json={"config": {"admin_username": "luo"}, "config_rev": rev}
+        "/config", json={"config": {"admin_username": "alice"}, "config_rev": rev}
     )
     assert r.status_code == 400
     assert "管理员账号已变更" in r.json().get("detail", "")
@@ -357,13 +357,13 @@ def test_put_username_change_requires_new_password(client, monkeypatch):
     r = http.put(
         "/config",
         json={
-            "config": {"admin_username": "luo", "admin_password": "pw2"},
+            "config": {"admin_username": "alice", "admin_password": "pw2"},
             "config_rev": rev,
         },
     )
     assert r.status_code == 200, r.text
     on_disk = json.loads(path.read_text(encoding="utf-8"))
-    assert on_disk["admin_username"] == "luo"
+    assert on_disk["admin_username"] == "alice"
     assert on_disk["admin_password"] == "pw2"
 
 

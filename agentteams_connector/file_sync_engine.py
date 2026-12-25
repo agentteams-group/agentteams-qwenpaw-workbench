@@ -115,7 +115,7 @@ def _is_presign_unsupported(
 
     与 manifest 探测「501 = 旧控制器无该接口 → 降级、不重试」同款
     惯例（_probe_manifest 路径）。真实瞬时故障（500/502/503）不受影响，
-    仍走常规退避重试。live 实测（2026-12-23 QP002/r185-d）：哨兵被当
+    仍走常规退避重试。live 实测（2026-12-23，AT 1.3.1）：哨兵被当
     5xx 重试 → 每文件每轮白烧 4 次探测 + ~3.5s 退避，conflicts.log
     累计 2999 行 retry_exhausted 噪音。
     """
@@ -445,7 +445,7 @@ class SyncEngine:
         镜像根（``<workspace>/agentteams``）。引擎在 ``root`` 下自建
         ``.sync/``（state.json/lock/conflicts.log）与 ``files/``。
     human:
-        要同步的 Controller human（默认当前用户 luo）。
+        要同步的 Controller human（默认当前用户；由当前 Matrix 登录身份推导）。
     ctl_call:
         同步 HTTP 调用 ``ctl_call(method, path, *, params=None,
         headers=None, json_body=None, content=None) -> HttpResult``。
@@ -2746,7 +2746,7 @@ def get_triggers() -> Optional[SyncTriggers]:
 def _current_user_localpart() -> str:
     """当前 Matrix 登录用户的 localpart（matrix.user_id = @name:server → name）。
 
-    设计 §6「当前用户」语义的实现——旧实现硬编码开发期账号 luo，换栈后
+    设计 §6「当前用户」语义的实现——旧实现硬编码开发期账号，换栈后
     human 不存在 → 404 "human not found"（WB-REGRESSION D3 次因）。
     """
     try:

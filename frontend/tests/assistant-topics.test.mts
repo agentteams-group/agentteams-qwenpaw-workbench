@@ -249,7 +249,7 @@ test("排序与计数：活跃按 createdAt 倒序、归档按 archivedAt 倒序
 });
 
 test("resolveAssistantScope：Manager / 团队 Leader 1:1，投影房与群房不认", () => {
-  const userId = "@luo:hs";
+  const userId = "@alice:hs";
   const base = {
     userId,
     managerNamesByMxid: { "@manager:hs": "default" },
@@ -260,7 +260,7 @@ test("resolveAssistantScope：Manager / 团队 Leader 1:1，投影房与群房�
       },
     ],
   };
-  // Manager MXID 映射（Node1: "Manager: default" / "default" 房均含 @manager）。
+  // Manager MXID 映射（AT 1.3.1: "Manager: default" / "default" 房均含 @manager）。
   assert.deepEqual(
     lib.resolveAssistantScope({
       ...base,
@@ -314,7 +314,7 @@ test("resolveAssistantScope：Manager / 团队 Leader 1:1，投影房与群房�
     lib.resolveAssistantScope({
       ...base,
       userId: undefined,
-      room: { room_id: "!m:hs", name: "Manager: default", members: { "@luo:hs": {}, "@manager:hs": {} } },
+      room: { room_id: "!m:hs", name: "Manager: default", members: { "@alice:hs": {}, "@manager:hs": {} } },
     }),
     null,
   );
