@@ -15,9 +15,20 @@
 - **模型目录**：补 `qwen3.8-flash` builtin alias（17 个，保留既有 16 个）。
 - **兼容/修复**：QwenPaw 2.3.x L0 版本门禁改为 `plugin.json` 声明范围（不再误报）；后台 dialer 拨号前主动探测 controller 能力（修 file-sync 每 5 分钟 401）；file-sync ETag 规范化 + presign 501 哨兵免重试；L2 会话恒用自身 Matrix token（`matrix_scoped`）；cluster-info 兼容 embedded 部署（回退 `embedded` 容器/镜像 tag）；sync 触发测试时序（轮询 `last_result`）。
 
-**范围外（未做/后续）**：R3 `project_uid`/`project_key`（未来 AgentTeams 版本，仍在 `feat/workbench-0.5.2` 线）；`/api/v1/tasks` 任务列表（1.3.1 无 TaskForge）；#438 审片工作区（`preview/` 生产者在 1.3.1 尚不存在）；助手独立会话、语音导航、shared-files 写、`.agent-exports` 等 P2（清单见 `state/r1-2/evidence/wb-beta2-dashboard-gap-20261225.md`）。
+**P2 追加（2026-12-25 · Dashboard #407/#420/#421/#424/#425/#428/#429 + AT P2-5/7/8）**
+- **targeted secure inputs + 回执**（#420/AT P2-7）：`agent-env`/`mcp-header`/`model-key` 新 provider + `field`/`target` 绑定校验（非法绑定按「当前账号无权填写」处理）；用户回执（`m.reference`/`org.agentteams.secure_input_receipt`/txn）从聊天隐藏并在卡片显示「安全输入回执 · target · 你已提交/你已取消/未保存」；回执正文规范中文（不随 UI 语言翻译）。
+- **任务 meta 写保护提示**（AT P2-8）：`persist`/`task_archived`/`task_deleting`/review decision 等服务端字段只读显示 + 专用动作提示；改动只读字段阻止保存并列出字段；403 detail 分类可读文案。
+- **团队共享文件受保护写**（#429/AT P2-5）：管理员上传/新建文件夹/复制/移动/删除；`PUT` create-only（`If-None-Match:*`）+ 读回 SHA-256 校验；`DELETE` 带 `X-File-SHA256`；`tasks/`、`projects/` 保护、`L2`/非管理员 fail-closed；QP001 读通道 403 时中性降级并禁用写入口。
+- **Agent 导出只读 + 副本校验**（#428）：默认个人列表/搜索/回收站过滤 `.agent-exports`，新增只读「Agent 文件」浏览/预览/下载；`.agent-exports` 下写/删/恢复 fail-closed（前端 + connector 403）；重命名/移动先读回校验每个目标 SHA-256 再删源；删除带 `X-File-SHA256`。
+- **助手独立会话**（#421/AT P2-4）：Manager/Leader 1:1 标题栏「独立会话」抽屉——进行中/已归档、新建（标题/首条消息）、打开、重命名、归档/恢复、永久删除（二次确认）；`/assistant/conversations` GET/POST/PATCH/DELETE（目录 `mainRoomId` 为权威）；401/403/404/409 隐藏入口、5xx 中性提示；不代发首条消息；不移植头像迁移/poses。
+- **语音导航**（#425/AT P2-3）：`POST /navigation/resolve` → 工作台动作（页签/房间/看板状态与负责人筛选/搜索/已归档任务房/文件搜索预填/房间内滚底·成员·搜索）；纯草稿指令只填不发；**语音路径零 handleSend**；502/503/失败回填草稿 + 限频提示；`continuous`/`AssistantRail` 不搬。
+- **完整原图缓存**（#407）：IndexedDB `agentteams-chat-originals`（512MiB/512 条 LRU、按账号+路径 key、无 token、切账号清理）；预览/下载/相册共享完整 200 响应；`/media/proxy?url=` 直链与工作区路径不缓存；range/206/部分响应不缓存；失败静默 fallback。
+- **文件/任务文件预览对齐**（#424 子集）：图片/视频首帧缩略图（网格/列表/树/详情、懒加载、≤16MiB、失败回退）；`FilePreview` 视频内播分支（≤128MiB 守卫、下载兜底）；任务文件按发布路径分组 + 任务文件「审稿预览」入口（敏感仅下载）；`previewable` 纳入视频。**未做**：artifact-library/任务文件夹（工作台无该子系统）、HTML 沙箱预览、文档封面、聊天气泡缩略图。
+- **#438 审片工作区**：AT 1.3.1 无 `preview/` producer（`preview/current.json`/草稿缺失）→ 不建专用工作区；提供 `reviewWorkspacePlan` 就绪判定 + 任务文件「审稿预览」入口，待 producer 后再接。
 
-**验证**：`npx tsc --noEmit` 0；`i18n-gate` 缺 0 重 0；`vitest-gate` 通过；`pytest` 全量通过；`vite build`；QwenPaw001（→ Node1 1.3.1）实机验证记录另附。
+**范围外（未做/后续）**：R3 `project_uid`/`project_key`（未来 AgentTeams 版本，仍在 `feat/workbench-0.5.2` 线）；`/api/v1/tasks` 任务列表（1.3.1 无 TaskForge）；#438 专用审片工作区（AT 1.3.1 无 `preview/` producer，仅就绪判定 + 任务文件审稿预览入口）；#424 的 artifact-library/任务文件夹/HTML 沙箱预览/文档封面；#425 的连续语音/AssistantRail；#421 的头像迁移/poses；视频 Range 播放（代理无 Range，仅完整 200 缓存）；其余可选 P2 见 `state/r1-2/evidence/wb-beta2-dashboard-gap-20261225.md`。
+
+**验证**（P2 追加后）：tsc 0；`i18n-gate` DICT=3460 缺 0 重 0；`vitest-gate` **328 通过 / 0 失败**；`pytest` **921 passed**；`vite build` OK（828 modules）；QwenPaw001（→ Node1 1.3.1）复验记录见 PR/证据。
 
 ## 0.5.2-beta1（AgentTeams 1.3.0 对齐 + HITL/secure-input + PDF/PPT 预览 · 2026-12-18）
 
