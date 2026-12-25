@@ -150,4 +150,72 @@ export const teamDict: Record<string, { en: string }> = {
   "设置": { en: "Settings" },
   "房间操作": { en: "Room actions" },
   "房间信息加载失败": { en: "Failed to load room details" },
+  // ── #429 受保护团队共享文件动作（管理员）──
+  "团队共享文件": { en: "Team shared files" },
+  "团队共享文件加载失败": { en: "Failed to load team shared files" },
+  "团队共享文件服务暂不可用": { en: "Team shared-file service is unavailable" },
+  "团队共享文件读取通道不可用": { en: "Team shared-file read channel unavailable" },
+  "团队共享文件读取通道不可用（无法校验或读回）": {
+    en: "Team shared-file read channel unavailable (cannot verify or read back)",
+  },
+  "团队共享文件操作成功": { en: "Shared-file action completed" },
+  "团队管理员可管理共享文件": {
+    en: "Team administrators can manage shared files",
+  },
+  "当前账号只读：仅团队管理员可修改共享文件": {
+    en: "Read-only for this account: only team administrators can change shared files",
+  },
+  "写操作已停用": { en: "Write actions are disabled" },
+  "需要团队管理员权限": { en: "Team administrator permission required" },
+  "无法确认管理员权限，已停用共享文件操作": {
+    en: "Cannot confirm administrator permission; shared-file actions are disabled",
+  },
+  "团队名无效": { en: "Invalid team name" },
+  "路径无效或目录受保护": { en: "Invalid path or protected directory" },
+  "受保护目录，不可修改": { en: "Protected directory: read-only" },
+  "存在同名文件或文件夹，请选择其他位置": {
+    en: "A file or folder with that name already exists; choose another location",
+  },
+  "复制「{name}」": { en: "Copy “{name}”" },
+  "移动「{name}」": { en: "Move “{name}”" },
+  "删除共享文件「{name}」？": { en: "Delete shared file “{name}”?" },
+  "删除后不可恢复，请确认。": { en: "This cannot be undone. Continue?" },
+  "目录将递归删除，操作不可撤销。": {
+    en: "The folder will be deleted recursively. This cannot be undone.",
+  },
+  "目录为空或内容已变化，请刷新后重试": {
+    en: "Folder is empty or its contents changed; refresh and try again",
+  },
+  "目录结构异常，请刷新后重试": {
+    en: "Unexpected folder structure; refresh and try again",
+  },
+  "目标目录（留空 = 团队共享根目录）": {
+    en: "Destination folder (leave blank for the team shared root)",
+  },
+  "请输入目标目录": { en: "Enter the destination folder" },
+  "请选择其他目录": { en: "Choose another folder" },
+  "请选择要上传的文件": { en: "Choose a file to upload" },
+  "读取源文件失败，操作已取消": {
+    en: "Failed to read the source file; the action was cancelled",
+  },
+  "文件或目录不存在，请刷新后重试": {
+    en: "File or folder not found; refresh and try again",
+  },
+  "文件正忙，请稍后重试": { en: "File is busy; try again shortly" },
+  "文件过大或超出限制": { en: "File too large or over the limit" },
+  "缺少创建条件，请刷新后重试": {
+    en: "Missing create-only condition; refresh and try again",
+  },
+  "重名或原件已变化，请刷新后重试": {
+    en: "Name conflict or the source changed; refresh and try again",
+  },
+  "上传校验失败，请刷新确认": {
+    en: "Upload verification failed; refresh to confirm",
+  },
+  "新建文件夹校验失败，请刷新确认": {
+    en: "Folder creation verification failed; refresh to confirm",
+  },
+  "副本校验失败，原件已保留": {
+    en: "Copy verification failed; the original was kept",
+  },
 };

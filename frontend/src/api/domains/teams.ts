@@ -9,6 +9,7 @@ import {
   conditionalValue,
 } from "../../requestCache";
 import { fetchProjectSummaries } from "./workflow";
+import { fetchFile, resolvePluginUrl } from "./chat";
 
 // ── Team data (page shells render these; adapters fill them) ───────────
 
@@ -346,17 +347,60 @@ export function fetchTeamFiles(
   team: string,
   prefix = "",
 ): Promise<TeamFileEntry[]> {
-  const q = new URLSearchParams({ team });
-  if (prefix) q.set("prefix", prefix);
   return cachedRequest(
     `team-files:${team}:${prefix}`,
     30_000,
-    async () => {
-      const data = await requestJson(`/agentteams-proxy/team-files?${q.toString()}`);
-      return Array.isArray(data) ? (data as TeamFileEntry[]) : [];
-    },
+    () => requestTeamFiles(team, prefix),
     { tags: ["team-files"] },
   );
+}
+
+/** 列取团队共享目录一层（无缓存；#429 受保护共享文件动作的写前冲突
+ * 检查/写后刷新用——不能拿 30s 旧快照判定同名）。 */
+export function fetchTeamFilesFresh(
+  team: string,
+  prefix = "",
+): Promise<TeamFileEntry[]> {
+  return requestTeamFiles(team, prefix);
+}
+
+async function requestTeamFiles(
+  team: string,
+  prefix: string,
+): Promise<TeamFileEntry[]> {
+  const q = new URLSearchParams({ team });
+  if (prefix) q.set("prefix", prefix);
+  const data = await requestJson(`/agentteams-proxy/team-files?${q.toString()}`);
+  return Array.isArray(data) ? (data as TeamFileEntry[]) : [];
+}
+
+/** 读取团队共享文件原始字节（#429 写后读回 SHA-256 校验；二进制/大文件
+ * 也可读，文本预览仍走 `/team-file`）。错误沿用 `HTTP <status>: <detail>`
+ * 形态，调用方按状态码映射文案。 */
+export async function fetchTeamFileRaw(
+  team: string,
+  key: string,
+): Promise<Blob> {
+  const q = new URLSearchParams({ team, key });
+  const apiPath = `/agentteams-proxy/team-file-raw?${q.toString()}`;
+  const resp = await fetchFile(apiPath, resolvePluginUrl(apiPath));
+  if (!resp.ok) {
+    let detail = "";
+    try {
+      const text = await resp.text();
+      try {
+        const j = JSON.parse(text) as Record<string, unknown>;
+        if (typeof j.detail === "string") detail = j.detail;
+        else if (typeof j.message === "string") detail = j.message;
+      } catch {
+        detail = text.trim().slice(0, 200);
+      }
+    } catch {
+      /* body 读失败：保留裸状态码 */
+    }
+    throw new Error(`HTTP ${resp.status}${detail ? `: ${detail}` : ""}`);
+  }
+  return await resp.blob();
 }
 
 // ── 成员详情：某成员在房间内的最近消息（messages 翻页过滤）───

@@ -13,6 +13,7 @@ import { useThemeColors } from "../theme";
 import { pickIcon } from "../lib/antdIcons";
 import { FilePreview, type PreviewFile } from "./FilePreview";
 import { ActionBtn } from "./ActionBtn";
+import TeamSharedFiles from "./TeamSharedFiles";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -124,6 +125,12 @@ export default function ProjectFiles(props: {
   const { room, workflowEvents, onClose } = props;
   const t = useThemeColors();
   const tr = useT();
+
+  // #429 团队共享空间（仅 "Team: <name>" 房间；推不出 = 非团队房间不挂载）。
+  const teamName = React.useMemo(() => {
+    const m = /^Team:\s*(.+)$/.exec(room?.name || "");
+    return m ? m[1].trim() : "";
+  }, [room?.name]);
 
   // 只显示当前房间项目（13.13 的「其他项目」折叠区
   // 按移除——聊天上下文只讲本群）。
@@ -354,6 +361,8 @@ export default function ProjectFiles(props: {
           </antd.Button>
         ) : null}
       </div>
+
+      {teamName ? <TeamSharedFiles key={teamName} team={teamName} /> : null}
 
       {workflowEvents.length === 0 ? (
         <antd.Empty
