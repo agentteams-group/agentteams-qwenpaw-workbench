@@ -121,6 +121,8 @@ export interface RoomChatMessageRowProps {
     ReactNS.SetStateAction<{ event_id: string; sender: string; body: string } | null>
   >;
   setDraft: ReactNS.Dispatch<ReactNS.SetStateAction<string>>;
+  /** 输入框空闲且可发送（提醒卡草稿动作只在空输入框填入，不覆盖草稿）。 */
+  canFillDraft?: boolean;
   composerRef: ReactNS.MutableRefObject<HTMLTextAreaElement | null>;
   setActiveThread: (id: string | null) => void;
 }
@@ -174,6 +176,7 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
     setReplyTo,
     setEditing,
     setDraft,
+    canFillDraft,
     composerRef,
     setActiveThread,
   } = props;
@@ -188,12 +191,21 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
     index: number;
   } | null>(null);
   const openMedia = React.useCallback(
-    (eventId: string) => {
-      const gallery = collectGallery(visibleMessages, eventId);
+    (eventId: string, index?: number) => {
+      const gallery = collectGallery(visibleMessages, eventId, index);
       if (gallery) setViewer(gallery);
     },
     [visibleMessages],
   );
+  // 助理提醒草稿动作：只填入空闲输入框并聚焦，绝不自动发送。
+  const fillReminderDraft = React.useCallback(
+    (text: string) => {
+      setDraft(text);
+      composerRef.current?.focus();
+    },
+    [setDraft, composerRef],
+  );
+  const onFillDraft = canFillDraft ? fillReminderDraft : undefined;
   const closeViewer = React.useCallback(() => setViewer(null), []);
   const changeViewerIndex = React.useCallback((index: number) => {
     setViewer((prev) => (prev ? { ...prev, index } : prev));
@@ -337,6 +349,7 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
                   fileRefTeam={teamName}
                   room={room ?? null}
                   onOpenMedia={openMedia}
+                  onFillDraft={onFillDraft}
                 />
               </BubbleBoundary>
               <ReactionChips

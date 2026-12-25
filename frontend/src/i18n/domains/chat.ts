@@ -504,4 +504,21 @@ export const chatDict: Record<string, { en: string }> = {
   "仅 {name} 可答复": { en: "Only {name} can answer" },
   "等待指定处理人答复": { en: "Waiting for the designated recipient" },
   "请求答复": { en: "Request answer" },
+  // ── beta2 消息格式切片：附件 caption/报告（#423）、多图相册（#432）、
+  //    助理提醒结构化卡（AT #2008）。──
+  "主动提醒": { en: "Proactive reminder" },
+  "查看详情": { en: "View details" },
+  "收起详情": { en: "Hide details" },
+  "为什么提醒你": { en: "Why you're seeing this" },
+  "信息来源": { en: "Sources" },
+  "选择回复": { en: "Choose a reply" },
+  "已回复": { en: "Replied" },
+  "填入输入框，不自动发送": { en: "Inserts into the message box without sending" },
+  "请先清空输入框、取消编辑或回复后再填入": {
+    en: "Clear the message box and cancel editing or replying before inserting",
+  },
+  "已填入输入框，未发送": { en: "Inserted into the message box (not sent)" },
+  "图片相册，共 {n} 张": { en: "Image album, {n} images" },
+  "第 {n} 张 {name}": { en: "Image {n}: {name}" },
+  "下载 {name}": { en: "Download {name}" },
 };

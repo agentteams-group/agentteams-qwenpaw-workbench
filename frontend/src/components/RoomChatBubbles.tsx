@@ -36,12 +36,16 @@ import {
   WarnIcon,
 } from "./icons";
 import { mediaKindOf, type MediaKind } from "../lib/mediaGallery";
+import { mediaCaption } from "../lib/mediaCaption";
 import WorkerSessionDot from "./WorkerSessionDot";
 import { type WorkerSessionState } from "../workerSessionState";
 import { WbTooltip } from "./WbTooltip";
 import { RuntimeApprovalCard } from "./RuntimeApprovalCard";
 import { SecureInputCard } from "./SecureInputCard";
 import { TaskArtifactCard } from "./TaskArtifactCard";
+import { AlbumGallery } from "./AlbumGallery";
+import { AssistantReminderCard } from "./AssistantReminderCard";
+import { reminderFor } from "../lib/assistantReminder";
 import {
   secureInputMessage,
   type AddressedSend,
@@ -840,6 +844,41 @@ function attachmentIcon(name: string, kind: MediaKind): ReactNS.ReactNode {
   return <FileOutlined style={{ fontSize: 20, color: PRIMARY }} />;
 }
 
+/** 附件事件的 caption/最终报告（AT #1959 / Dashboard #423）：body 不是
+ * 文件名时按 Markdown 渲染在附件/图片上方（消息气泡同款容器）；附件名仍取
+ * filename，绝不把报告正文当文件名丢掉。 */
+function MediaCaption({
+  text,
+  formatted,
+  mine,
+}: {
+  text: string;
+  formatted?: string;
+  mine: boolean;
+}) {
+  const t = useThemeColors();
+  return (
+    <div
+      data-media-caption=""
+      style={{
+        fontSize: 14,
+        maxWidth: 520,
+        minWidth: 0,
+        padding: "8px 12px",
+        borderRadius: mine ? "10px 3px 10px 10px" : "3px 10px 10px 10px",
+        background: mine ? t.bubbleMine : t.bubbleOther,
+        border: mine
+          ? "1px solid color-mix(in srgb, var(--app-accent, #FF7F16) 25%, transparent)"
+          : `1px solid ${t.border}`,
+        wordBreak: "break-word",
+        overflowWrap: "anywhere",
+      }}
+    >
+      <MdText text={text} formattedBody={formatted} />
+    </div>
+  );
+}
+
 /** 消息气泡主体：文本 / 图片 / 文件 / 审批卡片 / 其他。 */
 function MessageBody({
   msg,
@@ -857,6 +896,7 @@ function MessageBody({
   hitlState,
   onSendAddressed,
   secureInputEnabled,
+  onFillDraft,
 }: {
   msg: RoomMessage;
   mine: boolean;
@@ -886,8 +926,9 @@ function MessageBody({
   /** ：该卡片 runId 对应的 live 工作流事件
  * （controller 正源，15s 轮询）→ 卡片状态/步骤/Worker 实时 overlay。 */
   live?: WorkflowEvent | null;
-  /** 点击图片 → 打开应用内灯箱（调用方按 event_id 算连续图片画廊）。 */
-  onOpenMedia?: (eventId: string) => void;
+  /** 点击图片 → 打开应用内灯箱（调用方按 event_id 算画廊；相册/多图
+   * 时 index = 点击的那张）。 */
+  onOpenMedia?: (eventId: string, index?: number) => void;
   /** 当前登录用户 MXID（结构化答复 actor / secure-input recipient 校验）。 */
   myUserId?: string;
   /** 房间时间线归并的 HITL 状态（审批终态 / 答复提交 / 问题回执）。 */
@@ -896,6 +937,9 @@ function MessageBody({
   onSendAddressed?: AddressedSend;
   /** 是否允许渲染 secure-input 卡片（L1 Matrix 会话）。 */
   secureInputEnabled?: boolean;
+  /** 助理提醒的草稿动作：把 draft 填入空闲输入框（不自动发送）；缺省 →
+   * 行动按钮禁用。 */
+  onFillDraft?: (text: string) => void;
 }) {
   const tr = useT();
   const t = useThemeColors();
@@ -1041,6 +1085,31 @@ function MessageBody({
         onSendAddressed={onSendAddressed}
         t={t}
         tr={tr}
+      />
+    );
+  }
+  // 助理提醒（org.agentteams.assistant_reminder）：marker 为权威信号，先于
+  // 旧 body 启发式（approval/attention）判定；仅 recipient 匹配当前用户
+  // 时渲染结构化提醒卡。marker 不合规/非本人 → 落回下方普通文本气泡，
+  // 正文不丢（旧客户端兼容）。
+  const reminder =
+    !mine &&
+    msg.msgtype === "m.text" &&
+    !msg.pending &&
+    !(msg.runBlocks && msg.runBlocks.length > 0)
+      ? reminderFor(msg.assistantReminder, myUserId)
+      : null;
+  if (reminder) {
+    return (
+      <AssistantReminderCard
+        view={reminder}
+        body={msg.body || ""}
+        formatted={msg.formatted_body}
+        sender={msg.sender}
+        eventId={msg.event_id}
+        timestamp={msg.origin_server_ts}
+        onSendAddressed={onSendAddressed}
+        onFillDraft={onFillDraft}
       />
     );
   }
@@ -1192,12 +1261,44 @@ function MessageBody({
     // mxc 走 host.fetch blob → objectURL（img src 裸导航带不了
     // 鉴权头，会落 SPA 兜底/401）；http 直链经代抓同样落 objectURL。
     // 点击不再 window.open 新标签——交父级按 event_id 聚成画廊开灯箱。
-    const name = msg.filename || msg.body || tr("图片");
+    // 附件 + 最终报告/caption 单事件（AT #1959 / #423）：body 不是文件名时
+    // 按 Markdown 渲染在图片上方；附件名仍取 filename，不丢报告正文。
+    const caption = mediaCaption(msg);
+    // 多图相册（com.agentteams.image_album）：一条事件承载整组图，caption
+    // 只渲染一次（整组共用），相册内部单图 caption 由 AlbumGallery 展示。
+    if (msg.album && msg.album.length >= 2) {
+      return (
+        <div style={{ display: "grid", gap: 6, minWidth: 0, maxWidth: 520 }}>
+          {caption ? (
+            <MediaCaption
+              text={caption}
+              formatted={msg.formatted_body}
+              mine={mine}
+            />
+          ) : null}
+          <AlbumGallery
+            items={msg.album}
+            eventId={msg.event_id}
+            mine={mine}
+            onOpenMedia={onOpenMedia}
+          />
+        </div>
+      );
+    }
+    const name =
+      msg.filename || (caption ? tr("图片") : msg.body) || tr("图片");
     const metaLine = [formatSize(msg.size), msg.mimetype]
       .filter(Boolean)
       .join(" · ");
     return (
-      <div style={{ display: "grid", gap: 6 }}>
+      <div style={{ display: "grid", gap: 6, minWidth: 0 }}>
+        {caption ? (
+          <MediaCaption
+            text={caption}
+            formatted={msg.formatted_body}
+            mine={mine}
+          />
+        ) : null}
         <img
           src={fileSrc}
           alt={name}
@@ -1251,21 +1352,28 @@ function MessageBody({
     (mediaKind === "video" || mediaKind === "audio") &&
     msg.url
   ) {
+    const caption = mediaCaption(msg);
+    const fallbackName = mediaKind === "video" ? tr("视频") : tr("音频");
     return (
-      <MediaPlaybackCard
-        kind={mediaKind}
-        src={fileSrc}
-        name={
-          msg.filename ||
-          msg.body ||
-          (mediaKind === "video" ? tr("视频") : tr("音频"))
-        }
-        metaLine={[formatSize(msg.size), msg.mimetype]
-          .filter(Boolean)
-          .join(" · ")}
-        apiPath={fileTarget.apiPath}
-        url={fileTarget.url}
-      />
+      <div style={{ display: "grid", gap: 6, minWidth: 0 }}>
+        {caption ? (
+          <MediaCaption
+            text={caption}
+            formatted={msg.formatted_body}
+            mine={mine}
+          />
+        ) : null}
+        <MediaPlaybackCard
+          kind={mediaKind}
+          src={fileSrc}
+          name={msg.filename || (caption ? fallbackName : msg.body) || fallbackName}
+          metaLine={[formatSize(msg.size), msg.mimetype]
+            .filter(Boolean)
+            .join(" · ")}
+          apiPath={fileTarget.apiPath}
+          url={fileTarget.url}
+        />
+      </div>
     );
   }
   if (msg.msgtype === "m.file" && msg.url) {
@@ -1274,7 +1382,10 @@ function MessageBody({
     // 直链也带 apiPath（media/proxy 服务端代抓绕 CORS）
     // → 下载统一走 host.fetch blob（跨域 a[download] 会变导航）。
     const url = fileTarget.url;
-    const fileName = msg.filename || msg.body || tr("附件");
+    // 附件 + 报告单事件：报告/caption 渲染在文件卡上方；文件名仍取 filename。
+    const caption = mediaCaption(msg);
+    const fileName =
+      msg.filename || (caption ? tr("附件") : msg.body) || tr("附件");
     // 元信息行：大小 · mimetype · 时间。尺寸取自 msg.size（映射补的
     // content.info.size——此前 formatSize(msg.info) 传对象恒 ""）；
     // 时间给「哪次交付」一个凭据（同批附件可分辨）。
@@ -1286,21 +1397,29 @@ function MessageBody({
       .filter(Boolean)
       .join(" · ");
     return (
-      <div
-        style={{
-          display: "grid",
-          gap: 8,
-          padding: "10px 12px",
-          borderRadius: 10,
-          background: t.cardBg,
-          border: `1px solid ${t.border}`,
-          // 自适应：窄屏（行宽 ≤82%）单列铺满，宽屏不超过 360。
-          width: "100%",
-          maxWidth: 360,
-          minWidth: 0,
-          boxSizing: "border-box",
-        }}
-      >
+      <div style={{ display: "grid", gap: 6, minWidth: 0, width: "100%", maxWidth: 520 }}>
+        {caption ? (
+          <MediaCaption
+            text={caption}
+            formatted={msg.formatted_body}
+            mine={mine}
+          />
+        ) : null}
+        <div
+          style={{
+            display: "grid",
+            gap: 8,
+            padding: "10px 12px",
+            borderRadius: 10,
+            background: t.cardBg,
+            border: `1px solid ${t.border}`,
+            // 自适应：窄屏（行宽 ≤82%）单列铺满，宽屏不超过 360。
+            width: "100%",
+            maxWidth: 360,
+            minWidth: 0,
+            boxSizing: "border-box",
+          }}
+        >
         {/* 文件卡：名称行(类型图标+名/元信息) + 操作行(下载/查看右对齐) 分两行——
   窄屏 376 单行被挤，拆两行让文件名吃满宽度。 */}
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -1375,7 +1494,8 @@ function MessageBody({
         {!mine && onDeliverable ? (
           <DeliverableBar msg={msg} onDeliverable={onDeliverable} />
         ) : null}
-        <FilePreview file={previewFile} onClose={() => setPreviewFile(null)} />
+          <FilePreview file={previewFile} onClose={() => setPreviewFile(null)} />
+        </div>
       </div>
     );
   }

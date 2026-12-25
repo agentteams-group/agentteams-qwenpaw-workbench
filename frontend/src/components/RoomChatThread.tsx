@@ -254,8 +254,8 @@ export function ThreadPanelView({
     setViewer((prev) => (prev ? { ...prev, index } : prev));
   }, []);
   const openMedia = React.useCallback(
-    (eventId: string) => {
-      const gallery = collectGallery(unified, eventId);
+    (eventId: string, index?: number) => {
+      const gallery = collectGallery(unified, eventId, index);
       if (gallery) setViewer(gallery);
     },
     [unified],
