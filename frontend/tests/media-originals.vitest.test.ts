@@ -10,9 +10,12 @@ import {
   ORIGINAL_BUDGET_BYTES,
   ORIGINAL_MAX_ENTRIES,
   ORIGINALS_DB_NAME,
+  ORIGINALS_DB_VERSION,
+  ORIGINALS_META_STORE_NAME,
   cachedOriginal,
   clearOriginals,
   currentOriginalsSession,
+  flushOriginalsMeta,
   originalKey,
   planOriginalEviction,
   rememberOriginal,
@@ -188,27 +191,47 @@ describe("IndexedDB 原文件缓存（内存 mock IDB）", () => {
     expect(await blob!.text()).toBe("body-2");
   });
 
-  it("rememberOriginal（Response）落库，cachedOriginal 回 blob 且刷新 LRU time", async () => {
+  it("rememberOriginal（Response）落库；cachedOriginal 命中只读（不重写 blob 行，LRU time 落 meta）", async () => {
     await freshStore();
     const key = keyFor("img");
     expect(idb.dump("files")).toHaveLength(0);
     await rememberOriginal(key, complete("image-bytes"));
-    expect(idb.calls[0]).toEqual({ name: ORIGINALS_DB_NAME, version: 1 });
+    expect(idb.calls[0]).toEqual({
+      name: ORIGINALS_DB_NAME,
+      version: ORIGINALS_DB_VERSION,
+    });
 
     const rows = idb.dump("files");
     expect(rows).toHaveLength(1);
     expect(rows[0].key).toBe(key);
     expect(rows[0].value.session).toBe(ALICE);
     expect(rows[0].value.blob.size).toBe(text("image-bytes").byteLength);
+    const fileTime = rows[0].value.time;
 
-    // 命中返回原字节/类型；并把 time 更新到更晚（LRU 位次刷新）。
-    idb.seed("files", key, { ...rows[0].value, time: 1 });
+    await new Promise((r) => setTimeout(r, 5));
+    // 命中返回原字节/类型；文件行（含 blob）不因命中被重写。
     const blob = await cachedOriginal(key);
     expect(blob).toBeDefined();
     expect(await blob!.text()).toBe("image-bytes");
     expect(blob!.type).toBe("image/png");
-    const after = idb.dump("files")[0];
-    expect(after.value.time).toBeGreaterThan(1);
+    expect(idb.dump("files")[0].value.time).toBe(fileTime);
+    // LRU time 走 meta 轻量行（防抖窗内可显式 flush；写事务也会合并落盘）。
+    await flushOriginalsMeta();
+    const meta = idb
+      .dump(ORIGINALS_META_STORE_NAME)
+      .find((r) => r.key === key);
+    expect(meta).toBeDefined();
+    expect(meta!.value.time).toBeGreaterThan(fileTime);
+    expect(meta!.value.size).toBe(text("image-bytes").byteLength);
+
+    // 审计 F10 断言：命中只开 files 的只读事务，不写 blob 行、不扫游标。
+    idb.resetStats();
+    await cachedOriginal(key);
+    expect(idb.stats.transactions).toEqual([
+      { stores: ["files"], mode: "readonly" },
+    ]);
+    expect(idb.stats.cursorRows).toBe(0);
+    await flushOriginalsMeta();
   });
 
   it("rememberOriginal 也接受 Blob（无响应头，仅校验大小）", async () => {
@@ -337,8 +360,7 @@ describe("IndexedDB 原文件缓存（内存 mock IDB）", () => {
 
   it("预算淘汰：新写入后按 time 倒序保新弃旧（种子大条目，不占真实内存）", async () => {
     await freshStore("@evict:hs");
-    // 先打开 DB（无写入）。
-    expect(await cachedOriginal(keyFor("none", "@evict:hs"))).toBeUndefined();
+    // 种子行直接写 files（索引在首次写时由 meta 回填/加载）。
     const session = "@evict:hs";
     const oldKey = keyFor("old", session);
     const midKey = keyFor("mid", session);
@@ -364,6 +386,43 @@ describe("IndexedDB 原文件缓存（内存 mock IDB）", () => {
     // 真实 blob 读取不受种子行影响。
     const blob = await cachedOriginal(newKey);
     expect(await blob!.text()).toBe("new-original");
+  });
+
+  it("命中刷新 LRU：读过的旧条目优先保留（meta 轻量落盘，不重写 blob 行）", async () => {
+    await freshStore("@lru:hs");
+    const session = "@lru:hs";
+    const oldKey = keyFor("old", session);
+    const midKey = keyFor("mid", session);
+    idb.seed("files", oldKey, {
+      session,
+      time: 1,
+      blob: { size: 400 * 1024 * 1024 },
+    });
+    idb.seed("files", midKey, {
+      session,
+      time: 2,
+      blob: { size: 200 * 1024 * 1024 },
+    });
+    // 命中 old：内存 LRU 把它提到最近；写 new 时 protected old（400MiB+小）
+    // 留下，mid（200MiB）超预算被淘汰（若按旧顺序则 old 被淘汰）。
+    expect(await cachedOriginal(oldKey)).toBeDefined();
+    const newKey = keyFor("new", session);
+    idb.resetStats(); // 首用回填已结束；写路径应从内存索引算淘汰（不扫游标）
+    await rememberOriginal(newKey, complete("new-original", "text/plain"));
+    expect(idb.stats.cursorRows).toBe(0);
+    const keys = idb.dump("files").map((r) => r.key);
+    expect(keys).toContain(newKey);
+    expect(keys).toContain(oldKey);
+    expect(keys).not.toContain(midKey);
+    // old 的 blob 行 time 仍是写入时的 1（命中没重写文件行）；meta 已刷新。
+    expect(
+      idb.dump("files").find((r) => r.key === oldKey)!.value.time,
+    ).toBe(1);
+    expect(
+      idb
+        .dump(ORIGINALS_META_STORE_NAME)
+        .find((r) => r.key === oldKey)!.value.time,
+    ).toBeGreaterThan(1);
   });
 
   it("纯淘汰策略：条数上限 + 字节预算（可注入 limits）", () => {

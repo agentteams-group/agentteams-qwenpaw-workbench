@@ -22,6 +22,9 @@ export interface MemoryIndexedDb {
   setFailPuts(on: boolean): void;
   /** 清空全部仓库行（保留 schema）。 */
   reset(): void;
+  /** 事务/游标扫描计数（审计 F10 断言：写不扫全表、命中只读）。 */
+  stats: { transactions: Array<{ stores: string[]; mode: string }>; cursorRows: number };
+  resetStats(): void;
 }
 
 type RowMap = Map<string, any>;
@@ -38,8 +41,13 @@ interface DbState {
 export function createMemoryIndexedDb(): MemoryIndexedDb {
   const calls: Array<{ name: string; version: number }> = [];
   let dbState: DbState | null = null;
+  let dbVersion = 0;
   let openFailures = 0;
   let failPuts = false;
+  const stats: {
+    transactions: Array<{ stores: string[]; mode: string }>;
+    cursorRows: number;
+  } = { transactions: [], cursorRows: 0 };
 
   const ensureState = (): DbState => {
     if (!dbState) dbState = { stores: new Map() };
@@ -145,6 +153,7 @@ export function createMemoryIndexedDb(): MemoryIndexedDb {
           if (index >= rows.length) {
             req.result = null;
           } else {
+            stats.cursorRows += 1;
             const row = rows[index];
             req.result = {
               key: row.indexKey,
@@ -231,7 +240,7 @@ export function createMemoryIndexedDb(): MemoryIndexedDb {
   function makeDbHandle(): any {
     const db: any = {
       name: "agentteams-chat-originals",
-      version: 1,
+      version: dbVersion || 1,
       onversionchange: null,
       objectStoreNames: {
         contains(name: string) {
@@ -247,7 +256,7 @@ export function createMemoryIndexedDb(): MemoryIndexedDb {
         }
         return makeStoreHandle(st, null);
       },
-      transaction(storeNames: string | string[]) {
+      transaction(storeNames: string | string[], mode = "readonly") {
         const names = Array.isArray(storeNames) ? storeNames : [storeNames];
         const state = ensureState();
         for (const name of names) {
@@ -255,6 +264,7 @@ export function createMemoryIndexedDb(): MemoryIndexedDb {
             throw new Error(`NotFoundError: object store ${name}`);
           }
         }
+        stats.transactions.push({ stores: names.slice(), mode });
         const tx = makeTransaction();
         tx.objectStore = (name: string) => {
           const st = ensureState().stores.get(name);
@@ -282,6 +292,7 @@ export function createMemoryIndexedDb(): MemoryIndexedDb {
           onerror: null,
           onblocked: null,
         };
+        const targetVersion = version ?? 1;
         schedule(() => {
           if (openFailures > 0) {
             openFailures -= 1;
@@ -289,11 +300,13 @@ export function createMemoryIndexedDb(): MemoryIndexedDb {
             req.onerror?.(req);
             return;
           }
-          const hadSchema = !!dbState;
+          const needsUpgrade = !dbState || targetVersion > dbVersion;
           try {
+            if (targetVersion > dbVersion) dbVersion = targetVersion;
             const db = makeDbHandle();
             req.result = db;
-            if (!hadSchema) req.onupgradeneeded?.(req);
+            // 首次打开或版本提升都触发升级（旧数据保留，新 store 补齐）。
+            if (needsUpgrade) req.onupgradeneeded?.(req);
             req.onsuccess?.(req);
           } catch (e) {
             req.error = e;
@@ -332,6 +345,11 @@ export function createMemoryIndexedDb(): MemoryIndexedDb {
     reset() {
       if (!dbState) return;
       for (const st of dbState.stores.values()) st.rows.clear();
+    },
+    stats,
+    resetStats() {
+      stats.transactions.length = 0;
+      stats.cursorRows = 0;
     },
   };
 }
