@@ -36,6 +36,7 @@ import {
 } from "../../lib/assistantReminder";
 import { isInternalCoordinationContent } from "../../lib/chatNoise";
 import { fetchOriginal } from "../../lib/mediaClient";
+import { attentionSubmissionIdFromContent } from "../../pending/parse";
 
 export interface RoomMessage {
   event_id: string;
@@ -88,6 +89,11 @@ export interface RoomMessage {
   /** @提及结构化（content.m.mentions.user_ids）——@我 判定唯一口径
  * （不用 body 文本兜底，防 worker 自发提及误报）。 */
   mentions?: string[];
+  /** 任务交付人工审批绑定的提交（可用时）：content.submission_id /
+   * submissionId，或任务房验收卡 org.agentteams.approval 的 context_id。
+   * 1.3.1 的 ATTENTION_* 事件不带该字段 → 通常缺席（由 body 的
+   * `submissionId=` 兜底，不伪造）。 */
+  submissionId?: string;
   /** 标准回复（m.relates_to["m.in_reply_to"].event_id）——答复关联
  * 证据之一（P0 人工介入闭环 self-resolve）。 */
   in_reply_to?: string;
@@ -872,6 +878,11 @@ export async function fetchRoomMessages(
       const runtimeApproval = redacted
         ? undefined
         : parseRuntimeApproval(content[RUNTIME_APPROVAL_KEY]);
+      // 任务交付人工审批绑定的提交（可用时）：content 字段或验收卡
+      // context_id；1.3.1 ATTENTION_* 事件通常不带 → undefined。
+      const submissionId = redacted
+        ? undefined
+        : attentionSubmissionIdFromContent(content);
       const answerContent = redacted
         ? undefined
         : parseAnswerContent(content[ANSWER_CONTENT_KEY]);
@@ -933,6 +944,7 @@ export async function fetchRoomMessages(
         mentions: redacted || !mentions || mentions.length === 0 ? undefined : mentions,
         in_reply_to: redacted ? undefined : inReplyTo,
         reference: redacted ? undefined : reference,
+        ...(submissionId ? { submissionId } : {}),
         // 线程协议读模型（redacted 同样不派生——正文已置空，
         // 线程归属一并去掉，避免红条消息仍归入线程）。
         ...(!redacted && threadRoot

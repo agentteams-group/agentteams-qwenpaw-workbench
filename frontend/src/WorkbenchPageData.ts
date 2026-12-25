@@ -34,7 +34,11 @@ import { useT } from "./i18n";
 import { usePoller } from "./usePoller";
 import { sameSnapshot, useCachedPolling } from "./hooks/useCachedPolling";
 import { usePendingStore } from "./pending/store";
-import { attentionPendingKind, detectMultiSelect } from "./pending/parse";
+import {
+  attentionPendingKind,
+  detectMultiSelect,
+  roomMessageShadowIds,
+} from "./pending/parse";
 import type { PendingItem } from "./pending/types";
 import {
   clearOriginals,
@@ -587,11 +591,14 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // 不清已渲染数据）；deployed=false（旧 controller）→ 无 badge 无入口
   // （诚实降级）。
   // P0 人工介入闭环：attention 面 → pending store（source=attention）。
-  // kind 与房间消息同一口径（attentionPendingKind：有 question=干预、
-  // 无=审批）——跨源去重/匹配一致。消失项：id 命中 answered_history
-  // = 已答（带答案记入）；否则过期。room_message 影子（同 taskId 同
-  // kind）expire——attention 项是规范源（有 options/expiresAt），
-  // 同一请求不双计。
+  // kind 与房间消息同一口径（attentionPendingKind：rawKind=approval 直接
+  // 判 approval；其余有 question=干预、无=审批）——跨源去重/匹配一致。
+  // 消失项：id 命中 answered_history
+  // = 已答（带答案记入）；否则过期。room_message 影子（同 taskId，
+  // 无论 kind）expire——attention 项是规范源（有 options/expiresAt），
+  // 同一请求不双计；room 影子 kind 来自问句/绑定启发式，验收文案变化
+  // 可能与 canonical 不一致，故不能要求同 kind 才对账（见
+  // roomMessageShadowIds）。
   const syncPendingAttention = React.useCallback(
     (payload: AttentionPayload) => {
       const store = pendingRef.current;
@@ -601,7 +608,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
         if (it.resolved || it.answered_locally) continue;
         const taskId = String(it.task_id || "");
         if (!taskId) continue;
-        const kind = attentionPendingKind(it.question, it.submissionId);
+        const kind = attentionPendingKind(it.question, it.submissionId, it.kind);
         live.push({
           id: `${taskId}:${it.kind || "other"}:${it.attempt ?? 1}`,
           source: "attention",
@@ -625,18 +632,12 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
         });
       }
       store.upsertMany(live);
-      // room_message 影子去重（同一任务请求已由 attention 项承载）。
-      const liveByTask = new Map<string, PendingItem["kind"]>();
-      for (const p of live) if (p.taskId) liveByTask.set(p.taskId, p.kind);
-      const shadows = store.items
-        .filter(
-          (p) =>
-            p.source === "room_message" &&
-            (p.kind === "intervention" || p.kind === "approval") &&
-            p.taskId != null &&
-            liveByTask.get(p.taskId) === p.kind,
-        )
-        .map((p) => p.id);
+      // room_message 影子去重（同一任务请求已由 attention 项承载——无论
+      // kind；防文案变化造成 room 项误判为 intervention 并与 API approval
+      // 双计）。
+      const liveTaskIds = new Set<string>();
+      for (const p of live) if (p.taskId) liveTaskIds.add(p.taskId);
+      const shadows = roomMessageShadowIds(store.items, liveTaskIds);
       if (shadows.length > 0) store.expire(shadows);
       // 消失的 attention 项（已答 / 过期 / 被清理）。
       const liveIds = new Set(live.map((p) => p.id));

@@ -15,8 +15,6 @@ import {
 } from "../api";
 import {
   ROOM_USAGE_POLL_MS,
-  UNATTRIBUTED_COLOR,
-  WORKER_SLICE_COLORS,
   cacheHitRate,
   formatCompactTokens,
   formatRate,
@@ -24,6 +22,7 @@ import {
   formatUsageTime,
   pieGradient,
   roomUsageTotal,
+  sliceColor,
   usageTimeIso,
   workerSlices,
   type RoomUsageData,
@@ -138,11 +137,6 @@ export function RoomUsagePanel({
   const slices = workerSlices(data.workers, total);
   const reported = formatUsageTime(data.updated, lang);
   const iso = usageTimeIso(data.updated);
-  const sliceColor = (slice: { unattributed: boolean }, index: number): string => {
-    if (slice.unattributed) return UNATTRIBUTED_COLOR;
-    // 与 pieGradient 同序：先按原始顺序，未归属固定灰。
-    return WORKER_SLICE_COLORS[index % WORKER_SLICE_COLORS.length] || "#6366f1";
-  };
 
   return (
     <div

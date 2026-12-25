@@ -984,7 +984,7 @@ export function useRoomChatCore(props: RoomChatProps) {
       ) {
         continue;
       }
-      const ap = parseAttentionMessage(m.body);
+      const ap = parseAttentionMessage(m.body, m.submissionId);
       if (ap) {
         const dup = store.items.some(
           (it) => it.source === "attention" && it.taskId === ap.taskId,
@@ -993,11 +993,12 @@ export function useRoomChatCore(props: RoomChatProps) {
           const pitem: PendingItem = {
             id: `${roomId}:${m.event_id}`,
             source: "room_message",
-            kind: attentionPendingKind(ap.question),
+            kind: attentionPendingKind(ap.question, ap.submissionId, ap.kind),
             roomId,
             eventId: m.event_id,
             taskId: ap.taskId,
             question: ap.question || undefined,
+            ...(ap.submissionId ? { submissionId: ap.submissionId } : {}),
             sender: m.sender || undefined,
             createdAt: m.origin_server_ts || Date.now(),
             raw: (m.body || "").slice(0, 500),

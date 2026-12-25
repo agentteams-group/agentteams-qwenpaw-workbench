@@ -7,6 +7,7 @@ import {
   ROOM_USAGE_POLL_MS,
   UNATTRIBUTED_COLOR,
   UNATTRIBUTED_KEY,
+  WORKER_SLICE_COLORS,
   cacheHitRate,
   formatCompactTokens,
   formatRate,
@@ -15,6 +16,7 @@ import {
   parseRoomUsage,
   pieGradient,
   roomUsageTotal,
+  sliceColor,
   usageTimeIso,
   workerSlices,
 } from "../src/lib/roomUsage.ts";
@@ -27,6 +29,22 @@ const USAGE = {
   turns: 11,
   updated: 1798028006,
 };
+
+/** 独立解析 conic-gradient：每个分段 → { 颜色, 起止百分比 }（颜色可含空格，如 hsl）。 */
+function pieSegments(
+  gradient: string,
+): { color: string; start: number; end: number }[] {
+  assert.equal(gradient.startsWith("conic-gradient("), true);
+  assert.equal(gradient.endsWith(")"), true);
+  return gradient
+    .slice("conic-gradient(".length, -1)
+    .split(",")
+    .map((segment) => {
+      const m = /^(.*) (\d+\.\d{3})% (\d+\.\d{3})%$/.exec(segment);
+      assert.ok(m, `bad segment: ${segment}`);
+      return { color: m[1], start: Number(m[2]), end: Number(m[3]) };
+    });
+}
 
 test("parseRoomUsage: BFF 契约 / 旧 raw 形态 / available:false", () => {
   const parsed = parseRoomUsage({ ...USAGE, workers: { leader: 2150000, writer: 1075000 } });
@@ -142,6 +160,86 @@ test("pieGradient: 覆盖 0–100% 且未归属固定灰", () => {
   assert.match(gradient, /100\.000%\)$/);
   // 未归属 slice（剩余 50%）用固定灰。
   assert.match(gradient, new RegExp(UNATTRIBUTED_COLOR));
+});
+
+test("sliceColor: 前 6 色固定、>6 按序号连续生成、未归属固定灰", () => {
+  // 未归属：无论序号，固定灰。
+  assert.equal(sliceColor({ unattributed: true }, 0), UNATTRIBUTED_COLOR);
+  assert.equal(sliceColor({ unattributed: true }, 7), UNATTRIBUTED_COLOR);
+  // 前 6 个 Worker：沿用既有 WORKER_SLICE_COLORS。
+  for (let index = 0; index < WORKER_SLICE_COLORS.length; index += 1) {
+    assert.equal(sliceColor({ unattributed: false }, index), WORKER_SLICE_COLORS[index]);
+  }
+  // 第 7 个起：生成色不取模复用前 6 色，且彼此不同。
+  const extended = [6, 7, 8].map((index) => sliceColor({ unattributed: false }, index));
+  assert.equal(new Set(extended).size, extended.length);
+  for (const color of extended) {
+    assert.equal(WORKER_SLICE_COLORS.includes(color), false);
+  }
+});
+
+test("pieGradient 与图例同源：8 个 Worker（>6）无取模错配", () => {
+  const workers: Record<string, number> = {};
+  for (let i = 0; i < 8; i += 1) workers[`worker-${i}`] = 10;
+
+  // 8 Worker × 10 = 80，total=85 → 未归属 5 固定垫底。
+  const slices = workerSlices(workers, 85);
+  assert.ok(slices);
+  assert.equal(slices.length, 9);
+  assert.deepEqual(
+    slices.map((s) => s.name || "未归属"),
+    ["worker-0", "worker-1", "worker-2", "worker-3", "worker-4", "worker-5", "worker-6", "worker-7", "未归属"],
+  );
+  // 图例取色：与 RoomUsage.tsx 相同的 sliceColor(slice, index) 调用。
+  const legend = slices.map((slice, index) => sliceColor(slice, index));
+  // 9 个切片颜色互不重复；第 7/8 个 Worker 不再取模复用前 6 色。
+  assert.equal(new Set(legend).size, slices.length);
+  for (const index of [6, 7]) {
+    assert.equal(WORKER_SLICE_COLORS.includes(legend[index]), false);
+  }
+  assert.equal(legend[8], UNATTRIBUTED_COLOR);
+
+  // 饼图分段：与同 index 的图例颜色一一对应，区间连续覆盖 0–100%。
+  const segments = pieSegments(pieGradient(slices));
+  assert.equal(segments.length, slices.length);
+  let expectedEnd = 0;
+  segments.forEach((segment, index) => {
+    assert.equal(segment.color, legend[index]);
+    assert.equal(segment.start, Number(expectedEnd.toFixed(3)));
+    expectedEnd += slices[index].percent;
+    assert.equal(segment.end, Number(expectedEnd.toFixed(3)));
+  });
+  assert.equal(Number(expectedEnd.toFixed(3)), 100);
+
+  // 纯 8 Worker（无未归属）同样一一对应且 8 色互不重复。
+  const eight = workerSlices(workers, 80);
+  assert.ok(eight);
+  assert.equal(eight.length, 8);
+  const eightLegend = eight.map((slice, index) => sliceColor(slice, index));
+  assert.equal(new Set(eightLegend).size, 8);
+  const eightSegments = pieSegments(pieGradient(eight));
+  assert.deepEqual(
+    eightSegments.map((s) => s.color),
+    eightLegend,
+  );
+});
+
+test("未归属固定灰不随序号变化；Worker 颜色仍按 slices 位置取", () => {
+  // 8 Worker × 10 = 80，total=130 → 未归属 50 最大，排第 1 位（index 0）。
+  const workers: Record<string, number> = {};
+  for (let i = 0; i < 8; i += 1) workers[`worker-${i}`] = 10;
+  const slices = workerSlices(workers, 130);
+  assert.ok(slices);
+  assert.equal(slices.length, 9);
+  assert.equal(slices[0].unattributed, true);
+  const legend = slices.map((slice, index) => sliceColor(slice, index));
+  assert.equal(legend[0], UNATTRIBUTED_COLOR);
+  assert.equal(new Set(legend.slice(1)).size, 8);
+  const segments = pieSegments(pieGradient(slices));
+  assert.deepEqual(
+    segments.map((s) => s.color),
+    legend,
+  );
 });
 
 test("格式化：紧凑总量 / 千分位 / 统计时间", () => {

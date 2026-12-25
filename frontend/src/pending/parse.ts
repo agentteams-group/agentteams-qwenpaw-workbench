@@ -20,27 +20,95 @@ export interface AttentionParseResult {
   kind: string;
   taskId: string;
   question: string;
+  /** 任务交付人工审批绑定的 submission（可用时）；缺席 = 无绑定证据，
+   * 由 `isTaskReviewAttention` 的固定问句兜底（不伪造）。 */
+  submissionId?: string;
 }
 
 // 首行形态：` @mxid ATTENTION_KIND: task_id - question`（bridge 统一拼
 // 「空格 + @提及」前缀；task_id 无空格；question 可跨行）。
 const ATTENTION_RE = /^ @?\S*\s*ATTENTION_([A-Z_]+):\s*(\S+)\s*-\s*([\s\S]+)$/;
 
+function cleanSubmissionId(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/** ATTENTION 正文里可能附带的 `submissionId=<id>`（`submission_id:` /
+ * `submission-id=` 等变体；AgentTeams 的验收/提交提示文本用该形态）。
+ * 1.3.1 的 `ATTENTION_*` 事件实际不带该字段；出现时作为可用绑定透传。 */
+const ATTENTION_SUBMISSION_BODY_RE =
+  /(?:^|[\s,，;；/|(（])submission[_-]?id\s*[=:：]\s*([A-Za-z0-9][A-Za-z0-9._-]*)/i;
+
+/** 从消息正文解析 submission 绑定（无 → undefined，不猜）。 */
+export function parseAttentionSubmissionId(
+  body: string | null | undefined,
+): string | undefined {
+  if (!body) return undefined;
+  const m = ATTENTION_SUBMISSION_BODY_RE.exec(body);
+  if (!m) return undefined;
+  return cleanSubmissionId(m[1].replace(/[.,;:]+$/, ""));
+}
+
+/** 从 Matrix 事件 content 读取 submission 绑定（可用时）：
+ * ① `content.submission_id` / `content.submissionId`（未来/扩展字段）；
+ * ② 任务房验收卡 `org.agentteams.approval`（`runtime:"task"` +
+ *    `reply_format:"task_review"`）的 `context_id` —— 1.3.1 唯一真实的
+ *    Matrix 侧 submission 绑定（`task_review_card.go`）。
+ * 1.3.1 的 `ATTENTION_*` 事件 content 只有 body/mentions 等标准字段，
+ * `org.agentteams.run` 的 confirmation 块也只带 confirmation_id，没有
+ * submission 字段；因此多数 ATTENTION 消息返回 undefined（不伪造）。 */
+export function attentionSubmissionIdFromContent(
+  content: Record<string, unknown> | null | undefined,
+): string | undefined {
+  if (!content || typeof content !== "object") return undefined;
+  const direct =
+    cleanSubmissionId(content.submissionId) ??
+    cleanSubmissionId(content.submission_id);
+  if (direct) return direct;
+  const approval = content["org.agentteams.approval"];
+  if (approval && typeof approval === "object") {
+    const marker = approval as Record<string, unknown>;
+    if (marker.runtime === "task" && marker.reply_format === "task_review") {
+      return cleanSubmissionId(marker.context_id);
+    }
+  }
+  return undefined;
+}
+
 export function parseAttentionMessage(
   body: string | null | undefined,
+  submissionId?: string | null,
 ): AttentionParseResult | null {
   if (!body) return null;
   const m = ATTENTION_RE.exec(body);
   if (!m) return null;
-  return { kind: m[1], taskId: m[2], question: m[3].trim() };
+  // 显式传入的 content 绑定优先；正文 `submissionId=` 次之。
+  const bound =
+    cleanSubmissionId(submissionId) ?? parseAttentionSubmissionId(body);
+  return {
+    kind: m[1],
+    taskId: m[2],
+    question: m[3].trim(),
+    ...(bound ? { submissionId: bound } : {}),
+  };
 }
 
 /** 待处理 kind 口径（attention 30s 轮询与房间消息同一规则）：
- * 有 question = 干预（要人判断内容），无 question = 审批（二态裁决）。 */
+ * - rawKind 为 `APPROVAL`/`approval`（Controller attention 的 approval
+ *   记录或 `ATTENTION_APPROVAL` 前缀）→ 直接 approval（权威信号，不再依赖
+ *   问句文案；Controller 改验收问句也不会误判成 intervention）；
+ * - 其余 kind 沿用：绑定 submissionId / 固定验收问句 → approval；
+ *   有 question = 干预（要人判断内容），无 question = 审批（二态裁决）。 */
 export function attentionPendingKind(
   question: string | null | undefined,
   submissionId?: string | null,
+  rawKind?: string | null,
 ): "intervention" | "approval" {
+  if (typeof rawKind === "string" && rawKind.trim().toUpperCase() === "APPROVAL") {
+    return "approval";
+  }
   if (isTaskReviewAttention({ question, submissionId })) return "approval";
   return question ? "intervention" : "approval";
 }
@@ -59,6 +127,36 @@ export function isTaskReviewAttention(value: {
     return true;
   }
   return /^请确认是否允许队长验收/.test((value.question || "").trim());
+}
+
+/**
+ * canonical attention 覆盖的 room_message 影子 id。
+ *
+ * attention 30s 轮询项是规范源（带 options/expiresAt/绑定 submission）；
+ * 房间消息产生的待办只是影子。影子 kind 由 `attentionPendingKind` 从问句
+ * /绑定启发式得出——Controller 改验收文案后，同 taskId 的 room 影子可能
+ * 被判成 intervention，而 canonical 项是 approval。因此只要同一 taskId
+ * 存在 canonical attention 项（无论 kind）就应 expire 影子，避免误判与
+ * 双计；不同 taskId 的影子不受影响。
+ */
+export function roomMessageShadowIds(
+  items: ReadonlyArray<Pick<PendingItem, "id" | "source" | "kind" | "taskId">>,
+  canonicalTaskIds: Iterable<string>,
+): string[] {
+  const canonical = new Set<string>();
+  for (const id of canonicalTaskIds) {
+    if (typeof id === "string" && id) canonical.add(id);
+  }
+  return items
+    .filter(
+      (p) =>
+        p.source === "room_message" &&
+        (p.kind === "intervention" || p.kind === "approval") &&
+        typeof p.taskId === "string" &&
+        p.taskId.length > 0 &&
+        canonical.has(p.taskId),
+    )
+    .map((p) => p.id);
 }
 
 // ── ② 选项识别（intervention-heuristic 移植，裸 id）────────────────

@@ -359,6 +359,32 @@ def room_message_has_custom_content(content: Any) -> bool:
     return any(str(key) not in _ROOM_MESSAGE_STANDARD_KEYS for key in content)
 
 
+def room_message_attention_submission_id(content: Any) -> Optional[str]:
+    """一条消息携带的 submission 绑定（纯函数，可单测；没有 → None）。
+
+    AgentTeams 1.3.1 的 ``ATTENTION_*`` 事件 content 只有 body/mentions 等
+    标准字段，不带 submission；唯一真实的 Matrix 侧绑定是任务房验收卡
+    （``org.agentteams.approval``，runtime=task + reply_format=task_review）
+    的 ``context_id``。另接受扩展的 ``submission_id``/``submissionId`` 键。
+    缺席返回 None——绝不从正文猜测（正文 ``submissionId=`` 由前端解析）。
+    """
+    if not isinstance(content, dict):
+        return None
+    for key in ("submission_id", "submissionId"):
+        value = content.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    approval = content.get("org.agentteams.approval")
+    if isinstance(approval, dict) and (
+        approval.get("runtime") == "task"
+        and approval.get("reply_format") == "task_review"
+    ):
+        value = approval.get("context_id")
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
 async def _broadcast(event: Dict[str, Any]) -> None:
     if debug_enabled():
         logger.debug(
@@ -1033,6 +1059,11 @@ async def _run() -> None:
                                 if content.get("format")
                                 == "org.matrix.custom.html"
                                 else None,
+                                # 验收绑定（可用时）：ATTENTION_* 事件 1.3.1
+                                # 不带；验收卡带 org.agentteams.approval.context_id。
+                                "submission_id": room_message_attention_submission_id(
+                                    content
+                                ),
                                 # 带自定义 marker 的消息不走最小载荷直合
                                 # （见 room_message_has_custom_content）。
                                 "custom": room_message_has_custom_content(content),

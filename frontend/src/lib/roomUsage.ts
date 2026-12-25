@@ -57,6 +57,24 @@ export const WORKER_SLICE_COLORS = [
   "#a855f7",
 ];
 
+/**
+ * 单个 slice 的唯一取色来源：饼图（`pieGradient`）与图例共用，禁止各自算色。
+ * - 未归属：固定灰 `UNATTRIBUTED_COLOR`，与序号无关；
+ * - 前 N 个 Worker：按 `WORKER_SLICE_COLORS` 顺序取色（序号 = slices 下标）；
+ * - 超出调色板：继续按同一序号用黄金角生成 HSL，不取模复用前 N 色，
+ *   因此 >6 Worker 时第 7 个起图例与扇区一一对应且互不重复。
+ */
+export function sliceColor(
+  slice: Pick<WorkerSlice, "unattributed">,
+  index: number,
+): string {
+  if (slice.unattributed) return UNATTRIBUTED_COLOR;
+  const fixed = WORKER_SLICE_COLORS[index];
+  if (fixed) return fixed;
+  const hue = ((index * 137.5) % 360).toFixed(1);
+  return `hsl(${hue} 65% 48%)`;
+}
+
 function isNonNegativeInt(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
@@ -192,9 +210,7 @@ export function pieGradient(slices: WorkerSlice[]): string {
   slices.forEach((slice, index) => {
     const start = end;
     end += slice.percent;
-    const color = slice.unattributed
-      ? UNATTRIBUTED_COLOR
-      : WORKER_SLICE_COLORS[index] || `hsl(${(index * 137.5).toFixed(1)} 65% 48%)`;
+    const color = sliceColor(slice, index);
     parts.push(`${color} ${start.toFixed(3)}% ${end.toFixed(3)}%`);
   });
   return `conic-gradient(${parts.join(",")})`;
