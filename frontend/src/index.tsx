@@ -58,11 +58,13 @@ function SidebarApprovalIcon() {
   // 60s 兜底轮询：覆盖「插件 tab 不活跃、无任何消费方在跑」的死角
   // （usePoller 内置 !document.hidden 暂停）。成本 4 拨/分 → 1 拨/分；
   // 活跃期新鲜度由上面订阅路径保证（≤15s，无额外拨号）。
-  const backstop = hostReact.useCallback(async () => {
+  const backstop = hostReact.useCallback(async (): Promise<boolean> => {
     try {
       await fetchRoomApprovals(30); // 成功即自动 publish（api 内）
+      return true;
     } catch {
-      /* 未登录/后端不可达 → 静默 */
+      /* 未登录/后端不可达 → 静默；false 交给 usePoller 退避（F11）。 */
+      return false;
     }
   }, []);
   hostReact.useEffect(() => {

@@ -25,19 +25,21 @@ export function useConnectorVersion(intervalMs = 60_000): string {
     },
     [],
   );
-  const load = React.useCallback(() => {
-    void requestJson("/agentteams-proxy/health")
-      .then((d) => {
-        const ver = (d as { version?: string })?.version;
-        if (mountedRef.current && ver) setV(ver);
-      })
-      .catch(() => {
-        /* 后端不可达（未起/重启中）：保留上次值——调用方回退构建期版本 */
-      });
+  const load = React.useCallback(async (): Promise<boolean> => {
+    try {
+      const d = await requestJson("/agentteams-proxy/health");
+      const ver = (d as { version?: string })?.version;
+      if (mountedRef.current && ver) setV(ver);
+      return true;
+    } catch {
+      /* 后端不可达（未起/重启中）：保留上次值——调用方回退构建期版本；
+         返回 false 交给 usePoller 退避（审计 F11）。 */
+      return false;
+    }
   }, []);
   // 首渲立即拉一次（保持原「挂载即拉」语义；poller 首 tick 要等一个间隔）。
   React.useEffect(() => {
-    load();
+    void load();
   }, [load]);
   // R4（16.23）：裸 setInterval → usePoller——后台 tab（document.hidden）
   // 不再每 60s 拨 /health；visibility 门控 + 回前台 catch-up 补跑均内置。

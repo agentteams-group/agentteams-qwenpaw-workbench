@@ -8,6 +8,7 @@ import type * as ReactNS from "react";
 import { fetchManagerAvatarBlob } from "./api/domains/managerAvatar";
 import { fetchTeamAvatarBlob } from "./api/domains/teamAvatar";
 import { fetchWorkerAvatarBlob } from "./api/domains/workerAvatar";
+import { ObjectUrlPool } from "./lib/objectUrlPool";
 
 export type SharedAvatarKind = "worker" | "team" | "manager";
 
@@ -16,9 +17,16 @@ const React: typeof ReactNS = host.React;
 
 const CHANGED_EVENT = "agentteams-avatar-changed";
 const CACHE_CAP = 300;
-/** Cache key = "<kind>:<name>" so Worker and Team namespaces never collide. */
-const cache = new Map<string, string | null>();
-const inflight = new Map<string, Promise<string | null>>();
+// 缓存/在飞/引用计数/LRU 统一交给 ObjectUrlPool（审计 P2-8）：
+// - 旧版按插入序 FIFO 淘汰，命中不刷新次序 → 常看的头像先被淘汰；
+// - 旧版淘汰/变更时立即 revokeObjectURL，而挂载组件的 src 可能仍指向它
+//   → 裂图。现在由池按引用计数延迟回收（见 lib/objectUrlPool.ts）。
+const pool = new ObjectUrlPool({
+  capacity: CACHE_CAP,
+  revoke: (url) => URL.revokeObjectURL(url),
+});
+// key → 失效版本：notifyAvatarChanged 递增；旧在飞请求结果不再写缓存，
+// 且已创建的 objectURL 立即回收（避免一次更新泄漏一个 URL）。
 const generations = new Map<string, number>();
 
 // 头像 GET 限并发：管理页刷新时 12 个 team/worker 头像（未设置 = 404）同时
@@ -54,28 +62,17 @@ function generationOf(key: string): number {
   return generations.get(key) || 0;
 }
 
-/** Drop one cache entry and release its object URL, if it had one. */
-function release(key: string): void {
-  const existing = cache.get(key);
-  if (typeof existing === "string") URL.revokeObjectURL(existing);
-  cache.delete(key);
-}
-
-function remember(key: string, url: string | null): void {
-  if (cache.has(key)) release(key);
-  if (cache.size >= CACHE_CAP) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) release(oldest);
-  }
-  cache.set(key, url);
-}
-
+/**
+ * 拉一张共享头像并转 objectURL。
+ * 返回 null = 确定没有（404）→ 池缓存缺席避免重复打；undefined = 失败/已失效
+ * → 不写缓存，下次可重试（或已由新 generation 接管）。
+ */
 async function fetchShared(
   kind: SharedAvatarKind,
   name: string,
   key: string,
   at: number,
-): Promise<string | null> {
+): Promise<string | null | undefined> {
   await acquireAvatarSlot();
   try {
     const blob =
@@ -85,45 +82,29 @@ async function fetchShared(
           ? await fetchManagerAvatarBlob(name)
           : await fetchWorkerAvatarBlob(name);
     if (!blob) {
-      if (generationOf(key) === at) remember(key, null);
-      return null;
+      return generationOf(key) === at ? null : undefined;
     }
     const url = URL.createObjectURL(blob);
-    // A newer generation superseded this fetch: drop the result and release
-    // its object URL instead of caching a stale image.
+    // 期间发生了失效（头像已更新）：丢弃结果并立即释放 URL。
     if (generationOf(key) !== at) {
       URL.revokeObjectURL(url);
-      return null;
+      return undefined;
     }
-    remember(key, url);
     return url;
   } catch {
     /* endpoint missing/network failure → fallback at call site */
-    return null;
+    return undefined;
   } finally {
     releaseAvatarSlot();
   }
-}
-
-function loadShared(
-  kind: SharedAvatarKind,
-  name: string,
-  key: string,
-  at: number,
-): Promise<string | null> {
-  const pending = fetchShared(kind, name, key, at);
-  pending.finally(() => {
-    if (inflight.get(key) === pending) inflight.delete(key);
-  });
-  return pending;
 }
 
 /** Invalidate one shared avatar and notify its subscribers. */
 export function notifyAvatarChanged(kind: SharedAvatarKind, name: string): void {
   const key = keyOf(kind, name);
   generations.set(key, generationOf(key) + 1);
-  release(key);
-  inflight.delete(key);
+  // 移出缓存并在飞作废；仍在显示旧 URL 的组件由池延迟到 release 再回收。
+  pool.invalidate(key);
   window.dispatchEvent(
     new CustomEvent(CHANGED_EVENT, { detail: { kind, name } }),
   );
@@ -150,7 +131,7 @@ export function useSharedAvatar(
   const [tick, setTick] = React.useState(0);
   const [src, setSrc] = React.useState<string | undefined>(() => {
     if (!key) return undefined;
-    return cache.get(key) || undefined;
+    return pool.peek(key) ?? undefined;
   });
 
   React.useEffect(() => {
@@ -171,23 +152,32 @@ export function useSharedAvatar(
       setSrc(undefined);
       return;
     }
-    if (cache.has(key)) {
-      setSrc(cache.get(key) || undefined);
+    const hit = pool.get(key);
+    if (hit !== undefined) {
+      if (hit) {
+        // 命中缓存：持有它，卸载/换图时释放（淘汰保护）。
+        pool.retain(hit);
+        setSrc(hit);
+        return () => pool.release(hit);
+      }
+      setSrc(undefined);
       return;
     }
     setSrc(undefined);
     let alive = true;
+    let held: string | undefined;
     const at = generationOf(key);
-    let pending = inflight.get(key);
-    if (!pending) {
-      pending = loadShared(kind, name, key, at);
-      inflight.set(key, pending);
-    }
-    void pending.then((url) => {
-      if (alive) setSrc(url || undefined);
-    });
+    void pool
+      .acquire(key, () => fetchShared(kind, name, key, at))
+      .then((url) => {
+        if (!alive || typeof url !== "string" || !url) return;
+        held = url;
+        pool.retain(url);
+        setSrc(url);
+      });
     return () => {
       alive = false;
+      if (held) pool.release(held);
     };
   }, [key, name, kind, tick]);
 

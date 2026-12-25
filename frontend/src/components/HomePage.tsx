@@ -139,7 +139,7 @@ function HomePage(props: HomePageProps) {
   const [approvals, setApprovals] = React.useState<RoomApproval[]>([]);
   const [approvalBusy, setApprovalBusy] = React.useState<string>("");
 
-  const refreshApprovals = React.useCallback(async () => {
+  const refreshApprovals = React.useCallback(async (): Promise<boolean> => {
     try {
       const items = await fetchRoomApprovals(30);
       // 内容 diff 门——无变化复用 prev 引用
@@ -147,8 +147,10 @@ function HomePage(props: HomePageProps) {
       setApprovals((prev) =>
         JSON.stringify(prev) === JSON.stringify(items) ? prev : items,
       );
+      return true;
     } catch {
-      /* 未登录 Matrix 时保持现状 */
+      /* 未登录 Matrix 时保持现状；返回 false 让 usePoller 计入退避（F11） */
+      return false;
     }
   }, []);
 
@@ -247,18 +249,19 @@ function HomePage(props: HomePageProps) {
   // 本卡同批漏修，14.33 补平）。指纹=ranks JSON。
   const SG_FAST_MS = 1000;
   const SG_SLOW_MS = 5000;
-  // 连续失败（如 AT 1.3.1 sglang 未启用 → 502）退到慢档：1s 快档会在失败时
-  // 持续每 ~2.5s 重打一次，白占一条浏览器连接（与鉴权/admin 抢连接）。
+  // 连续失败（如 AT 1.3.1 sglang 未启用 → 502）由 usePoller 的共享退避
+  // 拉长（失败返回 false → 1s×2^n，封顶 15s），不再自行切档——此前手工
+  // 15s 慢档正是「usePoller 失败退避没接线」的旁证（审计 F11）。
   const SG_FAIL_MS = 15000;
   const sgCadenceRef = React.useRef(SG_FAST_MS);
   const sgStableRef = React.useRef(0);
   const sgRanksRef = React.useRef<SglangRank[] | null>(null);
-  const pullSglang = React.useCallback(async () => {
+  const pullSglang = React.useCallback(async (): Promise<boolean> => {
     // 关闭后在飞请求不写状态（原 cancelled flag 语义）。
-    if (!sglangEnabledRef.current || !sglangAliveRef.current) return;
+    if (!sglangEnabledRef.current || !sglangAliveRef.current) return true;
     try {
       const d = await fetchSglangLoads();
-      if (!sglangAliveRef.current) return;
+      if (!sglangAliveRef.current) return true;
       const ranks = d.ranks || [];
       // 脉冲点每轮必刷（独立于下方 diff 门——空闲数值不变时
       // 也 ping，刷新可感知）。
@@ -275,10 +278,10 @@ function HomePage(props: HomePageProps) {
         sgStableRef.current += 1;
         if (sgStableRef.current >= 2) sgCadenceRef.current = SG_SLOW_MS;
       }
+      return true;
     } catch {
-      /* 404/网络失败 → 保持未加载；连续失败退到慢档，别持续重打。 */
-      sgStableRef.current += 1;
-      if (sgStableRef.current >= 2) sgCadenceRef.current = SG_FAIL_MS;
+      /* 404/网络失败 → 保持未加载；返回 false 交给 usePoller 退避。 */
+      return false;
     }
   }, []);
   // 首拉（enabled 门走 ref 不进 deps——假→真切换由 usePoller 的 poke 覆盖，
@@ -294,6 +297,8 @@ function HomePage(props: HomePageProps) {
     intervalMs: () => sgCadenceRef.current,
     active: homeActive && sglangEnabled,
     minPokeMs: 800,
+    // 失败退避封顶 15s（1s→2s→4s→8s→15s；恢复成功即回快档）。
+    backoffMaxMs: SG_FAIL_MS,
   });
 
   const stats = workflowStats(workflowEvents);

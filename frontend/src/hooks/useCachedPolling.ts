@@ -83,31 +83,43 @@ export function useCachedPolling<T>(
     }
   }, []);
 
-  const run = React.useCallback(
-    async (force?: boolean) => {
-      if (inflightRef.current) return; // 重叠跳轮（不排队、不双发）
+  // 返回 true=本轮成功/跳过（不改变退避），false=本轮失败（交给 usePoller
+  // 计数退避，审计 F11）。fetcher 抛错或返回 null/undefined 都算失败——但
+  // 仍保留旧值、不冒泡 UI 错误（原语义不变）。
+  const runCore = React.useCallback(
+    async (force?: boolean): Promise<boolean> => {
+      if (inflightRef.current) return true; // 重叠跳轮（不排队、不双发）
       if (
         optsRef.current.gateOnVisibility &&
         document.visibilityState !== "visible"
       ) {
-        return;
+        return true;
       }
       inflightRef.current = true;
       try {
         const value = await optsRef.current.fetcher(force);
-        if (value === null || value === undefined) return; // 失败保旧值
+        if (value === null || value === undefined) return false; // 失败保旧值
         const prev = dataRef.current;
         const su = optsRef.current.shouldUpdate;
         const updated = su ? su(prev, value) : !sameSnapshot(prev, value);
         if (updated) applyData(value);
         optsRef.current.onFetched?.(value, updated);
+        return true;
       } catch {
-        /* 取数异常静默保旧值（数据面降级，不冒泡 UI 报错）。 */
+        /* 取数异常静默保旧值（数据面降级，不冒泡 UI 报错），但向上报失败。 */
+        return false;
       } finally {
         inflightRef.current = false;
       }
     },
     [applyData],
+  );
+  // 对外的 refresh 仍返回 Promise<void>（调用方 `void refresh()` 语义不变）。
+  const run = React.useCallback(
+    async (force?: boolean): Promise<void> => {
+      await runCore(force);
+    },
+    [runCore],
   );
 
   const reset = React.useCallback(() => {
@@ -124,12 +136,13 @@ export function useCachedPolling<T>(
     } else {
       reset();
     }
-    if (activeRef.current) void run(false);
+    if (activeRef.current) void runCore(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run, reset, opts.resetKey]);
+  }, [runCore, reset, opts.resetKey]);
 
   usePoller({
-    fn: () => void run(false),
+    // 直接返回成功/失败布尔 → 失败时 usePoller 按 2× 退避（封顶 backoffMax）。
+    fn: () => runCore(false),
     intervalMs: opts.intervalMs,
     active: opts.active,
     minPokeMs: opts.minPokeMs,

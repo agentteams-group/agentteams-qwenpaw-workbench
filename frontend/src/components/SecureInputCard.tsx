@@ -1,6 +1,7 @@
 import type * as ReactNS from "react";
 import { useT } from "../i18n";
 import { useThemeColors } from "../theme";
+import { usePoller } from "../usePoller";
 import { ShieldIcon } from "./icons";
 import {
   cancelSecureInput,
@@ -297,7 +298,16 @@ export function SecureInputCard({
   const [secret, setSecret] = React.useState("");
   const [busy, setBusy] = React.useState(false);
 
-  const load = React.useCallback(async () => {
+  // 轮询调度（审计 P2-7）：旧 setInterval → usePoller。load 返回布尔供
+  // 失败退避（F11）；同拍去重（in-flight 门）+ 首拉后 1s 内跳过 poke，
+  // 避免「首拉 effect」与「active 假→真 poke」双发。
+  const SECURE_INPUT_POLL_MS = 5000;
+  const loadingRef = React.useRef(false);
+  const lastLoadAtRef = React.useRef(0);
+  const load = React.useCallback(async (): Promise<boolean> => {
+    if (loadingRef.current) return true;
+    loadingRef.current = true;
+    lastLoadAtRef.current = Date.now();
     try {
       const next = await getSecureInput(id);
       if (
@@ -309,10 +319,11 @@ export function SecureInputCard({
       ) {
         setData(null);
         setError(tr("当前账号无权填写。"));
-        return;
+        return true; // 确定性结果（非瞬时失败），不触发退避
       }
       setData(next);
       setError("");
+      return true;
     } catch (e) {
       const status = httpErrorStatus(e);
       if (status === 410) {
@@ -322,6 +333,9 @@ export function SecureInputCard({
       } else {
         setError(tr("暂时无法读取安全申请，请检查登录和服务版本。"));
       }
+      return false;
+    } finally {
+      loadingRef.current = false;
     }
   }, [id, myUserId, tr]);
 
@@ -329,15 +343,16 @@ export function SecureInputCard({
     void load();
   }, [load]);
 
-  React.useEffect(() => {
-    if (!data || !["pending", "processing"].includes(data.status)) return;
-    const timer = window.setInterval(() => {
-      // 后台标签页不轮询（回到前台后下一次 tick 自然补拉）。
-      if (typeof document !== "undefined" && document.hidden) return;
-      void load();
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [data, load]);
+  const pollActive = !!data && ["pending", "processing"].includes(data.status);
+  usePoller({
+    fn: () => {
+      if (Date.now() - lastLoadAtRef.current < 1000) return true;
+      return load();
+    },
+    intervalMs: SECURE_INPUT_POLL_MS,
+    active: pollActive,
+    minPokeMs: SECURE_INPUT_POLL_MS / 2,
+  });
 
   const reportResult = async (result: SecureInputRequest) => {
     // 回执正文是跨客户端协议（Dashboard #420 同款中文串）：不随界面语言

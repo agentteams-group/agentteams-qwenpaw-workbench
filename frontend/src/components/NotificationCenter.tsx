@@ -173,7 +173,8 @@ function NotificationCenter(props: {
     }
   }, []);
 
-  const load = React.useCallback(async () => {
+  const load = React.useCallback(async (): Promise<boolean> => {
+    let ok = true;
     try {
       const page = await fetchInboxEvents({
         limit: 50,
@@ -185,12 +186,15 @@ function NotificationCenter(props: {
       setError("");
       onUnreadCount?.(page.unread_count ?? 0);
     } catch (e) {
+      ok = false;
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
     void loadMentions(true);
     void loadApprovals();
+    // false → usePoller 计失败并退避（审计 F11；仍保旧值/展示错误）。
+    return ok;
   }, [unreadOnly, onUnreadCount, loadMentions, loadApprovals]);
 
   // 手动刷新必穿透 30s inbox 缓存（["inbox"]）——统一走 useForceReload

@@ -379,8 +379,9 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // 必新对象，登录态却几乎不变，无条件 set 会让 3400 行本组件每 30s
   // 空转重渲一次。
   const authPollerFn = React.useCallback(async () => {
+    // fetchAuthStatus 失败原样抛 → usePoller 计失败并退避；不 setState =
+    // 保留旧横幅（不因瞬时抖动闪变）。成功才走值门更新。
     const s = await fetchAuthStatus();
-    if (!s) return; // 取数失败保旧值（横幅状态不因瞬时抖动闪变）
     setAuthStatus((prev) => {
       const same =
         prev !== null &&

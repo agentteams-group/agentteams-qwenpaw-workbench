@@ -23,6 +23,7 @@ import {
 } from "../lib/chatContext";
 import { useT } from "../i18n";
 import { useThemeColors } from "../theme";
+import { usePoller } from "../usePoller";
 import { UsersIcon } from "./icons";
 
 const host = window.QwenPaw.host;
@@ -102,17 +103,17 @@ export default function RoomContextUsage({
   const rowsRef = React.useRef<Row[]>([]);
   rowsRef.current = rows;
 
+  // 返回 true=至少一路成功/跳过，false=全部失败（交给 usePoller 退避，F11）。
   const loadUsages = React.useCallback(
-    async (agents: RoomAgentIdentity[], gen: number) => {
-      if (!roomId || agents.length === 0) return;
+    async (agents: RoomAgentIdentity[], gen: number): Promise<boolean> => {
+      if (!roomId || agents.length === 0) return true;
+      let okCount = 0;
       const results = await Promise.all(
         agents.map(async (agent): Promise<Row> => {
           try {
-            return {
-              agent,
-              usage: await fetchChatContext(roomId, agent.id),
-              error: "",
-            };
+            const usage = await fetchChatContext(roomId, agent.id);
+            okCount += 1;
+            return { agent, usage, error: "" };
           } catch (e) {
             return {
               agent,
@@ -122,8 +123,9 @@ export default function RoomContextUsage({
           }
         }),
       );
-      if (gen !== genRef.current) return;
+      if (gen !== genRef.current) return true;
       setRows(results);
+      return okCount > 0;
     },
     [roomId],
   );
@@ -174,18 +176,19 @@ export default function RoomContextUsage({
   }, [sending, roomId, loadUsages]);
 
   const pending = rows.some((r) => contextNeedsPoll(r.usage?.status));
-  React.useEffect(() => {
-    if (!open || !pending) return;
-    const timer = window.setInterval(() => {
-      // 后台标签页不轮询（回到前台后下一次 tick 自然补拉）；与 RoomUsage 同口径。
-      if (typeof document !== "undefined" && document.hidden) return;
-      void loadUsages(
-        rowsRef.current.map((r) => r.agent),
-        genRef.current,
-      );
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [open, pending, loadUsages]);
+  // 排队/压缩中且面板可见时每 3s 轮询（旧 setInterval → usePoller，P2-7/
+  // F11）：打开（active 假→真）立即 poke 一次；后台暂停；全失败时退避。
+  const pollContext = React.useCallback(
+    () =>
+      loadUsages(rowsRef.current.map((r) => r.agent), genRef.current),
+    [loadUsages],
+  );
+  usePoller({
+    fn: pollContext,
+    intervalMs: 3000,
+    active: open && pending,
+    minPokeMs: 1500,
+  });
 
   const doCompact = async (agent: RoomAgentIdentity) => {
     setBusy(true);

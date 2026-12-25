@@ -300,31 +300,28 @@ export async function fetchControllerAuth(): Promise<ControllerAuthStatus> {
 }
 
 /** 30s 缓存（与 WorkbenchPageData 30s 轮询同节奏）——只缓存成功值：
- * 请求失败原样抛 → 下方 catch 返 null（不写缓存，下轮重试），
- * 语义与原实现逐字一致（端点不可用=连接器重载窗口）。 */
-export async function fetchAuthStatus(): Promise<AuthStatus | null> {
-  try {
-    return await cachedRequest(
-      "auth-status",
-      30_000,
-      async (etag?: string) => {
-        const { payload, response } = await requestJsonConditional(
-          "/agentteams-proxy/auth-status",
-          etag,
-          4000,
-        );
-        if (payload === NOT_MODIFIED) return NOT_MODIFIED;
-        return conditionalValue(
-          payload as AuthStatus,
-          response?.headers.get("etag") ?? null,
-        );
-      },
-      { tags: ["auth-status"] },
-    );
-  } catch {
-    // 端点不可用（连接器重载窗口）→ null=横幅不渲染，下轮再试。
-    return null;
-  }
+ * 请求失败原样抛（不写缓存，下轮重试）；唯一调用方是登录态轮询，失败由
+ * usePoller 计入退避并保留旧横幅状态（审计 F11：旧版 catch 吞成 null →
+ * 轮询永远按 30s 空转，无退避）。
+ * 端点不可用（连接器重载窗口）时调用方不 setState = 横幅不渲染/保旧值。 */
+export async function fetchAuthStatus(): Promise<AuthStatus> {
+  return cachedRequest(
+    "auth-status",
+    30_000,
+    async (etag?: string) => {
+      const { payload, response } = await requestJsonConditional(
+        "/agentteams-proxy/auth-status",
+        etag,
+        4000,
+      );
+      if (payload === NOT_MODIFIED) return NOT_MODIFIED;
+      return conditionalValue(
+        payload as AuthStatus,
+        response?.headers.get("etag") ?? null,
+      );
+    },
+    { tags: ["auth-status"] },
+  );
 }
 
 /** L1 管理员验证结果。 */

@@ -3,6 +3,9 @@
 // - 活跃门控（isActive：tab 激活 && 页面可见等，每轮判定）；
 // - 防堆积（await fn 完成再排下轮）；
 // - 失败退避（下轮间隔 = min(interval * factor^失败数, backoffMax)）；
+//   失败判定 = fn 抛错 **或显式返回 false**（返回 true/void 视为成功，
+//   重置失败计数）。显式 false 供「内部 catch 后保留旧值」的取数函数上报
+//   失败（审计 F11：旧版 fetch 内部吞错导致 failures 恒为 0，退避形同虚设）。
 // - 可见性暂停 + 恢复补跑（隐藏清定时器；可见且闲置 > catchUpMs 立即补一次）；
 // - 抖动（每轮间隔 ±jitterRatio，防多 poller 同刻同步打点）。
 //
@@ -17,7 +20,8 @@ const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;
 
 interface PollerOptions {
-  fn: () => void | Promise<void>;
+  /** 返回 false 表示本轮失败（计入退避）；true/void = 成功。 */
+  fn: () => void | boolean | Promise<void | boolean>;
   /**
    * 基础轮询间隔。支持 getter（每轮实时读，
    * 自适应节奏——如监控卡「活跃快档/空闲慢档」）；数字=恒定（原语义）。
@@ -94,12 +98,14 @@ export function createPoller(opts: PollerOptions): Poller {
     }, delay);
   };
 
-  /** 执行 fn 并 await 其完成（防堆积）；成功清零失败计数，失败 +1。 */
+  /** 执行 fn 并 await 其完成（防堆积）；成功清零失败计数，失败 +1。
+   *  失败 = 抛错，或显式返回 false（内部 catch 保留旧值的取数函数用）。 */
   const runFn = async (): Promise<void> => {
     inFlight = true;
     try {
-      await opts.fn();
-      failures = 0;
+      const result = await opts.fn();
+      if (result === false) failures += 1;
+      else failures = 0;
     } catch {
       failures += 1;
     } finally {
@@ -190,7 +196,7 @@ export function createPoller(opts: PollerOptions): Poller {
  * 持有（避免闭包过期）。intervalMs/catchUpMs/backoffMaxMs 变化时重建。
  */
 export function usePoller(pollerOpts: {
-  fn: () => void | Promise<void>;
+  fn: () => void | boolean | Promise<void | boolean>;
   /** 数字=恒定（原语义）；getter=自适应节奏
    * （组件以 ref 持有档位，getter 须稳定引用——useCallback([])）。 */
   intervalMs: number | (() => number);

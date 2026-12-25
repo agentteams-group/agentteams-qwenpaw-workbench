@@ -30,6 +30,7 @@ import {
   type RoomUsagePayload,
 } from "../lib/roomUsage";
 import { useLang, useT } from "../i18n";
+import { usePoller } from "../usePoller";
 import { useThemeColors } from "../theme";
 import { ChartIcon, ClockIcon, RefreshIcon } from "./icons";
 
@@ -353,43 +354,46 @@ export default function RoomUsage({
     setOpen(false);
   }, [roomId]);
 
-  const load = React.useCallback(async () => {
-    if (!roomId) return;
+  // 返回 true=本轮成功/跳过，false=网络/5xx 失败（交给 usePoller 退避，F11）。
+  // 401/403 是确定性权限态（非瞬时故障）：仍展示中性说明，但不触发退避，
+  // 以便权限恢复后下一拍（10s）就能回正。
+  const load = React.useCallback(async (): Promise<boolean> => {
+    if (!roomId) return true;
     genRef.current += 1;
     const gen = genRef.current;
     setLoading(true);
     try {
       const res = await fetchRoomUsage(roomId);
-      if (gen !== genRef.current) return;
+      if (gen !== genRef.current) return true;
       setUsage(res);
       setFailure("none");
+      return true;
     } catch (e) {
-      if (gen !== genRef.current) return;
+      if (gen !== genRef.current) return true;
       const status = httpErrorStatus(e);
       if (status === 401 || status === 403) {
         // 登录失效/被移出房间：旧数据不再可信 → 清空并做中性权限说明。
         setUsage(null);
         setFailure(status === 401 ? "auth" : "forbidden");
-      } else {
-        // 网络/5xx：保留已有数据（若有），展示「刷新失败，将自动重试」。
-        setFailure("error");
+        return true;
       }
+      // 网络/5xx：保留已有数据（若有），展示「刷新失败，将自动重试」。
+      setFailure("error");
+      return false;
     } finally {
       if (gen === genRef.current) setLoading(false);
     }
   }, [roomId]);
 
-  // 按需 + 仅打开期间轮询：打开立即拉一次，之后每 10s；关闭/换房/卸载停。
-  React.useEffect(() => {
-    if (!open || !roomId) return;
-    void load();
-    const timer = window.setInterval(() => {
-      // 后台标签页不轮询（回到前台后下一次 tick 自然补拉）。
-      if (typeof document !== "undefined" && document.hidden) return;
-      void load();
-    }, ROOM_USAGE_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [open, roomId, load]);
+  // 按需 + 仅打开期间轮询（旧 setInterval → usePoller，审计 P2-7/F11）：
+  // 打开（active 假→真）由 usePoller poke 立即拉一次，之后每 10s；关闭/
+  // 换房/卸载停；后台标签页暂停、回前台按 catch-up 补拉；失败指数退避。
+  usePoller({
+    fn: load,
+    intervalMs: ROOM_USAGE_POLL_MS,
+    active: open && !!roomId,
+    minPokeMs: ROOM_USAGE_POLL_MS / 2,
+  });
 
   if (!roomId) return null;
 
