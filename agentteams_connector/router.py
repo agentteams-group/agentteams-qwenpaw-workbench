@@ -28,6 +28,8 @@ Frontend plugin fetches these same-origin endpoints (no CORS):
 - ``GET /agentteams-proxy/millforge/builds`` / ``.../injections`` 编译/注入历史
 - ``GET/PUT/DELETE /agentteams-proxy/storage/chat/{room_id}`` 聊天消息 SQLite 读写（cache/chat.db，永久保留 + 2GB 房间 LRU）
 - ``GET /agentteams-proxy/storage/state`` / ``POST …/storage/prune`` 缓存容量状态/整理
+- ``GET /agentteams-proxy/chat/usage?room_id=`` 房间会话 Token 用量（Matrix 身份；无数据 → ``{available:false}``）
+- ``GET /agentteams-proxy/avatars/presets?kind=human|agent`` 头像预设目录 + ``GET …/presets/{id}`` 预设 PNG（Matrix 身份；缓存+ETag）
 - ``{METHOD}/{agentteams-proxy}/{matrix|controller}/{path}`` forwarded
 
 Auto-failover: addresses are ordered lists (LAN first, WAN second). Every
@@ -581,6 +583,7 @@ from .router_parse import (  # noqa: E402
 from .routers import (  # noqa: E402
     admin_api,
     approval_api,
+    avatar_presets_api,
     cluster_info_api,
     coding_cli_latest_api,
     config_api,
@@ -589,6 +592,7 @@ from .routers import (  # noqa: E402
     live_api,
     matrix_api,
     node_version_api,
+    room_usage_api,
     status_api,
     storage_api,
     sync_api,
@@ -686,6 +690,12 @@ def build_router() -> APIRouter:
     # 插件存储域（聊天缓存磁盘化：/storage/chat 读写 + state/prune。
     # 前端 chatCache 适配器唯一数据面；固定路径，须在 catch-all 之前）。
     router.include_router(storage_api.build_storage_router())
+    # 房间 Token 用量（Controller 1.3.1 /chat/usage；Matrix 身份；404 →
+    # {available:false} 中性降级。固定路径，须在 catch-all 之前）。
+    router.include_router(room_usage_api.build_room_usage_router())
+    # 头像预设目录 + 预设 PNG（Controller 1.3.1 /avatars/presets*；Matrix
+    # 身份；目录/Png 强制校验 + 缓存。固定路径，须在 catch-all 之前）。
+    router.include_router(avatar_presets_api.build_avatar_presets_router())
     # catch-all 域装配最后（/{target}/{path:path} 位于该域尾部）。
     router.include_router(approval_api.build_approval_router(_kb_shared))
     # 条件请求缓存层（批次 4）：全部 GET 路由统一包 ETag/Last-Modified →
