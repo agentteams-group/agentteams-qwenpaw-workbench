@@ -63,6 +63,10 @@
 import { controllerRequest, httpErrorStatus } from "../shared";
 import { fetchFile, resolvePluginUrl } from "./chat";
 import { FileEtagCache, readFileThroughCache } from "../../lib/fileEtagCache";
+import {
+  assertAgentExportsWritable,
+  isAgentExportsPath,
+} from "../../lib/agentExports";
 
 const V1 = "/agentteams-proxy/controller/api/v1";
 
@@ -503,19 +507,34 @@ export async function readFileText(
   };
 }
 
+/** writeFileSync 选项（字符串形态 = ifMatch，向后兼容）。 */
+export interface WriteFileOptions {
+  /** If-Match（乐观并发；不匹配 → 412）。 */
+  ifMatch?: string;
+  /** If-None-Match:*（create-only；已存在 → 412；#428 复制/移动）。 */
+  createOnly?: boolean;
+}
+
 /** 写文件（PUT /humans/{name}/files/{path}；body = 原始字节，
  * Content-Type: application/octet-stream）。ifMatch = If-Match（乐观并发；
- * 不匹配 → 412）；不带 ifMatch 的同名写 = 覆盖。 */
+ * 不匹配 → 412）；不带 ifMatch 的同名写 = 覆盖。`.agent-exports` 只读：
+ * 写入前 fail-closed 抛 AgentExportsReadOnlyError。 */
 export async function writeFileSync(
   humanName: string,
   path: string,
   content: Blob | string,
-  ifMatch?: string,
+  ifMatchOrOptions?: string | WriteFileOptions,
 ): Promise<{ path: string; size: number; etag: string }> {
+  assertAgentExportsWritable(path);
+  const opts: WriteFileOptions =
+    typeof ifMatchOrOptions === "string"
+      ? { ifMatch: ifMatchOrOptions }
+      : ifMatchOrOptions ?? {};
   const url = humanFileApiPath(humanName, path);
   const body = typeof content === "string" ? new Blob([content]) : content;
   const headers: Record<string, string> = { "Content-Type": "application/octet-stream" };
-  if (ifMatch) headers["If-Match"] = ifMatch;
+  if (opts.createOnly) headers["If-None-Match"] = "*";
+  if (opts.ifMatch) headers["If-Match"] = opts.ifMatch;
   const init: RequestInit = { method: "PUT", headers, body };
   const resp0 = await fetchFile(url, resolvePluginUrl(url), init);
   // 3xx 兜底：init 原样透传 = method-preserving（写不得降级成 GET）。
@@ -534,17 +553,23 @@ export async function writeFileSync(
   };
 }
 
-/** 删除文件（DELETE /humans/{name}/files/{path} → 回收站，返回 trashId）。 */
+/** 删除文件（DELETE /humans/{name}/files/{path} → 回收站，返回 trashId）。
+ * digest = X-File-SHA256（复制/移动校验后删除时必带；AT 一致性校验失败
+ * → 412，不删）。`.agent-exports` 只读：删除前 fail-closed。 */
 export async function deleteFile(
   humanName: string,
   path: string,
+  digest?: string,
 ): Promise<{ trashId: string }> {
+  assertAgentExportsWritable(path);
   const e = encPath(path);
   if (!e) throw new HumanFilesError(0, "空文件路径");
   try {
     const payload = (await controllerRequest(
       "DELETE",
       `${API(humanName, "files")}/${e}`,
+      undefined,
+      digest ? { "X-File-SHA256": digest } : undefined,
     )) as { trashId?: unknown } | null;
     return { trashId: typeof payload?.trashId === "string" ? payload.trashId : "" };
   } catch (e2) {
@@ -560,7 +585,12 @@ export async function listTrash(humanName: string): Promise<HumanTrashResponse> 
       API(humanName, "trash"),
     )) as Partial<HumanTrashResponse> | null;
     return {
-      entries: Array.isArray(payload?.entries) ? payload.entries : [],
+      // `.agent-exports` 回收站条目也不外露（只读区：不提供恢复/彻底删入口）。
+      entries: Array.isArray(payload?.entries)
+        ? payload.entries.filter(
+            (e) => !isAgentExportsPath(String(e.path ?? "").replace(/^files\//, "")),
+          )
+        : [],
     };
   } catch (e) {
     throw fromSharedError(e);
@@ -568,12 +598,15 @@ export async function listTrash(humanName: string): Promise<HumanTrashResponse> 
 }
 
 /** 恢复回收站条目（POST /humans/{name}/trash/{id}/restore → 200，body 忽略）。
- * overwrite = ?overwrite=1（仅 admin；目标路径已存在未指定 → 409）。 */
+ * overwrite = ?overwrite=1（仅 admin；目标路径已存在未指定 → 409）。
+ * path = 条目原路径（提供时对 `.agent-exports` 只读区 fail-closed）。 */
 export async function restoreTrash(
   humanName: string,
   id: string,
   overwrite = false,
+  path?: string,
 ): Promise<void> {
+  if (path) assertAgentExportsWritable(path);
   const q = overwrite ? "?overwrite=1" : "";
   try {
     await controllerRequest(
@@ -674,6 +707,7 @@ export async function presignUpload(
   humanName: string,
   path: string,
 ): Promise<PresignUploadResult> {
+  assertAgentExportsWritable(path);
   const e = encPath(path);
   if (!e) return { ok: false, status: 0, message: "空文件路径" };
   const url = `${BASE(humanName, "files")}/${e}?presign=1`;
@@ -767,6 +801,7 @@ export async function commitUpload(
   humanName: string,
   path: string,
 ): Promise<{ path: string; size: number; etag: string }> {
+  assertAgentExportsWritable(path);
   const e = encPath(path);
   if (!e) throw new HumanFilesError(0, "空文件路径");
   const url = `${BASE(humanName, "files")}/${e}/commit`;
@@ -819,6 +854,8 @@ export async function uploadFile(
   file: File | Blob,
   fileName?: string,
 ): Promise<UploadFileResult> {
+  // `.agent-exports` 只读：预签名/直传/commit 任一路径都不得落入该前缀。
+  assertAgentExportsWritable(path);
   let r = await presignUpload(humanName, path);
   if (!r.ok) {
     if (shouldFallbackToDirect(r.status)) {

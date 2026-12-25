@@ -45,9 +45,10 @@ const DEFAULT_FILES = [
   // P2-8：task meta 写保护 403 hints 纯逻辑。
   "tests/secure-input-targeted.vitest.test.ts",
   "tests/task-meta-guard.vitest.test.ts",
-  // beta2 P2 文件切片：#429 受保护团队共享文件动作（管理员；纯逻辑 + API
-  // + SSR UI）。
+  // beta2 P2 文件切片：#429 受保护团队共享文件动作（管理员）+ #428 Agent
+  // 导出只读/复制移动校验（纯逻辑 + API + SSR UI）。
   "tests/team-file-actions.vitest.test.ts",
+  "tests/agent-exports.vitest.test.ts",
   // process-bar-ux.vitest.test.ts 需要 jsdom（@vitest-environment jsdom +
   // react-dom/client createRoot）——容器无 jsdom/happy-dom，本地 shim
   // 通道无法覆盖，如实记为门局限（可 CLI 显式指定文件试跑）。

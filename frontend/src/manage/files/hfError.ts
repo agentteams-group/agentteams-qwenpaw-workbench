@@ -8,12 +8,14 @@
  * 403 =「无权限」（前端不预判角色，服务端终裁）。
  */
 import { HumanFilesError } from "../../api";
+import { AgentExportsReadOnlyError } from "../../lib/agentExports";
 import { fmtBytes } from "./format";
 
 export type Tr = (s: string, v?: Record<string, string | number>) => string;
 
 /** 统一错误 → i18n 文案（按 status/code 分支；413 区分 size vs quota）。 */
 export function hfErrorText(e: unknown, tr: Tr): string {
+  if (e instanceof AgentExportsReadOnlyError) return tr("Agent 文件只读");
   if (e instanceof HumanFilesError) {
     // #1519 前端拦截：file.size > presign maxBytes（status=0，message=上限字节）。
     if (e.code === "max_bytes") {

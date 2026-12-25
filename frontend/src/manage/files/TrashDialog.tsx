@@ -178,7 +178,7 @@ export default function TrashDialog({
   const doRestore = (e: HumanTrashEntry): void => {
     void (async () => {
       try {
-        await restoreTrash(humanName, e.id);
+        await restoreTrash(humanName, e.id, false, e.path);
         antd.message.success(tr("已恢复"));
         afterMutate();
       } catch (err) {
@@ -191,7 +191,7 @@ export default function TrashDialog({
               cancelText: tr("取消"),
               onOk: async () => {
                 try {
-                  await restoreTrash(humanName, e.id, true);
+                  await restoreTrash(humanName, e.id, true, e.path);
                   antd.message.success(tr("已恢复"));
                   afterMutate();
                 } catch {
@@ -242,7 +242,7 @@ export default function TrashDialog({
         let failN = 0;
         for (const e of targets) {
           try {
-            await restoreTrash(humanName, e.id);
+            await restoreTrash(humanName, e.id, false, e.path);
             okN += 1;
           } catch {
             failN += 1;

@@ -929,4 +929,13 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
   "请求窗口已到期，Worker 镜像未回报健康报告（request {id}）": { en: "Request window expired; the Worker image did not report a health result (request {id})" },
   "原因：{r}": { en: "Reason: {r}" },
   "请求窗口至 {t}（harness 轮询周期 ≤30s）": { en: "Request window until {t} (harness polls every ≤30s)" },
+  // ── #428 Agent 导出只读区（`.agent-exports`）──
+  "Agent 文件": { en: "Agent files" },
+  "Agent 文件只读": { en: "Agent files are read-only" },
+  "Agent 导出的文件仅供查看，不能上传、移动或删除。": {
+    en: "Agent exports are view-only and cannot be uploaded, moved or deleted.",
+  },
+  "暂无 Agent 导出文件": { en: "No Agent exports yet" },
+  "无权限查看 Agent 文件": { en: "No permission to view Agent files" },
+  "Agent 文件加载失败": { en: "Failed to load Agent files" },
 };

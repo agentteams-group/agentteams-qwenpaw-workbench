@@ -252,11 +252,13 @@ export async function controllerRequest(
   method: "GET" | "POST" | "PUT" | "DELETE" | "PATCH",
   path: string,
   body?: Record<string, unknown>,
+  /** 额外请求头（如 DELETE 的 X-File-SHA256；#428）。 */
+  extraHeaders?: Record<string, string>,
 ): Promise<unknown> {
   const clean = path.replace(/^\/+/, "");
   return requestJson(`/agentteams-proxy/controller/api/v1/${clean}`, {
     method,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(extraHeaders ?? {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
 }

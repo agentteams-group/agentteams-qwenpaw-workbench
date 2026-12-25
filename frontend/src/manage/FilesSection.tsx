@@ -243,6 +243,7 @@ import {
 import { resolveTargetDir, targetDirLabel } from "./files/targetDir";
 import SyncSettingsModal from "./files/SyncSettingsModal";
 import TrashDialog from "./files/TrashDialog";
+import AgentExportsDialog from "./files/AgentExportsDialog";
 import UploadQueuePanel from "./files/UploadQueuePanel";
 import FileDropTarget from "./files/FileDropTarget";
 import {
@@ -258,6 +259,10 @@ import { formatQuotaValue } from "./files/quotaEdit";
 import { isEditableText } from "./files/textEdit";
 import { useCallerLevel } from "../hooks/useCallerLevel";
 import { canControlResources } from "../lib/resourceControl";
+import {
+  filterAgentExportsEntries,
+  isAgentExportsPath,
+} from "../lib/agentExports";
 import {
   collectDrop,
   snapshotDrop,
@@ -1576,9 +1581,10 @@ async function doRestore(
   isAdmin: boolean,
   onDone: () => void,
   tr: Tr,
+  path?: string,
 ): Promise<void> {
   try {
-    await restoreTrash(humanName, id);
+    await restoreTrash(humanName, id, false, path);
     antd.message.success(tr("已恢复"));
     onDone();
   } catch (e) {
@@ -1594,7 +1600,7 @@ async function doRestore(
         cancelText: tr("取消"),
         onOk: async () => {
           try {
-            await restoreTrash(humanName, id, true);
+            await restoreTrash(humanName, id, true, path);
             antd.message.success(tr("已恢复"));
             onDone();
           } catch (e2) {
@@ -4831,10 +4837,12 @@ function FilesToolbar({
   actions,
   narrow,
   onOpenSyncSettings,
+  onOpenAgentExports,
 }: SubProps & {
   actions: FilesActions;
   narrow: boolean;
   onOpenSyncSettings: () => void;
+  onOpenAgentExports: () => void;
 }) {
   const q = fs.quota;
   const hasLimit = q !== null && typeof q.quotaBytes === "number" && (q.quotaBytes ?? 0) > 0;
@@ -4983,6 +4991,14 @@ function FilesToolbar({
         ) : null}
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+        {/* #428：Agent 导出只读入口（默认个人列表隐藏 `.agent-exports`）。 */}
+        <ToolBarButton
+          t={t}
+          label={tr("Agent 文件")}
+          icon={<PageIcon size={16} />}
+          narrow={narrow}
+          onClick={onOpenAgentExports}
+        />
         <ToolBarButton
           t={t}
           label={tr("上传文件")}
@@ -5332,6 +5348,7 @@ function TrashDetail({ t, tr, nav, fs }: SubProps) {
         fs.reload({ silent: true });
       },
       tr,
+      entry.path,
     );
     setBusy("");
   };
@@ -5499,6 +5516,8 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
   const [trashError, setTrashError] = React.useState("");
   // F-V3-3：回收站弹窗（工具条按钮打开；关闭不刷新——数据由容器统一管）。
   const [trashDialogOpen, setTrashDialogOpen] = React.useState(false);
+  // #428：Agent 导出（`.agent-exports`）只读浏览入口（默认列表不显示）。
+  const [agentOpen, setAgentOpen] = React.useState(false);
   // files-dnd：详情抽屉目标（行 / 网格卡 / 树行「详情」；只读列表已有字段）。
   const [detailTarget, setDetailTarget] = React.useState<FileDetailTarget | null>(null);
   // F-V3-3：撤销条（软删成功且 trashId 非空；只保留最近一条；8s 自动消失）。
@@ -5610,7 +5629,11 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
       ]);
       if (req !== reqRef.current) return; // 过期响应（目录/身份已切换）
       if (ts.status === "fulfilled") {
-        setTrash(ts.value as HumanTrashEntry[]);
+        setTrash(
+          (ts.value as HumanTrashEntry[]).filter(
+            (e) => !isAgentExportsPath(normTrashPath(e.path)),
+          ),
+        );
         setTrashStatus("");
         setTrashError("");
       } else {
@@ -5623,7 +5646,9 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
         // 目录标签：已切目录（新请求在途）→ 丢弃，由新请求接管状态。
         const applied = dirGuard.applyResult(tag, lsValue);
         if (!applied) return;
-        setFiles(applied.entries);
+        // #428：默认个人列表隐藏 `.agent-exports`（只读 Agent 导出走
+        // 独立入口，不参与普通文件浏览/批量操作）。
+        setFiles(filterAgentExportsEntries(applied.entries, askedDir));
         setNextKey(applied.nextKey); // string=有下一页 / null=到底 / undefined=老控制器
         setLoadingMore(false);
         if (applied.paginated) setCanRecursive(true);
@@ -5722,7 +5747,7 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
           setSearchUnavailable(true);
           return;
         }
-        setSearchEntries(r.entries);
+        setSearchEntries(filterAgentExportsEntries(r.entries));
         setSearchNextKey(r.nextKey);
       })
       .catch((e: unknown) => {
@@ -5752,7 +5777,10 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
           cursor: searchNextKey,
         });
         if (req !== searchReqRef.current) return;
-        setSearchEntries((prev) => [...prev, ...r.entries]);
+        setSearchEntries((prev) => [
+          ...prev,
+          ...filterAgentExportsEntries(r.entries),
+        ]);
         setSearchNextKey(r.nextKey);
       } catch (e) {
         if (req === searchReqRef.current) antd.message.error(hfErrorText(e, tr));
@@ -6029,7 +6057,7 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
         cursor: nextKey,
       });
       if (req !== reqRef.current) return; // 过期响应（目录/视图已切换）
-      setFiles((prev) => [...prev, ...r.entries]);
+      setFiles((prev) => [...prev, ...filterAgentExportsEntries(r.entries)]);
       setNextKey(r.nextKey);
     } catch (e) {
       antd.message.error(hfErrorText(e, tr));
@@ -6520,6 +6548,7 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
             loadSync();
             setSyncModalOpen(true);
           }}
+          onOpenAgentExports={() => setAgentOpen(true)}
         />
         {/* 上传队列面板（工具条下方）：多选并发 ≤2、逐项状态 + 总进度 +
          * 失败重试；空队列不占版面，移动端（sheet 断点）默认折叠。 */}
@@ -6752,6 +6781,14 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
           trashError={trashError}
           onReload={(opts) => reload(opts)}
         />
+        {/* #428：Agent 导出只读浏览（`.agent-exports`；不提供写入口）。 */}
+        {agentOpen ? (
+          <AgentExportsDialog
+            open
+            humanName={humanName}
+            onClose={() => setAgentOpen(false)}
+          />
+        ) : null}
         {/* 第二批弹窗：重命名 / 移动到…（复制-删除；目录逐文件）。 */}
         {opDialog ? (
           <RenameMoveDialog

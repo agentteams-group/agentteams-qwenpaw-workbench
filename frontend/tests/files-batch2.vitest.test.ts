@@ -113,7 +113,8 @@ describe("runMove — 先写后删 / 失败保留原文件 / 回滚", () => {
     const events: string[] = [];
     const r = await runMove(deps(events), { from: "a.txt", to: "b.txt" });
     expect(r).toEqual({ ok: true, etag: "e2" });
-    expect(events).toEqual(["read:a.txt", "write:b.txt", "remove:a.txt"]);
+    // #428：删除前读回目标并比对 SHA-256。
+    expect(events).toEqual(["read:a.txt", "write:b.txt", "read:b.txt", "remove:a.txt"]);
   });
 
   it("写失败：原文件未动（不删）", async () => {
@@ -135,9 +136,55 @@ describe("runMove — 先写后删 / 失败保留原文件 / 回滚", () => {
     expect(events).toEqual([
       "read:a.txt",
       "write:b.txt",
+      "read:b.txt",
       "remove:a.txt",
       "remove:b.txt",
     ]);
+  });
+
+  it("#428 目标读回不一致：step=verify、原文件保留、不删源", async () => {
+    const events: string[] = [];
+    const r = await runMove(
+      {
+        read: async (p) => {
+          events.push(`read:${p}`);
+          // 目标读回内容与源不一致 → 校验失败。
+          return new Blob([p === "b.txt" ? "tampered" : "x"]);
+        },
+        write: async (p) => {
+          events.push(`write:${p}`);
+          return { etag: "e2" };
+        },
+        remove: async (p) => {
+          events.push(`remove:${p}`);
+        },
+      },
+      { from: "a.txt", to: "b.txt" },
+    );
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.step).toBe("verify");
+      expect(String(r.error)).toContain("校验失败");
+    }
+    expect(events).toEqual(["read:a.txt", "write:b.txt", "read:b.txt"]);
+  });
+
+  it("#428 删除源时把 SHA-256 摘要透传给 remove", async () => {
+    const removed: Array<{ path: string; digest?: string }> = [];
+    const r = await runMove(
+      {
+        read: async (p) => new Blob([p === "b.txt" ? "x" : "x"]),
+        write: async () => ({ etag: "e2" }),
+        remove: async (p, digest) => {
+          removed.push({ path: p, digest });
+        },
+      },
+      { from: "a.txt", to: "b.txt" },
+    );
+    expect(r.ok).toBe(true);
+    expect(removed).toHaveLength(1);
+    expect(removed[0].path).toBe("a.txt");
+    expect(removed[0].digest).toMatch(/^[a-f0-9]{64}$/);
   });
 
   it("onStep：copying → renaming(deleting) → done", async () => {

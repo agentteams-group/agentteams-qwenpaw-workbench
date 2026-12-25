@@ -24,6 +24,7 @@ import {
   type HumanFileEntry,
 } from "../../api";
 import type { ThemeColors } from "../../theme";
+import { isAgentExportsPath } from "../../lib/agentExports";
 import DialogShell from "./DialogShell";
 import {
   collectFilesUnder,
@@ -33,6 +34,7 @@ import {
   parentDir,
   renamePath,
   runMove,
+  runMoves,
   type MoveDeps,
   type MoveListFn,
 } from "./pathMove";
@@ -171,8 +173,8 @@ export function RenameMoveDialog({
     read: (p) => readFileSync(humanName, p),
     // 覆盖语义：不带 If-Match（任务书明确「覆盖」= 直接写）。
     write: async (p, blob) => writeFileSync(humanName, p, blob),
-    remove: async (p) => {
-      await deleteFile(humanName, p);
+    remove: async (p, digest) => {
+      await deleteFile(humanName, p, digest);
     },
   };
   const list: MoveListFn = (dir, opts) => listFiles(humanName, dir, opts);
@@ -194,20 +196,17 @@ export function RenameMoveDialog({
     const files = await collectFilesUnder(list, from);
     if (files.length === 0) return 0;
     const plan = dirChildrenPlan(from, to, files);
-    let failed = 0;
-    for (const item of plan) {
-      onProgress({ name: item.from.split("/").pop() || item.from, status: "copying" });
-      try {
-        await execPlan(item.from, item.to);
-      } catch {
-        failed += 1;
-      }
-    }
-    if (failed > 0) {
-      throw new Error(tr("部分文件移动失败（成功 {a} / 失败 {b}）", {
-        a: plan.length - failed,
-        b: failed,
-      }));
+    // #428：目录整体先逐文件写目标并读回校验，全部通过后才逐源带摘要
+    // 删除——校验失败时所有原件保留（不再边移边删导致部分删除）。
+    const r = await runMoves(deps, plan, {
+      onStep: (s) => {
+        if (s === "copying") onProgress({ name: target.name, status: "copying" });
+        else if (s === "deleting") onProgress({ name: target.name, status: "renaming" });
+      },
+    });
+    if (!r.ok) {
+      onProgress({ name: target.name, status: "error", error: errorText(r.error) });
+      throw r.error;
     }
     return plan.length;
   };
@@ -229,6 +228,12 @@ export function RenameMoveDialog({
                 ? tr("目标目录非法")
                 : tr("名称非法");
       antd.message.warning(msg);
+      return;
+    }
+    // `.agent-exports` 只读区：重命名/移动到该前缀前直接阻止（API 层也
+    // fail-closed，双保险）。
+    if (isAgentExportsPath(planned.plan.from) || isAgentExportsPath(planned.plan.to)) {
+      antd.message.error(tr("Agent 文件只读"));
       return;
     }
     setBusy(true);
