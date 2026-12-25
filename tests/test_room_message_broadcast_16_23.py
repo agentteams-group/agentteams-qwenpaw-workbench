@@ -60,6 +60,30 @@ def test_no_sender_skipped():
     assert reason == "no-sender"
 
 
+def test_custom_content_flag_keeps_markers_out_of_direct_merge():
+    """带自定义 marker 的消息（提醒卡/相册/工作流/产物/协调投影）不能只靠
+    SSE 最小载荷直合：必须标记 custom，让前端回拉全量消息解析/过滤。"""
+    # 标准字段（含 mentions / 回复关系）→ 可直合。
+    assert sw.room_message_has_custom_content({"msgtype": "m.text", "body": "你好"}) is False
+    assert sw.room_message_has_custom_content(
+        {"msgtype": "m.text", "body": "你好", "m.mentions": {"user_ids": [ME]}}
+    ) is False
+    assert sw.room_message_has_custom_content(
+        {"msgtype": "m.text", "body": "回复", "m.relates_to": {"m.in_reply_to": {"event_id": "$x"}}}
+    ) is False
+    # 自定义 marker → 必须回拉。
+    for content in (
+        {"msgtype": "m.text", "body": "提醒", "org.agentteams.assistant_reminder": {}},
+        {"msgtype": "m.text", "body": "调度", "org.agentteams.coordination": {}},
+        {"msgtype": "m.image", "body": "报告", "com.agentteams.image_album": {"version": 1}},
+        {"msgtype": "m.text", "body": "卡", "agentteams.workflow": {}},
+        {"msgtype": "m.notice", "body": "产物", "org.agentteams.task_artifact": {}},
+    ):
+        assert sw.room_message_has_custom_content(content) is True, content
+    assert sw.room_message_has_custom_content(None) is False
+    assert sw.room_message_has_custom_content("x") is False
+
+
 def test_debug_refcount_pairs():
     assert sw.debug_enabled() is False
     sw.debug_acquire()

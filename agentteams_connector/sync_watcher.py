@@ -326,6 +326,39 @@ def room_message_broadcast_decision(
     return True, ""
 
 
+#: m.room.message content 的标准字段（不触发「必须回拉全量解析」）。
+#: 其余键 = 自定义 marker（提醒卡/相册/工作流/产物/协调投影/文件引用…）。
+_ROOM_MESSAGE_STANDARD_KEYS = frozenset(
+    {
+        "msgtype",
+        "body",
+        "url",
+        "filename",
+        "info",
+        "format",
+        "formatted",
+        "formatted_body",
+        "m.relates_to",
+        "m.mentions",
+        "m.new_content",
+    }
+)
+
+
+def room_message_has_custom_content(content: Any) -> bool:
+    """content 是否携带标准字段之外的自定义 marker（纯函数，可单测）。
+
+    SSE 的 room_message 最小载荷只有 body/msgtype/relates_to/formatted；带
+    marker 的消息（助理提醒卡、image_album、workflow、task_artifact、
+    org.agentteams.coordination 投影等）若被前端按最小载荷直合，会丢掉
+    marker/card。带自定义键 → 前端不做直合/落缓存，改为回拉全量消息让
+    fetchRoomMessages 解析（提醒渲染结构化卡、内部投影被过滤）。
+    """
+    if not isinstance(content, dict):
+        return False
+    return any(str(key) not in _ROOM_MESSAGE_STANDARD_KEYS for key in content)
+
+
 async def _broadcast(event: Dict[str, Any]) -> None:
     if debug_enabled():
         logger.debug(
@@ -1000,6 +1033,9 @@ async def _run() -> None:
                                 if content.get("format")
                                 == "org.matrix.custom.html"
                                 else None,
+                                # 带自定义 marker 的消息不走最小载荷直合
+                                # （见 room_message_has_custom_content）。
+                                "custom": room_message_has_custom_content(content),
                             },
                         }
                     )

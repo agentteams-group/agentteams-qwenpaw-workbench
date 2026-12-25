@@ -23,6 +23,16 @@ import {
   parseTaskArtifactNotice,
   type TaskArtifactRef,
 } from "../../lib/taskArtifact";
+import {
+  parseImageAlbum,
+  type ImageAlbumItem,
+} from "../../lib/mediaGallery";
+import {
+  ASSISTANT_REMINDER_KEY,
+  parseAssistantReminder,
+  type AssistantReminderMarker,
+} from "../../lib/assistantReminder";
+import { isInternalCoordinationContent } from "../../lib/chatNoise";
 
 export interface RoomMessage {
   event_id: string;
@@ -101,6 +111,14 @@ export interface RoomMessage {
    * 大文件/敏感产物下载卡（Dashboard #414 / AT 1.3.1）。不合规/缺字段不设
    * → 渲染层回退普通 notice 纯文本。 */
   taskArtifact?: TaskArtifactRef;
+  /** 多图相册（content['com.agentteams.image_album']，AT #2008 / Dashboard
+   * #432）：仅 m.image 且校验通过（version=1、2–20 图、mxc url/filename、
+   * 首图=content.url）时挂；校验失败不设 → 渲染层回退单图。 */
+  album?: ImageAlbumItem[];
+  /** 助理提醒（content['org.agentteams.assistant_reminder']，AT 1.3.0/1.3.1
+   * #2008）：marker 解析成功才挂；渲染层按 recipient 匹配当前用户 + card
+   * v1 结构化渲染，畸形/marker 不合规 → 回退普通文本。 */
+  assistantReminder?: AssistantReminderMarker;
 }
 
 // ── 运行时块协议（org.agentteams.run）──────────────────────────────
@@ -607,6 +625,7 @@ function mapContextEvent(ev: unknown): RoomMessage | null {
   const e = ev as Record<string, unknown>;
   if (e.type !== "m.room.message") return null;
   const content = (e.content as Record<string, unknown>) || {};
+  if (isInternalCoordinationContent(content)) return null;
   return {
     event_id: String(e.event_id || ""),
     sender: String(e.sender || ""),
@@ -742,7 +761,15 @@ export async function fetchRoomMessages(
       (ev): ev is Record<string, unknown> =>
         typeof ev === "object" && ev !== null,
     )
-    .filter((ev) => ev.type === "m.room.message" && !isReplaceEvent(ev))
+    // 内部 coordination 投影/摘要（带 org.agentteams.coordination marker）不是
+    // 人类聊天消息——AT 自己的 assistant 上下文同样按该 marker 排除；人类
+    // 可见的最终报告/交付/完成摘要不带该 marker，不受影响。
+    .filter(
+      (ev) =>
+        ev.type === "m.room.message" &&
+        !isReplaceEvent(ev) &&
+        !isInternalCoordinationContent(ev.content),
+    )
     .map((ev) => {
       const content = (ev.content as Record<string, unknown>) || {};
       const info = (content.info as Record<string, unknown>) || {};
@@ -843,6 +870,17 @@ export async function fetchRoomMessages(
         effectiveMsgtype === "m.notice"
           ? parseTaskArtifactNotice(content[TASK_ARTIFACT_CONTENT_KEY])
           : undefined;
+      // 多图相册（com.agentteams.image_album）——仅 m.image 且校验通过才挂。
+      const album = redacted
+        ? undefined
+        : parseImageAlbum(
+            { ...content, msgtype: effectiveMsgtype },
+            typeof content.url === "string" ? content.url : undefined,
+          );
+      // 助理提醒 marker——编辑事件只替换正文，marker/card 留在根事件 content。
+      const assistantReminder = redacted
+        ? undefined
+        : parseAssistantReminder(content[ASSISTANT_REMINDER_KEY]);
       // 团队共享文件引用（#87）——容错解析（信封/裸数组/畸形丢弃）。
       const refs = parseFileRefs(content[FILE_REFS_CONTENT_KEY]);
       return {
@@ -884,6 +922,8 @@ export async function fetchRoomMessages(
         ...(runtimeApproval ? { runtimeApproval } : {}),
         ...(answerContent ? { answerContent } : {}),
         ...(taskArtifact ? { taskArtifact } : {}),
+        ...(album ? { album } : {}),
+        ...(assistantReminder ? { assistantReminder } : {}),
         ...(editedBy
           ? {
               edited: true as const,
