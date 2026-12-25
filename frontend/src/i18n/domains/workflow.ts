@@ -471,4 +471,131 @@ export const workflowDict: Record<string, { en: string }> = {
     en: "Handoff retry failed; try again later.",
   },
   "读取任务状态失败": { en: "Failed to read task state" },
+
+  // ── 任务房归档（AgentTeams 1.3.1 /task-rooms/*，Dashboard #427 / AT P1-8）──
+  "已归档任务房": { en: "Archived task rooms" },
+  "任务房归档": { en: "Task room archive" },
+  "归档": { en: "Archive" },
+  "取消归档": { en: "Unarchive" },
+  "删除任务房": { en: "Delete task room" },
+  "归档任务房「{name}」？": { en: "Archive task room “{name}”?" },
+  "确认归档": { en: "Archive" },
+  "永久删除任务房「{name}」？": {
+    en: "Permanently delete task room “{name}”?",
+  },
+  "永久删除": { en: "Delete permanently" },
+  "删除后任务房及其任务文件将永久移除，不可恢复；来源会话不受影响。": {
+    en: "The task room and its task files will be permanently removed and cannot be restored; the source conversation is unaffected.",
+  },
+  "归档后所有成员将停止同步该任务房；历史消息和产物保留，可随时在「已归档任务房」恢复。": {
+    en: "After archiving, all members stop syncing this task room. History and artifacts are kept and can be restored anytime from “Archived task rooms”.",
+  },
+  "归档仅停止所有成员同步该任务房，历史消息和产物保留，可随时恢复；删除会永久移除任务房及其任务文件，不可恢复。": {
+    en: "Archiving only stops members from syncing this task room; history and artifacts are kept and it can be restored anytime. Deleting permanently removes the task room and its task files and cannot be undone.",
+  },
+  "已完成任务的任务房在长期闲置后会被 Controller 自动归档（默认 15 天，可由管理员调整或关闭），归档后可在本列表恢复。": {
+    en: "Controller automatically archives completed task rooms after they stay idle (15 days by default; admins can adjust or disable it). Archived rooms can be restored from this list.",
+  },
+  "归档 ≠ 删除：归档可恢复，删除不可恢复。": {
+    en: "Archive ≠ delete: archiving is reversible; deleting is permanent.",
+  },
+  "未归档": { en: "Not archived" },
+  "已恢复任务房「{name}」": { en: "Restored task room “{name}”" },
+  "已永久删除任务房「{name}」": {
+    en: "Permanently deleted task room “{name}”",
+  },
+  "已提交归档，房间将不再同步": {
+    en: "Archive submitted; the room will stop syncing",
+  },
+  "已取消归档，房间将重新出现": {
+    en: "Unarchive submitted; the room will reappear",
+  },
+  "已提交删除，任务房及其文件将永久移除": {
+    en: "Delete submitted; the task room and its files will be permanently removed",
+  },
+  "操作已提交，但未能确认状态，请刷新后查看。": {
+    en: "The action was submitted but its state could not be confirmed; refresh to check.",
+  },
+  "当前身份无权归档或删除该任务房。": {
+    en: "This identity cannot archive or delete this task room.",
+  },
+  "正在加载归档任务房…": { en: "Loading archived task rooms…" },
+  "没有归档任务房": { en: "No archived task rooms" },
+  "当前服务尚未支持任务房间归档，请升级 Controller 和 Matrix 服务。": {
+    en: "Task room archiving is not supported by the current service; upgrade the Controller and Matrix service.",
+  },
+  "任务房不存在或已被删除。": {
+    en: "The task room does not exist or has been deleted.",
+  },
+  "当前身份无权执行该任务房操作（需要管理员或所属团队管理员）。": {
+    en: "This identity cannot perform this task room action (admin or owning-team admin required).",
+  },
+  "任务房仍有进行中的任务，或任务文件尚未清理完成，请稍后重试。": {
+    en: "The task room still has running tasks, or its task files have not finished cleaning up; try again later.",
+  },
+  "Controller 认证失败，请重新登录后再试。": {
+    en: "Controller authentication failed; sign in again and retry.",
+  },
+  "任务房或请求参数不合法。": {
+    en: "The task room or request parameters are invalid.",
+  },
+  "Controller 不可达或内部错误，请稍后重试。": {
+    en: "The Controller is unreachable or returned an internal error; try again later.",
+  },
+  "未收到有效回执，请刷新后重试。": {
+    en: "No valid receipt was received; refresh and retry.",
+  },
+  "Controller 凭据不可用，请检查配置。": {
+    en: "Controller credentials are unavailable; check the configuration.",
+  },
+  "操作失败，请稍后重试。": { en: "The operation failed; try again later." },
+
+  // ── Worker 运行诊断（AgentTeams 1.3.1 /monitoring/worker/{name}，#418/P2-1）──
+  "Worker 运行诊断": { en: "Worker runtime diagnostics" },
+  "正在读取运行状态…": { en: "Reading runtime state…" },
+  "诊断暂不可用，请刷新重试。": {
+    en: "Diagnostics are unavailable; refresh and retry.",
+  },
+  "无法确认对应的 Worker，请检查任务分配和 Controller 版本。": {
+    en: "Could not confirm the matching Worker; check the task assignee and Controller version.",
+  },
+  "以下记录来自 Worker {name}，可能与本次任务无关。": {
+    en: "The following records come from Worker {name} and may be unrelated to this task.",
+  },
+  "最近一次退出": { en: "Last exit" },
+  "OOMKilled（内存不足）": { en: "OOMKilled (out of memory)" },
+  "原因未记录": { en: "Reason not recorded" },
+  "退出码 {code}": { en: "Exit code {code}" },
+  "退出时间未记录": { en: "Exit time not recorded" },
+  "退出时内存上限 {size}": { en: "Memory limit at exit {size}" },
+  "退出时内存上限未记录": { en: "Memory limit at exit not recorded" },
+  "运行环境未保留退出记录": {
+    en: "The runtime did not retain an exit record",
+  },
+  "当前状态 · {state} · 重启 {n} 次": {
+    en: "Current state · {state} · restarts {n}",
+  },
+  "当前内存上限 {size}": { en: "Current memory limit {size}" },
+  "内存上限未记录": { en: "Memory limit not recorded" },
+  "内存": { en: "Memory" },
+  "采样于 {time}": { en: "Sampled at {time}" },
+  "暂无运行数据": { en: "No runtime data" },
+  "当前身份无权查看 Worker 运行诊断（需要管理员）。": {
+    en: "This identity cannot view Worker runtime diagnostics (admin required).",
+  },
+
+  // ── 任务产物下载卡（org.agentteams.task_artifact，#414 / AT P1-3）──
+  "任务产物": { en: "Task artifact" },
+  "下载任务文件": { en: "Download task file" },
+  "大文件": { en: "Large file" },
+  "可能含有敏感信息，请确认后下载。": {
+    en: "May contain sensitive information; confirm before downloading.",
+  },
+  "确认下载": { en: "Confirm download" },
+
+  // ── 任务验收卡补充（Dashboard #422）──
+  "提交详情": { en: "Submission details" },
+  "仅对本次提交生效": { en: "Applies only to this submission" },
+  "批准交付": { en: "Approve delivery" },
+  "拒绝交付": { en: "Reject delivery" },
 };
