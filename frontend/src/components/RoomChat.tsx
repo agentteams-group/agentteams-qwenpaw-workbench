@@ -252,7 +252,7 @@ function RoomChat(props: RoomChatProps) {
 
           {/* 「加载原消息」/搜索跳转的定位一律内联在正常时间线（缓存或
 /context 片段注入消息窗口 + data-jump-target 高亮 2s）；此前的独立
-「搜索定位」折叠块已退役（jumpContextWindow.ts 留档不渲染）。 */}
+「搜索定位」折叠块已退役（实现已删除，历史见 git）。 */}
 
           {/* typing 指示（dashboard typing-indicator 同款：3 档文案 +
               3 点交错闪烁 + aria-live）；无输入者时组件自身不渲染。 */}

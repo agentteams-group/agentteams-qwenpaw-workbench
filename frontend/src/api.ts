@@ -24,7 +24,6 @@ export * from "./api/domains/approvals";
 export * from "./api/domains/kb";
 export * from "./api/domains/checkpoints";
 export * from "./api/domains/attention";
-export * from "./api/domains/templates";
 export * from "./api/domains/millforge";
 export * from "./api/domains/modules";
 export * from "./api/domains/humanFiles";

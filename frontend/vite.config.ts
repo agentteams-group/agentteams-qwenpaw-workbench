@@ -248,9 +248,37 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      // 包体瘦身：three/webgpu 2.1MB raw 死路径（3d-force-graph 传递
-      // 依赖静态 import，插件走 WebGL 分支从不实例化）→ 替身剔除。
+      // ── 包体瘦身（task-19）：只替掉 3d-force-graph / three-render-objects
+      // 传递进来的死路径。每项的调用面证据 + 恢复方式写在各 stub 文件头，
+      // 静态契约与行为单测见 tests/bundle-slim.test.mts。
+      // 明确保留、不得 alias：OrbitControls、DragControls（3d-force-graph 直
+      // import）、@tweenjs/tween.js（相机 tween）、EffectComposer/RenderPass
+      // （无条件实例化）、three 本体、@web-ppt/core、fflate。
+      //
+      // three/webgpu 2.1MB raw 死路径（插件走 WebGL 分支从不实例化）。
       "three/webgpu": resolve(__dirname, "stubs/three-webgpu.mjs"),
+      // polished：three-render-objects 仅用 parseToRgb/opacify 处理 backgroundColor；
+      // 工作台 backgroundColor 只传 theme bg（#ffffff / #141414）。
+      polished: resolve(__dirname, "stubs/polished.mjs"),
+      // tinycolor2：three-forcegraph 仅用 toHex()/getAlpha() 转 node/link/arrow 颜色。
+      tinycolor2: resolve(__dirname, "stubs/tinycolor2.mjs"),
+      // ngraph.*：仅 forceEngine === 'ngraph' 分支调用；工作台恒走默认 d3。
+      "ngraph.graph": resolve(__dirname, "stubs/ngraph-graph.mjs"),
+      "ngraph.forcelayout": resolve(__dirname, "stubs/ngraph-forcelayout.mjs"),
+      // TrackballControls/FlyControls：three-render-objects 只在 controlType 命中
+      // 时构造对应类；工作台固定 controlType: "orbit"（只构造 OrbitControls）。
+      "three/examples/jsm/controls/TrackballControls.js": resolve(
+        __dirname,
+        "stubs/trackball-controls.mjs",
+      ),
+      "three/examples/jsm/controls/FlyControls.js": resolve(
+        __dirname,
+        "stubs/fly-controls.mjs",
+      ),
+      // float-tooltip：nodeLabel 恒 ""、link 数据无 name → tooltip content 恒空；
+      // 替身连带剔除 preact + d3-selection。若未来给 nodeLabel/linkLabel 填内容，
+      // 必须删除此 alias（bundle-slim 测试有死路径契约守卫）。
+      "float-tooltip": resolve(__dirname, "stubs/float-tooltip.mjs"),
     },
   },
   build: {

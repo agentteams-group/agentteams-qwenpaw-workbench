@@ -17,7 +17,7 @@
  *   距上次成功 load >10s → 静默刷新，see shouldRefetchOnFocus；404 保持禁用）；
  * - humanName = admin.humans find(matrixUserID === myUserId).name，fallback
  *   localpart(myUserId)（L2 模式 admin=null，humans 列表不可用；
- *   MyScopeCard 同款推导）；空 → 「无法识别当前用户」占位。
+ *   与 hooks/useCallerLevel 同一 admin.humans 匹配口径）；空 → 「无法识别当前用户」占位。
  *
  * 列职责（沿用 ManagePage 四域列模型；16.67 排版 / 去重；
  * 16.69 master-detail 断点——mid 变体单一职责 = 只出列表）：

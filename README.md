@@ -102,6 +102,8 @@ cd frontend && npm ci && npm run build
 cd .. && bash tools/pack-plugin-zip.sh
 ```
 
+可选运行时精简包：`bash tools/pack-plugin-zip.sh --runtime` 只打运行时必需的 `plugin.json`、`plugin.py`、`dist/index.js`、`agentteams_connector/**` 与许可证/README/notices，产出 `agentteams-qwenpaw-workbench-v<版本>-runtime.zip`（约 1.6 MB；不含 tests、docs、前端源码与 CHANGELOG）。默认命令仍产出全量源码包，发布/审计口径不变。改动包清单前先跑 `bash tools/pack-plugin-zip.sh --check`：它只读 `git ls-files`，任何未显式归类的 tracked 文件都会报错，防止运行期文件被静默漏发。
+
 （若 `npm ci` 报 EINTEGRITY：`package-lock.json` 个别 integrity 条目与 registry 官方值不符的已知问题——脚本会自动按报错里的 `wanted <脏值> but got <真值>` 修正 lock 对应条目后重试 `npm ci`，构建完成时还原 lock。手动等价操作：按报错把 `frontend/package-lock.json` 中对应的 wanted 值替换为 got 值，重跑 `npm ci`。/ If `npm ci` fails with EINTEGRITY: a known issue where some lockfile integrity entries disagree with the registry — the script repairs the matching lock entry using the `wanted <bad> but got <real>` pair from the error and retries `npm ci`, restoring the lock when done. Manually: replace the wanted value with the got value from the error in `frontend/package-lock.json` and re-run `npm ci`.)
 
 **两个仓库** / **Two repositories**（都可构建 / both are buildable）：

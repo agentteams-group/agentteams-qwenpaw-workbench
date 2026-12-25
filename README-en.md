@@ -95,6 +95,8 @@ cd frontend && npm ci && npm run build
 cd .. && bash tools/pack-plugin-zip.sh
 ```
 
+Optional runtime-only package: `bash tools/pack-plugin-zip.sh --runtime` packs only the runtime essentials (`plugin.json`, `plugin.py`, `dist/index.js`, `agentteams_connector/**`) plus licences/README/notices into `agentteams-qwenpaw-workbench-v<version>-runtime.zip` (about 1.6 MB; no tests, docs, frontend source or CHANGELOG). The default command still produces the full-source package, so the release/audit contract is unchanged. Before changing package contents, run `bash tools/pack-plugin-zip.sh --check`: it reads `git ls-files` only and fails on any tracked file that is not explicitly classified, so runtime files cannot be silently dropped.
+
 (If `npm ci` fails with EINTEGRITY: a known issue where some lockfile integrity entries disagree with the registry — the script repairs the matching lock entry using the `wanted <bad> but got <real>` pair from the error and retries `npm ci`, restoring the lock when done. Manually: replace the wanted value with the got value from the error in `frontend/package-lock.json` and re-run `npm ci`.)
 
 **Two repositories** (both are buildable):

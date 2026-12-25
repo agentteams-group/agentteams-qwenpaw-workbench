@@ -5,7 +5,8 @@
 //   就是 GET /humans 全量列表——比任务书「缓存 60s」更新鲜，且与页面展示
 //   的人员列表同一数据源（gating 与所见永远一致，不出现两套真相）；
 // - myUserId = config.matrix.user_id（WorkbenchPage → ManagePage 既有 prop，
-//   与 MyScopeCard 读 host 的口径同源）；
+//   与 manage/FilesSection 的 humanName 推导同一数据源——admin.humans
+//   按 matrixUserID 匹配）；
 // - 本函数自身零网络（纯派生，无内部 React hooks——可直呼、可单测）；
 // - fail closed：无 token（admin=null）/ 未登录（myUserId 空）/ 找不到
 //   self / 档位缺失 → null（= 不可控制资源，入口 disabled）。
