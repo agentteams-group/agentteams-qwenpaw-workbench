@@ -1,4 +1,5 @@
 import type * as ReactNS from "react";
+import { fetchOriginal } from "./lib/mediaClient";
 
 // React 必须取宿主的（window.QwenPaw.host.React）——全代码库唯一模式
 // （各组件 `import type * as ReactNS` + `const React = host.React`）。
@@ -19,6 +20,12 @@ const React: typeof ReactNS = window.QwenPaw.host.React;
  * 内共享复用、不再 revoke（同头像：blob 常驻，桌面壳内存可承受；
  * 上限 300 条后新条目只取不缓存，防无界增长）。
  *
+ * 模块缓存之上再叠 IndexedDB 原文件缓存（#407）：模块缓存只活一个页面
+ * 生命周期，刷新/重开插件后同一条附件仍会被重拉；`fetchOriginal` 把完整
+ * 200 响应落 `agentteams-chat-originals`，与下载（fetchFile/downloadViaHost）
+ * 共享同一键（账号 + 媒体代理路径）。缓存命中不触发 host.fetch。
+ * range/206/非媒体路径不缓存；IDB 不可用/配额/私密模式静默走网络。
+ *
  * 无 apiPath（http 直链）时原样返回 fallbackUrl。
  */
 const mediaCache = new Map<string, string>();
@@ -30,7 +37,11 @@ const MEDIA_CACHE_CAP = 300;
 // 不 revoke 则不可回收 blob 常驻，图片可达数 MB）。
 const nonCachedOwners = new Map<string, number>();
 
-function fetchMediaObjectUrl(apiPath: string): Promise<string> {
+/**
+ * 解析 apiPath → 可挂到 img/a 的 objectURL。导出供测试/非 hook 调用方复用
+ * 同一份模块缓存与 in-flight 去重（hook 的 effect 调的就是它）。
+ */
+export function resolveMediaObjectUrl(apiPath: string): Promise<string> {
   const hit = mediaCache.get(apiPath);
   if (hit) return Promise.resolve(hit);
   const p = inflight.get(apiPath);
@@ -40,7 +51,8 @@ function fetchMediaObjectUrl(apiPath: string): Promise<string> {
     if (!host || typeof host.fetch !== "function") {
       throw new Error("no host.fetch");
     }
-    const resp = await host.fetch(apiPath);
+    // 完整原文件命中 IndexedDB → 直接用缓存 blob；未命中才 host.fetch。
+    const resp = await fetchOriginal(apiPath, () => host.fetch(apiPath));
     if (!resp.ok) throw new Error(String(resp.status));
     const url = URL.createObjectURL(await resp.blob());
     if (mediaCache.size < MEDIA_CACHE_CAP) mediaCache.set(apiPath, url);
@@ -80,7 +92,7 @@ export function useMediaObjectUrl(
     let alive = true;
     let ownedUrl: string | undefined;
     let share = 0; // 1 = 我持有一个未入缓存 URL 的引用（见 nonCachedOwners）
-    void fetchMediaObjectUrl(apiPath)
+    void resolveMediaObjectUrl(apiPath)
       .then((url) => {
         ownedUrl = url;
         if (!mediaCache.has(apiPath)) {

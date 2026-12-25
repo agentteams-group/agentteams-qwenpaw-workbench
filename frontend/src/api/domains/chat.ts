@@ -34,6 +34,7 @@ import {
   type AssistantReminderMarker,
 } from "../../lib/assistantReminder";
 import { isInternalCoordinationContent } from "../../lib/chatNoise";
+import { fetchOriginal } from "../../lib/mediaClient";
 
 export interface RoomMessage {
   event_id: string;
@@ -458,23 +459,32 @@ export function resolvePluginUrl(path: string): string {
  * 带鉴权的文件 fetch。插件路径（apiPath）走 host.fetch
  *（自动注入 Authorization / X-Agent-Id）；http 直链或无宿主时裸 fetch。
  * 返回 Response，语义与 fetch 一致。
+ *
+ * #407：媒体代理路径（mxc → `/agentteams-proxy/media/...`）走原文件读穿
+ * 缓存（与 `useMediaObjectUrl` 预览共享同一键）：命中直接回完整 blob，
+ * 未命中拉网络并在调用方读完整份 200 后落 IndexedDB；range/非 GET/
+ * no-store/非媒体路径自动直通。返回值仍是 Response，调用方契约不变。
  */
 export async function fetchFile(
   apiPath: string | null | undefined,
   url: string,
   init?: RequestInit,
 ): Promise<Response> {
-  try {
-    if (apiPath) {
-      const host = window.QwenPaw?.host;
-      if (host && typeof host.fetch === "function") {
-        return await host.fetch(apiPath, init);
+  const fetchFallback = async (): Promise<Response> => {
+    try {
+      if (apiPath) {
+        const host = window.QwenPaw?.host;
+        if (host && typeof host.fetch === "function") {
+          return await host.fetch(apiPath, init);
+        }
       }
+    } catch {
+      /* fall through to bare fetch */
     }
-  } catch {
-    /* fall through to bare fetch */
-  }
-  return fetch(url, init);
+    return fetch(url, init);
+  };
+  // apiPath 为空（无插件路径）或非媒体路径时 fetchOriginal 直接直通。
+  return fetchOriginal(apiPath || "", fetchFallback, init);
 }
 
 /**
@@ -517,6 +527,8 @@ export async function downloadViaHost(
   filename: string,
 ): Promise<boolean> {
   try {
+    // fetchFile 已做原文件读穿缓存：预览/相册/视频拉过的完整附件，下载
+    // 直接复用同一 key 的 IndexedDB 缓存，不再重拉（命中失败自动回网络）。
     const resp = await fetchFile(apiPath, resolvePluginUrl(apiPath));
     if (!resp.ok) return false;
     const blob = await resp.blob();

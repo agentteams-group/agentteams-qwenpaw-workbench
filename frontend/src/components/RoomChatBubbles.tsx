@@ -735,7 +735,11 @@ function DeliverableBar({
 
 /** 视频/音频消息内播放器（m.video/m.audio 及音视频类 m.file）：
  * 原生 controls、深色底、不自动播放（autoplay 在聊天流里会连环抢音）。
- * src 是媒体代理 blob objectURL（裸 mxc 地址播放器带不了鉴权头）。 */
+ * src 是媒体代理 blob objectURL（裸 mxc 地址播放器带不了鉴权头）。
+ * 注意（#407）：播放走的是「整份原文件 objectURL」，不是 Range 流——媒体
+ * 代理本身也不支持 Range；原文件缓存只缓存完整 200，显式 Range 请求由
+ * fetchOriginal 绕过（不读完整缓存、不写半截）。视频首次加载仍是完整
+ * blob，命中 IndexedDB 后与图片/下载/灯箱共享同一份原文件，不再重拉。 */
 function MediaPlaybackCard({
   kind,
   src,
