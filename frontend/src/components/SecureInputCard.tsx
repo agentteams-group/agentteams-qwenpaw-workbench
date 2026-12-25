@@ -241,7 +241,7 @@ export function SecureInputCardView({
               </div>
             </>
           ) : (
-            <div role="alert" style={{ fontSize: 12, color: "#d4380d" }}>
+            <div role="alert" style={{ fontSize: 12, color: t.fail }}>
               {tr("请使用 HTTPS 或本机地址打开。")}
             </div>
           )}

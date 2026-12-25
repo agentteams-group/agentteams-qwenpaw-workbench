@@ -7,6 +7,7 @@
 // request/event 三元组由审批卡本身给出；这里不再猜 submissionId，也绝不
 // 把决策写成 Matrix DECISION 文本（旧通道对 submission-bound 审批无效）。
 
+import { isSafeTaskId } from "../../lib/taskIds.ts";
 import { httpErrorDetail, httpErrorStatus, requestJson } from "../shared";
 import { invalidateTags } from "../../requestCache";
 import {
@@ -57,8 +58,6 @@ export interface TaskReviewDecisionBody {
   decision: "approved" | "rejected";
 }
 
-const SAFE_TASK_ID_RE = /^[\w.-]+$/;
-
 /** 提交任务房审批卡决策。只接受 2xx 且 `status:"submitted"` 的回执；
  * 403（非请求人/无权限）、409（卡片或提交已变化）由调用方按 HTTP 状态
  * 映射为可读文案。 */
@@ -66,7 +65,7 @@ export async function submitTaskReviewDecision(
   taskId: string,
   body: TaskReviewDecisionBody,
 ): Promise<void> {
-  if (!SAFE_TASK_ID_RE.test(taskId) || taskId === "." || taskId === "..") {
+  if (!isSafeTaskId(taskId)) {
     throw new Error("invalid task id");
   }
   if (

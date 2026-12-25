@@ -20,6 +20,7 @@
 // 入口（Controller 仍是唯一闸）。404 = 无唯一匹配 Worker（或旧 Controller
 // 无该路由），按「无法确认 Worker」提示，不猜。
 
+import { isRecord, optFiniteNumber, optNonNegNumber, optStr } from "../../lib/parse.ts";
 import { httpErrorStatus, requestJson } from "../shared";
 
 const BASE = "/agentteams-proxy/controller/api/v1";
@@ -59,24 +60,6 @@ export interface WorkerMonitoringTarget {
   metrics?: WorkerMetrics;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function optStr(value: unknown): string | undefined {
-  return typeof value === "string" && value !== "" ? value : undefined;
-}
-
-function optNum(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-function optNonNegNum(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? value
-    : undefined;
-}
-
 function parseLastExit(value: unknown): WorkerLastExit | undefined {
   if (!isRecord(value)) return undefined;
   const exitCode = value.exitCode;
@@ -86,7 +69,7 @@ function parseLastExit(value: unknown): WorkerLastExit | undefined {
   if (reason) exit.reason = reason;
   const finishedAt = optStr(value.finishedAt);
   if (finishedAt) exit.finishedAt = finishedAt;
-  const memoryLimitBytes = optNonNegNum(value.memoryLimitBytes);
+  const memoryLimitBytes = optNonNegNumber(value.memoryLimitBytes);
   if (memoryLimitBytes !== undefined) exit.memoryLimitBytes = memoryLimitBytes;
   return exit;
 }
@@ -112,11 +95,11 @@ function parseMetrics(value: unknown): WorkerMetrics | undefined {
   if (lastExit) metrics.lastExit = lastExit;
   const startedAt = optStr(value.startedAt);
   if (startedAt) metrics.startedAt = startedAt;
-  const cpuPercent = optNum(value.cpuPercent);
+  const cpuPercent = optFiniteNumber(value.cpuPercent);
   if (cpuPercent !== undefined) metrics.cpuPercent = cpuPercent;
-  const memoryUsageBytes = optNonNegNum(value.memoryUsageBytes);
+  const memoryUsageBytes = optNonNegNumber(value.memoryUsageBytes);
   if (memoryUsageBytes !== undefined) metrics.memoryUsageBytes = memoryUsageBytes;
-  const memoryLimitBytes = optNonNegNum(value.memoryLimitBytes);
+  const memoryLimitBytes = optNonNegNumber(value.memoryLimitBytes);
   if (memoryLimitBytes !== undefined) metrics.memoryLimitBytes = memoryLimitBytes;
   const sampledAt = optStr(value.sampledAt);
   if (sampledAt) metrics.sampledAt = sampledAt;

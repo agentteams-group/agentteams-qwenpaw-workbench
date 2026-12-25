@@ -1,5 +1,6 @@
 // 聊天/Matrix 域（/matrix/*、/artifacts）：房间消息取数与聚合、发送/编辑/撤回、搜索、已读、房间权限与静音。
 
+import { isRecord } from "../../lib/parse.ts";
 import { requestJson } from "../shared";
 import { cachedRequest, invalidateTags } from "../../requestCache";
 import { FILE_REFS_CONTENT_KEY, parseFileRefs } from "../../lib/file-refs";
@@ -206,10 +207,6 @@ const RUN_TOOL_STATUSES: RunToolStatus[] = [
 ];
 
 const RUN_ERROR_KINDS: RunErrorKind[] = ["cancelled", "failed", "quiet"];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;

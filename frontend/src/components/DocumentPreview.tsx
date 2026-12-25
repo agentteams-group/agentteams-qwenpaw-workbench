@@ -169,6 +169,7 @@ function PowerPointPreview({
 
 function DocumentLoading() {
   const tr = useT();
+  const t = useThemeColors();
   return (
     <div
       style={{
@@ -177,7 +178,7 @@ function DocumentLoading() {
         justifyContent: "center",
         gap: 8,
         minHeight: 180,
-        color: "#999",
+        color: t.text,
       }}
     >
       <antd.Spin size="small" /> {tr("加载预览…")}

@@ -22,6 +22,7 @@
 // 写回执必须校验后再报告成功：缺失/形状不符 → `TASK_RECEIPT_INVALID`，
 // 由调用方展示「未收到有效回执，请刷新任务后重试」（不假装成功）。
 
+import { isRecord, optStr } from "../../lib/parse.ts";
 import { httpErrorStatus, requestJson } from "../shared";
 import { invalidateTags } from "../../requestCache";
 
@@ -113,14 +114,6 @@ export interface TaskResource {
   resultStatus?: string;
   spec?: string;
   summary?: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function optStr(value: unknown): string | undefined {
-  return typeof value === "string" && value !== "" ? value : undefined;
 }
 
 /** handoff 通知形状守卫：status 缺失 → null；retryNativeId 只接受控制器

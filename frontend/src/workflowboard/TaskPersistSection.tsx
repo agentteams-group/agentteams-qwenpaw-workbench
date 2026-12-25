@@ -127,7 +127,7 @@ export function TaskPersistSection(props: {
             fontSize: 12,
             color: persist
               ? blocked
-                ? "#d48806"
+                ? t.warn
                 : t.textSecondary
               : t.textSecondary,
           }}
@@ -184,7 +184,7 @@ export function TaskPersistSection(props: {
         </div>
       ) : null}
       {persist && persist.state === "unavailable" ? (
-        <div style={{ fontSize: 11.5, color: "#d48806", lineHeight: 1.6 }}>
+        <div style={{ fontSize: 11.5, color: t.warn, lineHeight: 1.6 }}>
           {tr("Leader 最近一次读取目标失败，将自动重试。")}
         </div>
       ) : null}

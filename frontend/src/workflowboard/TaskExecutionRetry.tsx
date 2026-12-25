@@ -247,12 +247,12 @@ export function TaskExecutionRetry(props: {
         </div>
       ) : null}
       {active && canManage && checkpointBlocked ? (
-        <div style={{ fontSize: 11.5, color: "#d48806", lineHeight: 1.6 }}>
+        <div style={{ fontSize: 11.5, color: t.warn, lineHeight: 1.6 }}>
           {tr("请先核实工具操作或已保存的结果，再重新执行。")}
         </div>
       ) : null}
       {!active && recovery && recovery.state === "needs_verification" ? (
-        <div style={{ fontSize: 11.5, color: "#d48806", lineHeight: 1.6 }}>
+        <div style={{ fontSize: 11.5, color: t.warn, lineHeight: 1.6 }}>
           {tr("执行待核对，暂不可重新执行。")}
         </div>
       ) : null}

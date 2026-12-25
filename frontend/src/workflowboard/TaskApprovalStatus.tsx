@@ -17,7 +17,7 @@ export function TaskApprovalStatus({ resource }: { resource: TaskResource }) {
   if (!approval && !review) return null;
   const color =
     approval === "pending"
-      ? "#d48806"
+      ? t.warn
       : approval === "approved"
         ? t.ok
         : approval === "rejected"

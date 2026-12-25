@@ -197,7 +197,14 @@ ok("源码：CrdCfgForm import 了 ModelSettingsModal，无裸模型输入（Aut
     "应 import 统一模型弹窗",
   );
   assert.ok(!src.includes("antd.AutoComplete"), "不应再有裸模型 AutoComplete");
-  assert.ok(!src.includes("antd.Select"), "不应再有裸模型 Select");
+  // Team Admin（Team.spec.admin）下拉是当前唯一的 antd.Select；模型行已改走
+  // 统一弹窗，不允许再出现第二个裸 Select（否则就是模型输入回潮）。
+  const selects = src.match(/<antd\.Select\b/g) ?? [];
+  assert.equal(selects.length, 1, "不应再有裸模型 Select（仅 Team Admin 下拉）");
+  assert.ok(
+    src.includes('aria-label={tr("团队管理员（Team Admin）")}'),
+    "唯一 Select 应为 Team Admin 下拉",
+  );
   // 写回链路保留：弹窗保存只写本地 state，落盘仍由「保存」= doCfg 提交
   assert.ok(src.includes("updateCfgRow("), "行写回应仍走 updateCfgRow");
   assert.ok(src.includes("applyCfgBatch("), "批量写回应仍走 applyCfgBatch");

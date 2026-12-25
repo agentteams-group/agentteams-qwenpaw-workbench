@@ -21,6 +21,7 @@
 // delete 认 Matrix 回执 `deleted===true`；无法确认时 `confirmed:false`，
 // 由 UI 如实提示「已提交，但未能确认」，不假装成功。
 
+import { isRecord, optTrimmedStr } from "../../lib/parse.ts";
 import { httpErrorStatus, requestJson, httpErrorDetail } from "../shared";
 
 const BASE = "/agentteams-proxy/task-rooms";
@@ -64,31 +65,21 @@ export interface TaskRoomActionReceipt {
   deleted?: boolean;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function optStr(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed ? trimmed : undefined;
-}
-
 /** 归档列表解析：只接受合法 room_id；能力只认真布尔 true（fail-closed）。 */
 export function parseArchivedTaskRooms(payload: unknown): ArchivedTaskRoom[] {
   if (!isRecord(payload) || !Array.isArray(payload.rooms)) return [];
   const rooms: ArchivedTaskRoom[] = [];
   for (const entry of payload.rooms) {
     if (!isRecord(entry)) continue;
-    const roomId = optStr(entry.room_id);
+    const roomId = optTrimmedStr(entry.room_id);
     if (!roomId || !TASK_ROOM_ID_RE.test(roomId)) continue;
     const meta = isRecord(entry.room_meta) ? entry.room_meta : {};
     const count = entry.joined_member_count;
     rooms.push({
       roomId,
-      name: optStr(entry.name),
-      teamName: optStr(meta.teamName),
-      taskId: optStr(meta.taskId),
+      name: optTrimmedStr(entry.name),
+      teamName: optTrimmedStr(meta.teamName),
+      taskId: optTrimmedStr(meta.taskId),
       memberCount:
         typeof count === "number" && Number.isFinite(count) && count >= 0
           ? Math.trunc(count)

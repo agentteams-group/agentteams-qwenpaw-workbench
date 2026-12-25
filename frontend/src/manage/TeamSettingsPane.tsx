@@ -283,7 +283,7 @@ function TeamCfgInline({
               gap: 6,
               flexWrap: "wrap",
               fontSize: 11.5,
-              color: "#fa8c16",
+              color: t.warn,
             }}
           >
             <WarnIcon size={13} />

@@ -1,6 +1,9 @@
 // 运行时 HITL 协议（Dashboard v1.4.5 对齐）：结构化工具审批 / Ask User 答复 /
 // secure-input 标记。仅纯函数与类型，无 UI / 网络依赖；chat 解析层与卡片共用。
 
+import { isRecord } from "./parse.ts";
+import { isSafeTaskId } from "./taskIds.ts";
+
 export const RUNTIME_APPROVAL_KEY = "org.agentteams.approval";
 export const ANSWER_CONTENT_KEY = "com.agentteams.answer";
 /** secure-input 回执关联 id（Dashboard #420 同键；回执正文另含 target/result）。 */
@@ -79,17 +82,15 @@ const LEGACY_RUNTIMES = [
   "codex",
 ];
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** 任务房人工验收卡识别（runtime:"task" + reply_format:"task_review"）。
  * 决策必须走 Controller review-decision（绑定 submission/request/event）。 */
 export function isTaskReviewApproval(approval: RuntimeApproval): boolean {
   return approval.runtime === "task" && approval.reply_format === "task_review";
 }
 
-const SAFE_TASK_ID_RE = /^[\w.-]+$/;
+/** submissionId/context_id 只做保守的字符集校验（不收紧协议）；task_id 走
+ * Controller 同款 isSafeTaskId。 */
+const SAFE_CONTEXT_ID_RE = /^[\w.-]+$/;
 
 /** Matrix 工具审批载荷（与 Dashboard runtime-approval.ts 同校验）。 */
 export function parseRuntimeApproval(
@@ -131,17 +132,12 @@ export function parseRuntimeApproval(
     ) {
       return undefined;
     }
-    if (
-      typeof value.task_id !== "string" ||
-      value.task_id === "." ||
-      value.task_id === ".." ||
-      !SAFE_TASK_ID_RE.test(value.task_id)
-    ) {
+    if (!isSafeTaskId(value.task_id)) {
       return undefined;
     }
     if (
       typeof value.context_id !== "string" ||
-      !SAFE_TASK_ID_RE.test(value.context_id)
+      !SAFE_CONTEXT_ID_RE.test(value.context_id)
     ) {
       return undefined;
     }

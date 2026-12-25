@@ -14,6 +14,7 @@ import {
   movePath,
   renamePath,
   runMove,
+  runMoves,
   validateFileName,
   validateRelPath,
   type MoveDeps,
@@ -193,6 +194,90 @@ describe("runMove — 先写后删 / 失败保留原文件 / 回滚", () => {
       onStep: (s) => steps.push(s),
     });
     expect(steps).toEqual(["copying", "deleting", "done"]);
+  });
+});
+
+describe("runMoves — 批量全部写+读回校验后才删源 / 删源失败回滚", () => {
+  function deps(events: string[], failOnDelete: Record<string, Error> = {}) {
+    return {
+      read: async (p: string) => {
+        events.push(`read:${p}`);
+        return new Blob(["x"]);
+      },
+      write: async (p: string) => {
+        events.push(`write:${p}`);
+        return { etag: "e" };
+      },
+      remove: async (p: string, digest?: string) => {
+        events.push(`remove:${p}:${digest ? "sha" : "nosha"}`);
+        const boom = failOnDelete[p];
+        if (boom) throw boom;
+      },
+    };
+  }
+
+  const plans = [
+    { from: "a.txt", to: "x/a.txt" },
+    { from: "b.txt", to: "x/b.txt" },
+    { from: "c.txt", to: "x/c.txt" },
+  ];
+
+  it("删源中途失败：停止后续删除并回滚当前新文件（之前已删的源不回滚）", async () => {
+    const events: string[] = [];
+    const r = await runMoves(deps(events, { "b.txt": new Error("delete b failed") }), plans);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.step).toBe("delete");
+      expect(r.rolledBack).toBe(true);
+      expect(r.from).toBe("b.txt");
+      expect(r.to).toBe("x/b.txt");
+      expect(String(r.error)).toContain("delete b failed");
+      expect(r.deleteError).toBeUndefined();
+    }
+    expect(events).toEqual([
+      "read:a.txt",
+      "write:x/a.txt",
+      "read:x/a.txt",
+      "read:b.txt",
+      "write:x/b.txt",
+      "read:x/b.txt",
+      "read:c.txt",
+      "write:x/c.txt",
+      "read:x/c.txt",
+      "remove:a.txt:sha",
+      "remove:b.txt:sha",
+      "remove:x/b.txt:sha",
+    ]);
+  });
+
+  it("回滚新文件也失败：step=rollback、保留原始 deleteError 与新文件残留", async () => {
+    const events: string[] = [];
+    const deleteError = new Error("delete b failed");
+    const rollbackError = new Error("rollback failed");
+    const r = await runMoves(
+      deps(events, { "b.txt": deleteError, "x/b.txt": rollbackError }),
+      plans.slice(0, 2),
+    );
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.step).toBe("rollback");
+      expect(r.rolledBack).toBe(false);
+      expect(r.error).toBe(rollbackError);
+      expect(r.deleteError).toBe(deleteError);
+      expect(r.from).toBe("b.txt");
+      expect(r.to).toBe("x/b.txt");
+    }
+    expect(events).toEqual([
+      "read:a.txt",
+      "write:x/a.txt",
+      "read:x/a.txt",
+      "read:b.txt",
+      "write:x/b.txt",
+      "read:x/b.txt",
+      "remove:a.txt:sha",
+      "remove:b.txt:sha",
+      "remove:x/b.txt:sha",
+    ]);
   });
 });
 

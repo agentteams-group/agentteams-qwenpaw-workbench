@@ -79,6 +79,12 @@ const DEFAULT_FILES = [
   "tests/auth-fast-swr.vitest.test.ts",
   "tests/auth-fast-admin-fresh.vitest.test.ts",
   "tests/auth-fast-manage-gate.vitest.test.ts",
+  // beta2 审计 P1-2：头像共享存储 API 工厂（三域路径/GET 404→null/PUT/DELETE/
+  // Matrix 同步字段透传）与薄包装契约。
+  "tests/avatar-api.vitest.test.ts",
+  // beta2 审计 P1-3 余项：文件区移动编排（read→write→读回校验→带摘要删源/
+  // 删源失败回滚/回滚失败上报）与路径校验；本轮改 pathMove 后纳入默认门。
+  "tests/files-batch2.vitest.test.ts",
   // process-bar-ux.vitest.test.ts 需要 jsdom（@vitest-environment jsdom +
   // react-dom/client createRoot）——容器无 jsdom/happy-dom，本地 shim
   // 通道无法覆盖，如实记为门局限（可 CLI 显式指定文件试跑）。

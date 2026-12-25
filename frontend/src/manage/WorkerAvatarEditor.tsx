@@ -3,17 +3,31 @@
 // model-girl 共 30 张，按需取 PNG），与上传共用共享头像接口；目录不可用 →
 // 回退 bundle 内联的 8 个 model-girl。保存后 Controller 尽力同步 Worker/Team
 // 的 Matrix profile。仅 L1/相应管理员入口显示本组件（后端同样校验）。
+// 文件校验/预设取图/同步错误映射与 ProfileAvatarEditor 共用 lib/avatarDraft。
 import type * as ReactNS from "react";
 
 import {
   fetchAvatarPresetBlob,
   fetchAvatarPresets,
+} from "../api";
+import {
+  deleteWorkerAvatar,
+  fetchWorkerAvatarBlob,
   putWorkerAvatar,
   type WorkerAvatarSaveResult,
-} from "../api";
-import { deleteWorkerAvatar, fetchWorkerAvatarBlob } from "../api/domains/workerAvatar";
-import { deleteManagerAvatar, fetchManagerAvatarBlob, putManagerAvatar, type ManagerAvatarSaveResult } from "../api/domains/managerAvatar";
-import { deleteTeamAvatar, fetchTeamAvatarBlob, putTeamAvatar, type TeamAvatarSaveResult } from "../api/domains/teamAvatar";
+} from "../api/domains/workerAvatar";
+import {
+  deleteManagerAvatar,
+  fetchManagerAvatarBlob,
+  putManagerAvatar,
+  type ManagerAvatarSaveResult,
+} from "../api/domains/managerAvatar";
+import {
+  deleteTeamAvatar,
+  fetchTeamAvatarBlob,
+  putTeamAvatar,
+  type TeamAvatarSaveResult,
+} from "../api/domains/teamAvatar";
 import AvatarPresetGallery, { useAvatarPresetUrl } from "../components/AvatarPresetGallery";
 import { useT } from "../i18n";
 import { useThemeColors } from "../theme";
@@ -22,14 +36,24 @@ import {
   type AvatarCatalog,
   type AvatarPreset,
 } from "../lib/avatarPresets";
+import {
+  AvatarError,
+  AVATAR_ACCEPT,
+  AVATAR_TEXT,
+  avatarErrorMessage,
+  avatarRemoveSyncIssue,
+  avatarSaveSyncIssue,
+  avatarSyncIssueMessage,
+  readAvatarPresetBlob,
+  resolveAvatarTarget,
+  validateAvatarFile,
+  type AvatarRetryAction,
+} from "../lib/avatarDraft";
 import { fallbackAvatarCatalog } from "../lib/agentAvatarFallback";
 
 const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;
 const antd = host.antd;
-
-const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
-const AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 
 export default function WorkerAvatarEditor({
   workerName = "",
@@ -49,9 +73,10 @@ export default function WorkerAvatarEditor({
   onSaved?: (result?: WorkerAvatarSaveResult | TeamAvatarSaveResult | ManagerAvatarSaveResult) => void;
 }) {
   const t = useThemeColors();
-  const isTeam = !!teamName;
-  const isManager = !!managerName;
-  const targetName = teamName || managerName || workerName;
+  const target = resolveAvatarTarget({ workerName, teamName, managerName });
+  const isTeam = target.kind === "team";
+  const isManager = target.kind === "manager";
+  const targetName = target.name;
   const tr = useT();
   const [series, setSeries] = React.useState<string>("");
   const [preset, setPreset] = React.useState<string | null>(null);
@@ -63,7 +88,7 @@ export default function WorkerAvatarEditor({
   const [saving, setSaving] = React.useState(false);
   const [removing, setRemoving] = React.useState(false);
   const [error, setError] = React.useState("");
-  const [retryAction, setRetryAction] = React.useState<null | "save" | "remove">(null);
+  const [retryAction, setRetryAction] = React.useState<AvatarRetryAction | null>(null);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const activeCatalog =
     catalog || (catalogFailed ? fallbackAvatarCatalog("agent") : null);
@@ -122,7 +147,7 @@ export default function WorkerAvatarEditor({
       alive = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [isTeam, targetName]);
+  }, [isTeam, isManager, targetName]);
 
   React.useEffect(() => {
     if (!file) {
@@ -150,12 +175,9 @@ export default function WorkerAvatarEditor({
       setFile(null);
       return;
     }
-    if (!AVATAR_TYPES.includes(next.type)) {
-      setError(tr("仅支持 PNG/JPEG/WebP/GIF 图片"));
-      return;
-    }
-    if (next.size > MAX_AVATAR_BYTES) {
-      setError(tr("头像图片不超过 2MB"));
+    const invalid = validateAvatarFile(next);
+    if (invalid) {
+      setError(tr(invalid));
       return;
     }
     setFile(next);
@@ -168,26 +190,28 @@ export default function WorkerAvatarEditor({
     setRemoving(true);
     clearMessages();
     try {
-      if (isTeam) {
-        const teamResult = await deleteTeamAvatar(targetName);
-        if (teamResult?.matrixSynced === false) {
-          // The shared avatar is gone but other clients may still show the old
-          // team room avatar; keep the dialog open and offer a retry.
-          onSaved?.();
-          setError(tr("头像已重置，但尚未同步到其他设备"));
-          setRetryAction("remove");
-          return;
-        }
+      let syncResult: unknown;
+      if (target.kind === "team") {
+        syncResult = await deleteTeamAvatar(targetName);
       } else if (isManager) {
         await deleteManagerAvatar(targetName);
       } else {
         await deleteWorkerAvatar(targetName);
       }
+      const issue = avatarRemoveSyncIssue(target.kind, syncResult);
+      if (issue) {
+        // The shared avatar is gone but other clients may still show the old
+        // team room avatar; keep the dialog open and offer a retry.
+        onSaved?.();
+        setError(avatarSyncIssueMessage(issue, tr));
+        setRetryAction(issue.retryAction);
+        return;
+      }
       antd.message.success(tr("已恢复默认头像"));
       onSaved?.();
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : tr("头像删除失败"));
+      setError(avatarErrorMessage(e, tr, AVATAR_TEXT.deleteFailed));
     } finally {
       setRemoving(false);
     }
@@ -195,7 +219,7 @@ export default function WorkerAvatarEditor({
 
   const save = async () => {
     if ((!file && !selected) || saving) {
-      setError(tr("请选择头像图片"));
+      setError(tr(AVATAR_TEXT.noImage));
       return;
     }
     setSaving(true);
@@ -204,15 +228,9 @@ export default function WorkerAvatarEditor({
       let image: Blob | null = file;
       if (!image && selected) {
         // 预设 → 取原图 PNG → 沿用共享头像 PUT 流程。
-        try {
-          image = selected.src
-            ? await (await fetch(selected.src)).blob()
-            : await fetchAvatarPresetBlob(selected.id);
-        } catch {
-          throw new Error(tr("读取预设头像失败"));
-        }
+        image = await readAvatarPresetBlob(selected, fetchAvatarPresetBlob);
       }
-      if (!image) throw new Error(tr("请选择头像图片"));
+      if (!image) throw new AvatarError(AVATAR_TEXT.noImage);
       const result = isTeam
         ? await putTeamAvatar(targetName, image)
         : isManager
@@ -222,29 +240,16 @@ export default function WorkerAvatarEditor({
       // Team avatars mirror to the team main room, Worker avatars to the Matrix
       // profile; Manager avatars live in shared storage only. A sync failure
       // keeps the stored avatar and leaves the dialog open so saving again retries.
-      if (isTeam) {
-        const teamResult = result as TeamAvatarSaveResult;
-        if (teamResult.matrixSynced === false) {
-          setError(tr("头像已保存，但尚未同步到其他设备"));
-          setRetryAction("save");
-          return;
-        }
-      } else if (!isManager) {
-        const workerResult = result as WorkerAvatarSaveResult;
-        if (workerResult.matrixSynced === false) {
-          setError(
-            tr("头像已保存，Matrix 同步失败：{err}", {
-              err: workerResult.matrixError || tr("未知错误"),
-            }),
-          );
-          setRetryAction("save");
-          return;
-        }
+      const issue = avatarSaveSyncIssue(target.kind, result);
+      if (issue) {
+        setError(avatarSyncIssueMessage(issue, tr));
+        setRetryAction(issue.retryAction);
+        return;
       }
       antd.message.success(tr("头像已更新"));
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : tr("头像上传失败"));
+      setError(avatarErrorMessage(e, tr, AVATAR_TEXT.uploadFailed));
     } finally {
       setSaving(false);
     }
@@ -335,7 +340,7 @@ export default function WorkerAvatarEditor({
             <input
               ref={inputRef}
               type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
+              accept={AVATAR_ACCEPT}
               aria-label={tr("选择头像图片")}
               style={{ display: "none" }}
               onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) => {

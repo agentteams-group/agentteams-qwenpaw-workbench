@@ -2,6 +2,7 @@
 // 预设（human 6 系列 94 张）→ 取 PNG → 经 Media 上传 → 写 Matrix
 // profile.avatar_url。Dashboard 的本地头像仓库不改；写 Matrix 头像后 Matrix
 // 客户端/成员列表可见（工作台自己的头像展示读 Matrix profile）。
+// 文件校验/预设取图/错误文案映射与 WorkerAvatarEditor 共用 lib/avatarDraft。
 import type * as ReactNS from "react";
 
 import {
@@ -17,6 +18,15 @@ import {
   type AvatarCatalog,
   type AvatarPreset,
 } from "../lib/avatarPresets";
+import {
+  AvatarError,
+  AVATAR_ACCEPT,
+  AVATAR_TEXT,
+  avatarErrorMessage,
+  avatarPresetFile,
+  readAvatarPresetBlob,
+  validateAvatarFile,
+} from "../lib/avatarDraft";
 import { useT } from "../i18n";
 import { useThemeColors } from "../theme";
 import { MxcAvatar } from "../MxcAvatar";
@@ -75,9 +85,6 @@ export function useMatrixProfile(): { profile: MatrixProfile | null } {
   }, []);
   return { profile };
 }
-
-const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
-const AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 
 export default function ProfileAvatarEditor() {
   const t = useThemeColors();
@@ -151,12 +158,9 @@ export default function ProfileAvatarEditor() {
       setFile(null);
       return;
     }
-    if (!AVATAR_TYPES.includes(f.type)) {
-      setError(tr("仅支持 PNG/JPEG/WebP/GIF 图片"));
-      return;
-    }
-    if (f.size > MAX_AVATAR_BYTES) {
-      setError(tr("头像图片不超过 2MB"));
+    const invalid = validateAvatarFile(f);
+    if (invalid) {
+      setError(tr(invalid));
       return;
     }
     // 选文件即放弃预设选择（保存时二选一）。
@@ -172,7 +176,7 @@ export default function ProfileAvatarEditor() {
 
   const save = async () => {
     if (!file && !selectedPreset) {
-      setError(tr("请选择头像图片"));
+      setError(tr(AVATAR_TEXT.noImage));
       return;
     }
     setSaving(true);
@@ -181,24 +185,15 @@ export default function ProfileAvatarEditor() {
       let image: File | null = file;
       if (!image && selectedPreset) {
         // 预设 → 取原图 PNG → 复用既有 Matrix profile 上传路径。
-        let blob: Blob;
-        try {
-          blob = selectedPreset.src
-            ? await (await fetch(selectedPreset.src)).blob()
-            : await fetchAvatarPresetBlob(selectedPreset.id);
-        } catch {
-          throw new Error(tr("读取预设头像失败"));
-        }
-        if (blob.size > MAX_AVATAR_BYTES) {
-          throw new Error(tr("头像图片不超过 2MB"));
-        }
-        image = new File([blob], `${selectedPreset.id}.png`, {
-          type: blob.type || "image/png",
-        });
+        const blob = await readAvatarPresetBlob(
+          selectedPreset,
+          fetchAvatarPresetBlob,
+        );
+        image = avatarPresetFile(selectedPreset, blob);
       }
-      if (!image) throw new Error(tr("请选择头像图片"));
+      if (!image) throw new AvatarError(AVATAR_TEXT.noImage);
       const contentUri = await uploadMedia(image, { purpose: "avatar" });
-      if (!contentUri) throw new Error(tr("头像上传失败"));
+      if (!contentUri) throw new AvatarError(AVATAR_TEXT.uploadFailed);
       await setMatrixAvatar(contentUri);
       antd.message.success(tr("头像已更新"));
       setOpen(false);
@@ -207,7 +202,7 @@ export default function ProfileAvatarEditor() {
       // 事件通知头部与设置页的共享缓存刷新（事件处理内已合并 in-flight）。
       notifyMatrixProfileChanged();
     } catch (e) {
-      setError(e instanceof Error ? e.message : tr("头像上传失败"));
+      setError(avatarErrorMessage(e, tr, AVATAR_TEXT.uploadFailed));
     } finally {
       setSaving(false);
     }
@@ -274,7 +269,7 @@ export default function ProfileAvatarEditor() {
               <input
                 ref={inputRef}
                 type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
+                accept={AVATAR_ACCEPT}
                 aria-label={tr("选择头像图片")}
                 style={{ display: "none" }}
                 onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) => {

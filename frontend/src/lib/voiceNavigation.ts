@@ -14,6 +14,7 @@
 //   ③ 未知 action → unsupported；形状/长度非法 → 失败（组件回填草稿，不丢识别结果）。
 //   ④ 草稿指令（"把…填入输入框"）在本地解析，不经模型、不发送。
 
+import { isRecord } from "./parse.ts";
 import { appendTranscript } from "./speechInput";
 
 /** localStorage 偏好键：语音导航开关（默认开；"0" = 关）。 */
@@ -208,10 +209,6 @@ export type VoiceNavigationIntent =
 type NavigateIntent = Extract<VoiceNavigationIntent, { kind: "navigate" }>;
 
 // ── 字段归一小工具 ─────────────────────────────────────────────────────
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function runeLength(value: string): number {
   return Array.from(value).length;

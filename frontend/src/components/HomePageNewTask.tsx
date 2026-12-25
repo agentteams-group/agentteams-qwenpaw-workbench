@@ -171,7 +171,7 @@ export function NewTaskModal({
                         <span
                           style={{
                             fontSize: 10,
-                            color: "#fa8c16",
+                            color: t.warn,
                             marginLeft: 8,
                             fontWeight: 500,
                           }}

@@ -7,6 +7,7 @@
  * 不含 React / window 依赖，可 vitest 直测（deps 注入）。
  */
 import { sha256Hex } from "../../lib/sha256";
+import { readBackMatches, removeEachWithDigest } from "../../lib/verifiedTransfer";
 import {
   baseName,
   isSubPath,
@@ -192,10 +193,12 @@ export async function runMoves(
       return { ok: false, step: "write", error, rolledBack: false, from: plan.from, to: plan.to };
     }
     // 读回目标并比对 SHA-256：失败绝不进入删源阶段。
-    try {
-      const back = await deps.read(plan.to);
-      if ((await sha256Hex(back)) !== hash) throw new Error("digest mismatch");
-    } catch {
+    const verifiedBack = await readBackMatches(
+      { read: (p) => deps.read(p), digest: sha256Hex },
+      plan.to,
+      hash,
+    );
+    if (!verifiedBack) {
       return {
         ok: false,
         step: "verify",
@@ -209,31 +212,33 @@ export async function runMoves(
   }
 
   opts?.onStep?.("deleting");
-  for (const item of verified) {
+  const removed = await removeEachWithDigest(verified, {
+    key: (item) => item.from,
+    digest: (item) => item.hash,
+    remove: (key, digest) => deps.remove(key, digest),
+  });
+  if (!removed.ok) {
+    const { item, error: deleteError } = removed;
     try {
-      await deps.remove(item.from, item.hash);
-    } catch (deleteError) {
-      try {
-        await deps.remove(item.to, item.hash);
-        return {
-          ok: false,
-          step: "delete",
-          error: deleteError,
-          rolledBack: true,
-          from: item.from,
-          to: item.to,
-        };
-      } catch (rollbackError) {
-        return {
-          ok: false,
-          step: "rollback",
-          error: rollbackError,
-          rolledBack: false,
-          deleteError,
-          from: item.from,
-          to: item.to,
-        };
-      }
+      await deps.remove(item.to, item.hash);
+      return {
+        ok: false,
+        step: "delete",
+        error: deleteError,
+        rolledBack: true,
+        from: item.from,
+        to: item.to,
+      };
+    } catch (rollbackError) {
+      return {
+        ok: false,
+        step: "rollback",
+        error: rollbackError,
+        rolledBack: false,
+        deleteError,
+        from: item.from,
+        to: item.to,
+      };
     }
   }
   opts?.onStep?.("done");

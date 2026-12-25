@@ -413,7 +413,7 @@ export function CrdCfgForm({
         : tr("当前团队管理员：{name}", { name: adminName })}
     </span>
   ) : (
-    <span style={{ color: "#fa8c16" }}>{tr("未设置 Team Admin")}</span>
+    <span style={{ color: t.warn }}>{tr("未设置 Team Admin")}</span>
   );
   // 分区头几何：minHeight 48 + 整行可点（rc-collapse header 本身就是
   // role=button 行）；段间用 1px 分隔线代替 Card 边框/阴影（ghost 风格）。
@@ -609,7 +609,7 @@ export function CrdCfgForm({
                 {(() => {
                   const e = findLlmTuningError(cfg.llm);
                   return e ? (
-                    <div style={{ fontSize: 11, color: "#e5484d" }}>
+                    <div style={{ fontSize: 11, color: t.fail }}>
                       {tr("{label}：{message}", { label: e.label, message: e.message })}
                     </div>
                   ) : null;

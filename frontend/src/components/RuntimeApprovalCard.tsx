@@ -287,7 +287,7 @@ export function RuntimeApprovalCard({
           role="alert"
           style={{
             fontSize: 12,
-            color: "#cf1322",
+            color: t.fail,
             marginBottom: 8,
             wordBreak: "break-word",
           }}
@@ -309,7 +309,7 @@ export function RuntimeApprovalCard({
                 : tr("确认批准交付")
             }
             style={{
-              border: `1px solid ${confirming === "rejected" ? "#cf1322" : color}`,
+              border: `1px solid ${confirming === "rejected" ? t.fail : color}`,
               borderRadius: 8,
               padding: "8px 10px",
               background: t.hoverBg,
@@ -319,7 +319,7 @@ export function RuntimeApprovalCard({
               style={{
                 fontSize: 12.5,
                 lineHeight: 1.6,
-                color: confirming === "rejected" ? "#cf1322" : t.text,
+                color: confirming === "rejected" ? t.fail : t.text,
                 marginBottom: 8,
               }}
             >

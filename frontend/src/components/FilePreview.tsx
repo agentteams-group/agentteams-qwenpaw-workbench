@@ -425,19 +425,19 @@ export function FilePreview({
             alignItems: "center",
             justifyContent: "center",
             gap: 6,
-            color: "#999",
+            color: t.text,
             fontSize: 13,
             textAlign: "center",
             padding: "0 24px",
           }}
         >
           <span style={{ display: "inline-flex" }}><ClipIcon size={22} /></span>
-          <div style={{ color: "#666" }}>该附件没有可用的文件地址</div>
+          <div style={{ color: t.text }}>该附件没有可用的文件地址</div>
           {file.rawUrl ? (
             <div
               style={{
                 fontSize: 11,
-                color: "#999",
+                color: t.text,
                 wordBreak: "break-all",
                 fontFamily:
                   "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
@@ -467,11 +467,11 @@ export function FilePreview({
           }}
         >
           <span style={{ display: "inline-flex" }}><WarnIcon size={22} /></span>
-          <div style={{ color: "#666", fontSize: 13 }}>文件内容拉取失败</div>
+          <div style={{ color: t.text, fontSize: 13 }}>文件内容拉取失败</div>
           <div
             style={{
               fontSize: 11,
-              color: "#888",
+              color: t.text,
               wordBreak: "break-all",
               textAlign: "left",
               fontFamily:
@@ -565,7 +565,7 @@ export function FilePreview({
             justifyContent: "center",
             gap: 8,
             minHeight: 160,
-            color: "#999",
+            color: t.text,
           }}
         >
           <antd.Spin size="small" /> 加载预览…

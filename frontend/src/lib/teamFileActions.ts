@@ -20,6 +20,7 @@ import { fetchControllerAuth } from "../api/domains/settings";
 import { fetchFile, resolvePluginUrl } from "../api/domains/chat";
 import { baseName, joinRelPath, parentDir } from "./relPath";
 import { sha256Hex } from "./sha256";
+import { readBackMatches, removeEachWithDigest } from "./verifiedTransfer";
 
 export type TeamFileAction = "upload" | "mkdir" | "copy" | "move" | "delete";
 
@@ -261,15 +262,12 @@ export async function changeTeamFile(
   };
 
   const verify = async (key: string, expected: string, act: TeamFileAction): Promise<void> => {
-    let back: Blob;
-    let hash: string;
-    try {
-      back = await d.read(teamName, key);
-      hash = await d.digest(back);
-    } catch {
-      throw verifyError(act);
-    }
-    if (hash !== expected) throw verifyError(act);
+    const ok = await readBackMatches(
+      { read: (k) => d.read(teamName, k), digest: (blob) => d.digest(blob) },
+      key,
+      expected,
+    );
+    if (!ok) throw verifyError(act);
   };
 
   // ── 上传 / 新建文件夹：单个 create-only 写入 + 读回校验 ──
@@ -383,16 +381,18 @@ export async function changeTeamFile(
 
   // 复制不删源；移动/删除在所有目标校验通过后带摘要删源。
   if (action !== "copy") {
-    for (const { key, hash } of originals) {
-      try {
-        await d.remove(teamName, key, hash);
-      } catch (e) {
-        throw new TeamFileActionError(
-          e instanceof Error ? e.message : String(e),
-          teamFileErrorStatus(e) || 0,
-          "delete_failed",
-        );
-      }
+    const removed = await removeEachWithDigest(originals, {
+      key: (o) => o.key,
+      digest: (o) => o.hash,
+      remove: (key, hash) => d.remove(teamName, key, hash),
+    });
+    if (!removed.ok) {
+      const e = removed.error;
+      throw new TeamFileActionError(
+        e instanceof Error ? e.message : String(e),
+        teamFileErrorStatus(e) || 0,
+        "delete_failed",
+      );
     }
   }
   return { action, changed: originals.map((o) => o.key) };

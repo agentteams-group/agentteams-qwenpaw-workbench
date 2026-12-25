@@ -68,6 +68,7 @@ function WorkerStatus({
   target: WorkerMonitoringTarget;
   tr: Tr;
 }) {
+  const t = useThemeColors();
   const metrics: WorkerMetrics | undefined = target.metrics;
   if (!metrics || target.availability !== "available") {
     return (
@@ -111,7 +112,7 @@ function WorkerStatus({
               <span
                 style={{
                   fontWeight: exit.reason === "OOMKilled" ? 600 : undefined,
-                  color: exit.reason === "OOMKilled" ? "#cf1322" : undefined,
+                  color: exit.reason === "OOMKilled" ? t.fail : undefined,
                 }}
               >
                 {exit.reason === "OOMKilled"

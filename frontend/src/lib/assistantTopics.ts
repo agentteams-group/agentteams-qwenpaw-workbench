@@ -13,6 +13,8 @@
 // 严格解析：目录/回执形状不符一律抛 `AssistantTopicsError("invalid_response")`，
 // 不把半截数据当成功；HTTP 状态分类成可读错误种类（见 `AssistantTopicsErrorKind`）。
 
+import { isRecord } from "./parse.ts";
+
 export interface AssistantTopicScope {
   kind: "manager" | "team";
   name: string;
@@ -58,10 +60,6 @@ export function canDeleteAssistantTopic(topic: AssistantTopic): boolean {
 }
 
 // ── 形状解析 ──────────────────────────────────────────────────────────
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isRoomId(value: unknown): value is string {
   return typeof value === "string" && value.startsWith("!") && value.trim() === value && value.length > 1;

@@ -25,6 +25,9 @@
 // GetTaskFiles：artifactId 定位已发布产物，version 校验内容版本；不信任
 // 调用方给的路径/URL）。经工作台连接器 controller 代理（真实登录者凭据）。
 
+import { isRecord } from "./parse.ts";
+import { isSafeTaskId } from "./taskIds.ts";
+
 /** Matrix 消息 content 键。 */
 export const TASK_ARTIFACT_CONTENT_KEY = "org.agentteams.task_artifact";
 
@@ -47,13 +50,7 @@ export interface TaskArtifactRef {
 }
 
 const HEX64_RE = /^[a-f0-9]{64}$/;
-/** 同 Controller isSafeTaskID。 */
-const TASK_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 const CONTROL_RE = /[\u0000-\u001f\u007f]/;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** 同 Controller coordinationStorageTeamSafe（团队存储名，非显示名）。 */
 export function storageTeamSafe(team: string): boolean {
@@ -100,7 +97,7 @@ export function parseTaskArtifactNotice(value: unknown): TaskArtifactRef | undef
     return undefined;
   }
   if (typeof team !== "string" || !storageTeamSafe(team)) return undefined;
-  if (typeof taskId !== "string" || !TASK_ID_RE.test(taskId)) return undefined;
+  if (!isSafeTaskId(taskId)) return undefined;
   if (typeof artifactId !== "string" || !HEX64_RE.test(artifactId)) return undefined;
   if (typeof version !== "string" || !HEX64_RE.test(version)) return undefined;
   const ref: TaskArtifactRef = {
