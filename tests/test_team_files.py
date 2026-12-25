@@ -273,6 +273,53 @@ def test_team_file_missing_404(client):
     assert r.status_code == 404, r.text
 
 
+# ── 原始字节读（#429 共享文件动作的读回校验通道）────────────────────
+def test_team_file_raw_binary_200(client):
+    """二进制/大文件可读：返回原始字节 + octet-stream（不受文本 512KB/415 限制）。"""
+    tc, _ = client
+    payload = b"\x00\x01\xffbinary-shared"
+    _FakeClient.get_spec[f"archive?path={SHARED}/blob.bin"] = (
+        200, None, _tar_single("blob.bin", payload))
+    r = tc.get("/team-file-raw", params={"team": "biz-team", "key": "blob.bin"})
+    assert r.status_code == 200, r.text
+    assert r.content == payload
+    assert "application/octet-stream" in r.headers["content-type"]
+
+
+def test_team_file_raw_nested_key(client):
+    tc, _ = client
+    _FakeClient.get_spec[
+        f"archive?path={SHARED}/projects/notes.md"] = (
+        200, None, _tar_single("notes.md", b"n1\nn2"))
+    r = tc.get("/team-file-raw",
+               params={"team": "biz-team", "key": "projects/notes.md"})
+    assert r.status_code == 200, r.text
+    assert r.content == b"n1\nn2"
+
+
+@pytest.mark.parametrize("bad_key", ["../../x", "a/../../b", "a\\b", ""])
+def test_team_file_raw_bad_key_400(client, bad_key):
+    tc, _ = client
+    r = tc.get("/team-file-raw", params={"team": "biz-team", "key": bad_key})
+    assert r.status_code == 400, r.text
+
+
+def test_team_file_raw_sensitive_404(client):
+    tc, _ = client
+    r = tc.get("/team-file-raw",
+               params={"team": "biz-team", "key": "credentials.yaml"})
+    assert r.status_code == 404, r.text
+    assert not [u for m, u in _FakeClient.calls
+                if m == "GET" and "archive" in u]
+
+
+def test_team_file_raw_missing_404(client):
+    tc, _ = client
+    _FakeClient.get_spec[f"archive?path={SHARED}/nope.bin"] = (404, None)
+    r = tc.get("/team-file-raw", params={"team": "biz-team", "key": "nope.bin"})
+    assert r.status_code == 404, r.text
+
+
 # ── team 解析 / 作用域 ──────────────────────────────────────────────
 def test_team_files_unknown_team_404(client):
     tc, _ = client

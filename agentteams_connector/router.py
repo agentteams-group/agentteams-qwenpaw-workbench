@@ -12,6 +12,8 @@ Frontend plugin fetches these same-origin endpoints (no CORS):
 - ``GET /agentteams-proxy/health`` backend liveness + version
 - ``GET /agentteams-proxy/team-files`` team shared dir listing (#87, L1)
 - ``GET /agentteams-proxy/team-file`` team shared file text preview (#87, L1)
+- ``GET /agentteams-proxy/team-file-raw`` team shared file raw bytes (read-back
+  verification for protected shared-file actions, #429, L1)
 - ``GET /agentteams-proxy/attention`` attention 决策聚合（404→deployed=false 诚实降级；30s 缓存，refresh=1 绕过）
 - ``POST /agentteams-proxy/attention/answer`` 人类身份答回（DECISION 行发回任务房间；本地去重 409）
 - ``POST /agentteams-proxy/templates/import`` 千锻模板导入（https+host 白名单+ref 白名单；git clone --depth 1 → 本地 pack）

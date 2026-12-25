@@ -34,6 +34,31 @@ from ..router import (
 # through the plugin. Same intent as the Controller's qrcodeStatusTimeout.
 _LONG_POLL_TIMEOUT = httpx.Timeout(connect=5.0, read=45.0, write=10.0, pool=5.0)
 
+# 控制器条件写请求头：仅在变更类方法上透传（#429 共享文件 create-only PUT
+# 需 If-None-Match:*、带 SHA 校验的 DELETE 需 X-File-SHA256；人工在线编辑
+# 的 If-Match 乐观并发同走这里）。GET/HEAD 不转发——既有读缓存/条件读
+# 语义不在本次变更面内，避免无意改变所有控制器 GET 的缓存行为。
+_CONTROLLER_FORWARD_HEADERS = ("If-Match", "If-None-Match", "X-File-SHA256")
+_CONTROLLER_MUTATING_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+
+# AgentTeams 1.3.1 的 `.agent-exports` 只是 workspaceAccess 的私有前缀，服务端
+# 不拒绝本人/管理员的直接写入；工作台侧统一 fail-closed（#428）：经 Controller
+# 代理写 human files 时，根级 `.agent-exports` 下的任何变更方法直接 403，不
+# 转发上游（读仍放行——只读 Agent 文件视图需要）。
+_AGENT_EXPORTS_WRITE_RE = re.compile(
+    r"^/api/v1/humans/[^/]+/files/\.agent-exports(?:/|$)"
+)
+
+
+def _is_agent_exports_write(method: str, path: str) -> bool:
+    """变更方法 + 根级 `.agent-exports` 路径 → True（纯函数，便于单测）。"""
+    if (method or "").upper() not in _CONTROLLER_MUTATING_METHODS:
+        return False
+    import urllib.parse as _urlparse_mod
+
+    cleaned = _urlparse_mod.unquote((path or "").split("?", 1)[0])
+    return bool(_AGENT_EXPORTS_WRITE_RE.match(cleaned))
+
 
 def _is_controller_file_io(method: str, path: str) -> bool:
     """Controller 文件读写判定（PATCH-1666b）：PUT/POST /humans/…/files/…
@@ -618,6 +643,12 @@ def build_approval_router(kb_shared: Dict[str, Any]) -> APIRouter:
                     status_code=400,
                     detail="Controller 代理仅允许 /api/ 与 /healthz 路径",
                 )
+            if _is_agent_exports_write(request.method, full_path):
+                return Response(
+                    content=b'{"message":"Agent files are read-only"}',
+                    status_code=403,
+                    media_type="application/json",
+                )
             headers = {}
             # 唯一凭据策略（controller_auth.preferred_controller_token）：
             # Matrix L1 → Matrix token；否则显式 token > Matrix 兜底。
@@ -629,6 +660,14 @@ def build_approval_router(kb_shared: Dict[str, Any]) -> APIRouter:
                 cred = (matrix_cfg.get("access_token") or "").strip()
             if cred:
                 headers["Authorization"] = f"Bearer {cred}"
+            # 条件写头透传（白名单，仅变更类方法）：共享文件 create-only /
+            # 摘要校验删除 / 人类文件 If-Match 等均由 Controller 最终裁决。
+            # 只透传客户端自带值，不覆盖上面的 Authorization。
+            if request.method in _CONTROLLER_MUTATING_METHODS:
+                for _hname in _CONTROLLER_FORWARD_HEADERS:
+                    _hval = request.headers.get(_hname)
+                    if _hval:
+                        headers[_hname] = _hval
 
         if not base_urls:
             raise HTTPException(

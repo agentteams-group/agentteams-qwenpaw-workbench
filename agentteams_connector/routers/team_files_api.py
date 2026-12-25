@@ -81,6 +81,11 @@ def build_team_files_router(
     _kb_is_sensitive = kb_shared["is_sensitive"]
     _kb_tar_entries = kb_shared["tar_entries"]
     _TF_MAX_FILE = kb_shared["max_file"]
+    # ── #429 原始字节读上限（复制/移动/上传的读回 SHA-256 校验走
+    # team-file-raw；文本预览仍走 team-file 的 512KB 上限，互不影响）。
+    # Docker archive 单文件读会整包进内存，32MiB 上限防大对象拖垮连接器；
+    # 超限诚实 413。 ──
+    _TF_RAW_MAX = 32 * 1024 * 1024
 
     # ── team→workers（GET /api/v1/workers 的 team 字段分组）──────
     async def _tf_team_workers(token: str) -> tuple:
@@ -319,5 +324,52 @@ def build_team_files_router(
         except Exception:  # noqa: BLE001 - tar 损坏按不存在处理
             return None
         return None
+
+    # ── GET /team-file-raw?team=<name>&key=<k> ────────────────────
+    # 原始字节读（#429 受保护共享文件动作的读回校验通道）：二进制/大于
+    # 512KB 的文件也可读；同样受 team/key 路径校验 + 敏感 404 反探测 +
+    # Docker 通道 403 语义约束。返回 application/octet-stream。
+    @router.get("/team-file-raw")
+    async def team_file_raw(team: str = "", key: str = "") -> Response:
+        token, base = _kb_require_token()
+        if not _tf_valid_segment(team):
+            raise HTTPException(status_code=400, detail="非法 team 名")
+        norm_key = (key or "").strip("/")
+        if not norm_key or not _tf_valid_relpath(norm_key):
+            raise HTTPException(status_code=400, detail="非法文件路径")
+        name = norm_key.rsplit("/", 1)[-1]
+        if _kb_is_sensitive(name, norm_key):
+            raise HTTPException(status_code=404, detail="文件不存在")
+        container = await _tf_pick_container(token, base, team)
+        if await _tf_probe(token, base, container) == "forbidden":
+            raise HTTPException(status_code=403, detail=_L2_403_DETAIL)
+        shared = await _tf_shared_of(token, base, container)
+        if shared is None:
+            raise HTTPException(
+                status_code=502, detail="worker 容器内团队共享目录不可达")
+        target = f"{shared}/{norm_key}"
+        st, data = await _kb_docker(
+            token, base,
+            f"/containers/{container}/archive?path={quote(target)}",
+            timeout=60.0,
+        )
+        if st in (400, 404):
+            raise HTTPException(status_code=404, detail="文件不存在或已删除")
+        if st in (401, 403):
+            raise HTTPException(status_code=403, detail=_L2_403_DETAIL)
+        if st not in (200, 304):
+            raise HTTPException(
+                status_code=502, detail=f"文件读取失败（Docker API {st}）")
+        # 只解需要的成员（不调 _kb_tar_entries 的 20MB tar 列表上限——原始
+        # 字节读的限额由下面的 _TF_RAW_MAX 单独裁决）。
+        payload = _tf_tar_member_bytes(data, name)
+        if payload is None:
+            raise HTTPException(status_code=404, detail="文件不存在或已删除")
+        if len(payload) > _TF_RAW_MAX:
+            raise HTTPException(
+                status_code=413,
+                detail=f"文件超过 {_TF_RAW_MAX // (1024 * 1024)}MB，无法读回校验",
+            )
+        return Response(content=payload, media_type="application/octet-stream")
 
     return router

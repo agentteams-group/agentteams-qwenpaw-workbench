@@ -273,3 +273,100 @@ def test_bad_json_falls_back_to_raw_body(prb):
     assert "json" not in k
     h = k.get("headers") or {}
     assert h.get("Content-Type") == "application/json"
+
+
+# ── F4 条件写头透传（#429 共享文件动作 / #428 SHA 校验删除）─────────────
+
+
+def test_controller_put_forwards_if_none_match(prb):
+    """T7：PUT create-only 的 If-None-Match:* 必须到达 Controller（否则 428）。"""
+    clients, spec = prb
+    spec.append((LAN, _Resp(204, b"")))
+    with _app() as tc:
+        r = tc.put(
+            "/controller/api/v1/teams/sysdev-team/shared-files/a.txt",
+            content=b"hello",
+            headers={
+                "Content-Type": "application/octet-stream",
+                "If-None-Match": "*",
+            },
+        )
+    assert r.status_code == 204
+    _m, _u, k = _last_call(clients)
+    h = k.get("headers") or {}
+    assert h.get("If-None-Match") == "*"
+    assert h.get("Authorization") == "Bearer ctok"
+
+
+def test_controller_delete_forwards_file_sha256(prb):
+    """T8：DELETE 的 X-File-SHA256 必须到达 Controller（否则 412）。"""
+    clients, spec = prb
+    spec.append((LAN, _Resp(204, b"")))
+    digest = "a" * 64
+    with _app() as tc:
+        r = tc.delete(
+            "/controller/api/v1/humans/luo/files/a.txt",
+            headers={"X-File-SHA256": digest},
+        )
+    assert r.status_code == 204
+    _m, _u, k = _last_call(clients)
+    h = k.get("headers") or {}
+    assert h.get("X-File-SHA256") == digest
+    assert h.get("Authorization") == "Bearer ctok"
+
+
+def test_controller_get_does_not_forward_conditional_headers(prb):
+    """T9：GET 不转发条件头（本次只开放变更类方法，不改所有读缓存语义）。"""
+    clients, spec = prb
+    spec.append((LAN, _Resp(200, b'{"entries":[]}')))
+    with _app() as tc:
+        r = tc.get(
+            f"/controller{FILES}/a.txt",
+            headers={"If-None-Match": "e1", "X-File-SHA256": "b" * 64},
+        )
+    assert r.status_code == 200
+    _m, _u, k = _last_call(clients)
+    h = k.get("headers") or {}
+    assert "If-None-Match" not in h
+    assert "X-File-SHA256" not in h
+
+
+# ── F5 `.agent-exports` 只读写保护（#428；AT 1.3.1 服务端不拒绝本人写入）──
+
+
+@pytest.mark.parametrize("method", ["put", "delete", "post"])
+def test_agent_exports_write_blocked_403(prb, method):
+    """human files 根级 `.agent-exports` 的变更方法 → 403，不转发上游。"""
+    clients, spec = prb
+    spec.append((LAN, _Resp(200, b'{"ok":true}')))
+    with _app() as tc:
+        args = ("/controller/api/v1/humans/luo/files/.agent-exports/report.md",)
+        r = getattr(tc, method)(*args, **({} if method == "delete" else {"content": b"x"}))
+    assert r.status_code == 403, r.text
+    assert "read-only" in r.text
+    assert not [c for c in clients if c.calls], "只读拦截不应拨号上游"
+
+
+def test_agent_exports_read_allowed(prb):
+    """GET `.agent-exports` 仍放行（Agent 文件只读视图要读列表/内容）。"""
+    clients, spec = prb
+    spec.append((LAN, _Resp(200, b'{"entries":[]}')))
+    with _app() as tc:
+        r = tc.get("/controller/api/v1/humans/luo/files/.agent-exports/")
+    assert r.status_code == 200
+    assert _last_call(clients)[0] == "GET"
+
+
+def test_normal_human_writes_still_forwarded(prb):
+    """普通路径写入不受影响（只拦 `.agent-exports`）。"""
+    clients, spec = prb
+    spec.append((LAN, _Resp(200, b'{"ok":true}')))
+    with _app() as tc:
+        r = tc.put(
+            "/controller/api/v1/humans/luo/files/docs/a.txt",
+            content=b"x",
+            headers={"Content-Type": "application/octet-stream"},
+        )
+    assert r.status_code == 200
+    _m, u, _k = _last_call(clients)
+    assert u.endswith("/api/v1/humans/luo/files/docs/a.txt")
