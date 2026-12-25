@@ -39,8 +39,26 @@ export function parseAttentionMessage(
  * 有 question = 干预（要人判断内容），无 question = 审批（二态裁决）。 */
 export function attentionPendingKind(
   question: string | null | undefined,
+  submissionId?: string | null,
 ): "intervention" | "approval" {
+  if (isTaskReviewAttention({ question, submissionId })) return "approval";
   return question ? "intervention" : "approval";
+}
+
+/** 任务交付人工审批只能通过任务房审批卡（review-decision）决定；【干预答复】
+ * 文本不会生效（1.3.1 起 submission-bound approval 的 attention 记录不再被
+ * 文本答复结清）。识别依据：绑定 submissionId，或 controller 固定问句。 */
+export function isTaskReviewAttention(value: {
+  question?: string | null;
+  submissionId?: string | null;
+}): boolean {
+  if (
+    typeof value.submissionId === "string" &&
+    value.submissionId.trim().length > 0
+  ) {
+    return true;
+  }
+  return /^请确认是否允许队长验收/.test((value.question || "").trim());
 }
 
 // ── ② 选项识别（intervention-heuristic 移植，裸 id）────────────────
@@ -303,7 +321,10 @@ export function resolveRoomReplyTarget(
 ): string | null {
   const kind = hitlResolutionKind(body);
   if (!kind || !roomId) return null;
-  const inRoom = items.filter((it) => it.roomId === roomId);
+  // 任务交付人工审批项不参与文本答复解析（只能走任务房审批卡）。
+  const inRoom = items.filter(
+    (it) => it.roomId === roomId && !isTaskReviewAttention(it),
+  );
   if (relatedEventId) {
     const linked = inRoom.find((it) => it.eventId === relatedEventId);
     return linked ? linked.id : null;

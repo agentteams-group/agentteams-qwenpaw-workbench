@@ -1565,6 +1565,7 @@ export default function WorkbenchPage() {
         onIndexChange={setAttentionIndex}
         onClose={() => setAttentionOpen(false)}
         onAnswered={() => void refreshAttention(false)}
+        onGotoRoom={handleGotoRoom}
       />
       {/* R2：≤600px 底部固定快捷条（文件/工作流/消息/设置），桌面不渲染。 */}
       <MobileQuickBar

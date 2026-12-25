@@ -32,3 +32,5 @@ export * from "./api/domains/memberConfig";
 export * from "./api/domains/meta";
 export * from "./api/domains/cluster";
 export * from "./api/domains/chatContext";
+export * from "./api/domains/taskResource";
+export * from "./api/domains/taskReview";

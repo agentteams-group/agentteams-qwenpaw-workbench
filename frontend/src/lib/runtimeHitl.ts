@@ -23,8 +23,10 @@ export interface RuntimeApproval {
   version: 1;
   runtime: string;
   request_id: string;
+  /** 任务房人工验收卡（runtime:"task"）绑定的任务 id。 */
+  task_id?: string;
   context_id?: string;
-  reply_format?: "com.agentteams.answer";
+  reply_format?: "com.agentteams.answer" | "task_review";
   status: RuntimeApprovalStatus;
   tool_name?: string;
   parameters?: string;
@@ -79,6 +81,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** 任务房人工验收卡识别（runtime:"task" + reply_format:"task_review"）。
+ * 决策必须走 Controller review-decision（绑定 submission/request/event）。 */
+export function isTaskReviewApproval(approval: RuntimeApproval): boolean {
+  return approval.runtime === "task" && approval.reply_format === "task_review";
+}
+
+const SAFE_TASK_ID_RE = /^[\w.-]+$/;
+
 /** Matrix 工具审批载荷（与 Dashboard runtime-approval.ts 同校验）。 */
 export function parseRuntimeApproval(
   value: unknown,
@@ -87,6 +97,7 @@ export function parseRuntimeApproval(
   if (value.version !== 1) return undefined;
   if (typeof value.runtime !== "string" || !value.runtime) return undefined;
   if (
+    value.runtime !== "task" &&
     value.reply_format !== "com.agentteams.answer" &&
     !LEGACY_RUNTIMES.includes(value.runtime)
   ) {
@@ -104,6 +115,41 @@ export function parseRuntimeApproval(
   if (
     value.status === "pending" &&
     (typeof value.tool_name !== "string" || !value.tool_name)
+  ) {
+    return undefined;
+  }
+  if (value.runtime === "task") {
+    // Task-room human approval card (AgentTeams 1.3.1 review-decision).
+    // The card is only valid when all bindings are present: task id,
+    // submission id (context_id) and the review-card request id.
+    if (
+      value.reply_format !== "task_review" ||
+      typeof value.request_id !== "string" ||
+      !value.request_id.startsWith("task-review-v1:")
+    ) {
+      return undefined;
+    }
+    if (
+      typeof value.task_id !== "string" ||
+      value.task_id === "." ||
+      value.task_id === ".." ||
+      !SAFE_TASK_ID_RE.test(value.task_id)
+    ) {
+      return undefined;
+    }
+    if (
+      typeof value.context_id !== "string" ||
+      !SAFE_TASK_ID_RE.test(value.context_id)
+    ) {
+      return undefined;
+    }
+    return value as unknown as RuntimeApproval;
+  }
+  // Non-task approvals must never masquerade as the task review protocol.
+  if (
+    (typeof value.request_id === "string" &&
+      value.request_id.startsWith("task-review-v1:")) ||
+    value.reply_format === "task_review"
   ) {
     return undefined;
   }
@@ -138,6 +184,9 @@ export function runtimeApprovalReplies(a: RuntimeApproval): {
   reject: string;
 } {
   const id = a.request_id;
+  if (isTaskReviewApproval(a)) {
+    throw new Error("task review approvals use the review-decision API");
+  }
   if (a.reply_format === "com.agentteams.answer") {
     return { approve: `批准请求 ${id}`, reject: `拒绝请求 ${id}` };
   }

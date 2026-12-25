@@ -323,4 +323,152 @@ export const workflowDict: Record<string, { en: string }> = {
   "任务 Trace": { en: "Task trace" },
   "Trace 不可用（旧 Controller / 未配置 Langfuse / 非主任务）": { en: "Trace unavailable (old Controller / Langfuse not configured / not a main task)" },
   "traces {n} · evidence {e} · links {l} · gaps {g}": { en: "traces {n} · evidence {e} · links {l} · gaps {g}" },
+
+  // ── 1.3.1 任务资源簇：人工验收卡 / 持续模式 / retry-execution / retry-handoff ──
+  "任务验收": { en: "Task acceptance" },
+  "人工验收": { en: "Human approval" },
+  "待人工验收": { en: "Awaiting human approval" },
+  "人工验收已通过": { en: "Human approval passed" },
+  "人工验收已拒绝": { en: "Human approval declined" },
+  "提交摘要": { en: "Submission summary" },
+  "未接受": { en: "Not accepted" },
+  "该提交已有不同的验收决定，请刷新任务后查看。": {
+    en: "This submission already has a different decision; refresh the task.",
+  },
+  "审批卡缺少任务或提交信息": {
+    en: "The approval card is missing task or submission information",
+  },
+  "审批卡信息不完整或已失效。": {
+    en: "The approval card is incomplete or no longer valid.",
+  },
+  "当前身份无法审批，请确认已用任务请求人的账号登录。": {
+    en: "This identity cannot approve; sign in as the task requester.",
+  },
+  "任务不存在，或当前 Controller 不支持任务验收决策。": {
+    en: "The task does not exist, or this Controller does not support task acceptance decisions.",
+  },
+  "提交状态或审批卡已变化，请刷新任务后查看。": {
+    en: "The submission or approval card has changed; refresh the task.",
+  },
+  "提交审批失败，请稍后重试。": {
+    en: "Submitting the decision failed; try again later.",
+  },
+  "未收到有效回执，请刷新任务后重试。": {
+    en: "No valid receipt received; refresh the task and retry.",
+  },
+  "已提交验收决定，等待确认": {
+    en: "Decision submitted; awaiting confirmation",
+  },
+  "持续模式": { en: "Follow-up mode" },
+  "未开启": { en: "Off" },
+  "已开启": { en: "Enabled" },
+  "等待巡检": { en: "Waiting for check" },
+  "跟进中": { en: "Following up" },
+  "核对目标": { en: "Checking goal" },
+  "最近回报": { en: "Last report" },
+  "步骤 {done}/{total}": { en: "Steps {done}/{total}" },
+  "目标与验收条件": { en: "Goal and acceptance criteria" },
+  "目标与验收条件（留空沿用任务目标）": {
+    en: "Goal and acceptance criteria (leave empty to reuse the task goal)",
+  },
+  "开启持续模式": { en: "Enable follow-up mode" },
+  "Leader 根据目标持续跟进，达标后停止巡检。开启不会增加操作权限。": {
+    en: "The Leader keeps following up on the goal and stops watching once it is met. Enabling does not grant extra permissions.",
+  },
+  "Leader 最近一次读取目标失败，将自动重试。": {
+    en: "The Leader failed to read the goal on its last check; it will retry automatically.",
+  },
+  "任务已暂停，恢复后才能开启持续模式。": {
+    en: "The task is paused; resume it before enabling follow-up mode.",
+  },
+  "当前身份无法设置持续模式。": {
+    en: "This identity cannot configure follow-up mode.",
+  },
+  "持续模式配置无效（目标过长或模式不受支持）。": {
+    en: "Invalid follow-up configuration (goal too long or unsupported mode).",
+  },
+  "当前 Controller 不支持持续模式。": {
+    en: "This Controller does not support follow-up mode.",
+  },
+  "任务状态已变化，请刷新后重试。": {
+    en: "The task state has changed; refresh and retry.",
+  },
+  "持续模式设置失败，请稍后重试。": {
+    en: "Setting follow-up mode failed; try again later.",
+  },
+  "持续模式设置失败：{d}": {
+    en: "Setting follow-up mode failed: {d}",
+  },
+  "执行与恢复": { en: "Execution & recovery" },
+  "执行代次 {n}": { en: "Execution generation {n}" },
+  "执行状态": { en: "Execution state" },
+  "待核对": { en: "Needs verification" },
+  "已释放": { en: "Released" },
+  "认领时间": { en: "Claimed" },
+  "检查点时间": { en: "Checkpoint" },
+  "工具操作待核实": { en: "Unverified tool operation" },
+  "结果已保存": { en: "Result saved" },
+  "交付": { en: "Delivery" },
+  "待交付": { en: "Pending delivery" },
+  "已交付": { en: "Delivered" },
+  "已重试代次": { en: "Previous retries" },
+  "观察到的进展": { en: "Observed progress" },
+  "重新执行": { en: "Retry execution" },
+  "重新执行「{title}」？": { en: "Retry “{title}”?" },
+  "重新执行原因": { en: "Retry reason" },
+  "重新执行原因（必填）": { en: "Retry reason (required)" },
+  "确认重新执行": { en: "Confirm retry" },
+  "原节点将留在历史记录中，由同一负责人重新执行。已完成的结果会保留，下游任务将等待新结果。已启动的工具可能仍在运行，请确认重复执行不会造成额外影响。": {
+    en: "The original node stays in history and is re-run by the same owner. Completed results are kept and downstream tasks wait for the new result. Started tools may still be running; confirm that a rerun won't cause extra side effects.",
+  },
+  "已创建新的执行节点": { en: "A new execution node was created" },
+  "已提交重新执行请求，正在同步任务": {
+    en: "Retry request submitted; syncing the task",
+  },
+  "请先核实工具操作或已保存的结果，再重新执行。": {
+    en: "Verify the tool operation or saved result before retrying.",
+  },
+  "执行待核对，暂不可重新执行。": {
+    en: "Execution needs verification; it cannot be retried yet.",
+  },
+  "缺少任务所属团队或主任务信息，无法重新执行。": {
+    en: "Missing the task's team or main task; cannot retry.",
+  },
+  "缺少团队、执行节点或重试原因。": {
+    en: "Team, execution node or retry reason is missing.",
+  },
+  "当前身份无法重新执行该节点（需要管理员或团队管理员）。": {
+    en: "This identity cannot retry this node (admin or team admin required).",
+  },
+  "当前 Controller 不支持重新执行执行节点。": {
+    en: "This Controller does not support retrying execution nodes.",
+  },
+  "执行状态已变化，请刷新后重试。": {
+    en: "The execution state has changed; refresh and retry.",
+  },
+  "无法重新执行：{d}": { en: "Cannot retry: {d}" },
+  "重新执行失败，请稍后重试。": {
+    en: "Retry failed; try again later.",
+  },
+  "任务启动失败": { en: "Task launch failed" },
+  "重试派发": { en: "Retry handoff" },
+  "正在派发…": { en: "Dispatching…" },
+  "已重新派发原任务": { en: "Original task re-dispatched" },
+  "失败派发标识不合法，无法重试。": {
+    en: "The failed delivery id is invalid; cannot retry.",
+  },
+  "当前身份无法重试派发（需要管理员权限）。": {
+    en: "This identity cannot retry the handoff (admin required).",
+  },
+  "当前 Controller 不支持重试派发。": {
+    en: "This Controller does not support handoff retry.",
+  },
+  "该任务已不存在可重试的首轮派发。": {
+    en: "This task no longer has a retryable first handoff.",
+  },
+  "无法重试派发：{d}": { en: "Cannot retry handoff: {d}" },
+  "重新派发失败，请稍后重试。": {
+    en: "Handoff retry failed; try again later.",
+  },
+  "读取任务状态失败": { en: "Failed to read task state" },
 };

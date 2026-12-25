@@ -536,7 +536,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
         if (it.resolved || it.answered_locally) continue;
         const taskId = String(it.task_id || "");
         if (!taskId) continue;
-        const kind = attentionPendingKind(it.question);
+        const kind = attentionPendingKind(it.question, it.submissionId);
         live.push({
           id: `${taskId}:${it.kind || "other"}:${it.attempt ?? 1}`,
           source: "attention",
@@ -547,6 +547,10 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
           question: it.question || undefined,
           options: (it.options || []).map((o) => ({ id: o.id, label: o.label })),
           multiSelect: detectMultiSelect(it.question),
+          submissionId:
+            typeof it.submissionId === "string" && it.submissionId
+              ? it.submissionId
+              : undefined,
           expiresAt: it.expires_at
             ? Date.parse(it.expires_at) || undefined
             : undefined,

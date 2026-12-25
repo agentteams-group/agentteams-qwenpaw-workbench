@@ -18,7 +18,11 @@ import {
 } from "../api";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
-import { parseAttentionMessage, parseOptions } from "../pending/parse";
+import {
+  isTaskReviewAttention,
+  parseAttentionMessage,
+  parseOptions,
+} from "../pending/parse";
 import { selectCompanionIds } from "../pending/tally";
 import { usePendingStore } from "../pending/store";
 
@@ -81,11 +85,17 @@ export function AttentionDecisionCard({
     item?.options && item.options.length > 0
       ? item.options
       : parseOptions(ap.question);
-  const isApproval = !ap.question;
+  // 任务交付人工审批只能走任务房审批卡（review-decision）；文本答复不会
+  // 结清 submission-bound 审批，因此不渲染输入框。
+  const taskReview = isTaskReviewAttention({
+    question: ap.question,
+    submissionId: item?.submissionId,
+  });
+  const isApproval = !ap.question || taskReview;
 
   const submit = async (text: string) => {
     const body = text.trim();
-    if (!body || busy || !roomId) return;
+    if (!body || busy || !roomId || taskReview) return;
     setBusy(true);
     try {
       await sendRoomMessage(roomId, `【干预答复】${body}`, {
@@ -158,7 +168,11 @@ export function AttentionDecisionCard({
           ) : null}
         </div>
       ) : roomId ? (
-        options && options.length > 0 ? (
+        taskReview ? (
+          <div style={{ fontSize: 12, color: t.textSecondary, lineHeight: 1.6 }}>
+            {tr("该提交需在任务房的审批卡上批准或拒绝；文本答复不会生效。")}
+          </div>
+        ) : options && options.length > 0 ? (
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {options.map((o) => (
               <antd.Button

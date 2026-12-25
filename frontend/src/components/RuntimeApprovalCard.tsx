@@ -1,7 +1,14 @@
 import type { ThemeColors } from "../theme";
 import { ShieldIcon } from "./icons";
+import { httpErrorStatus } from "../api/shared";
+import {
+  submitTaskReviewDecision,
+  taskReviewErrorDetail,
+} from "../api/domains/taskReview";
+import { TASK_RECEIPT_INVALID } from "../api/domains/taskResource";
 import {
   buildAnswerContent,
+  isTaskReviewApproval,
   runtimeApprovalReplies,
   type AddressedSend,
   type RuntimeApproval,
@@ -33,6 +40,38 @@ const SEVERITY_COLOR: Record<string, string> = {
   INFO: "#1677ff",
 };
 
+/** 任务验收决策错误 → 可读文案（403=非请求人，409=卡片/提交已变化）。 */
+function reviewDecisionError(
+  error: unknown,
+  tr: (text: string, vars?: Record<string, string | number>) => string,
+): string {
+  if (error instanceof Error && error.message === TASK_RECEIPT_INVALID) {
+    return tr("未收到有效回执，请刷新任务后重试。");
+  }
+  if (
+    error instanceof Error &&
+    (error.message === "invalid review decision binding" ||
+      error.message === "invalid task id")
+  ) {
+    return tr("审批卡信息不完整或已失效。");
+  }
+  const status = httpErrorStatus(error);
+  const detail = taskReviewErrorDetail(error);
+  if (status === 400) return tr("审批卡信息不完整或已失效。");
+  if (status === 403) {
+    return tr("当前身份无法审批，请确认已用任务请求人的账号登录。");
+  }
+  if (status === 404 || status === 405) {
+    return tr("任务不存在，或当前 Controller 不支持任务验收决策。");
+  }
+  if (status === 409) {
+    return detail.includes("different decision")
+      ? tr("该提交已有不同的验收决定，请刷新任务后查看。")
+      : tr("提交状态或审批卡已变化，请刷新任务后查看。");
+  }
+  return detail || tr("提交审批失败，请稍后重试。");
+}
+
 /** Matrix 结构化工具审批（org.agentteams.approval）。 */
 export function RuntimeApprovalCard({
   approval,
@@ -47,6 +86,7 @@ export function RuntimeApprovalCard({
 }: RuntimeApprovalCardProps) {
   const [sending, setSending] = React.useState(false);
   const [sent, setSent] = React.useState(false);
+  const [error, setError] = React.useState("");
   const expired =
     typeof approval.expires_at === "number" &&
     approval.expires_at > 0 &&
@@ -61,9 +101,35 @@ export function RuntimeApprovalCard({
   const severity = (approval.severity || "").toUpperCase();
   const color = SEVERITY_COLOR[severity] || "#d48806";
   const structured = approval.reply_format === "com.agentteams.answer";
+  const taskReview = isTaskReviewApproval(approval);
 
   const decide = async (decision: "approved" | "rejected") => {
-    if (!onSendAddressed || sending || !sender) return;
+    if (sending) return;
+    setError("");
+    if (taskReview) {
+      // 任务房人工验收：仅走 Controller review-decision（绑定提交/卡片
+      // 事件/请求 id），不向房间发送文本命令（DECISION 文本不会结清）。
+      if (!approval.task_id || !approval.context_id || !eventId) {
+        setError(tr("审批卡缺少任务或提交信息"));
+        return;
+      }
+      setSending(true);
+      try {
+        await submitTaskReviewDecision(approval.task_id, {
+          submissionId: approval.context_id,
+          requestId: approval.request_id,
+          eventId,
+          decision,
+        });
+        setSent(true);
+      } catch (e) {
+        setError(reviewDecisionError(e, tr));
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+    if (!onSendAddressed || !sender) return;
     const replies = runtimeApprovalReplies(approval);
     const body = decision === "approved" ? replies.approve : replies.reject;
     const extra = structured
@@ -87,6 +153,8 @@ export function RuntimeApprovalCard({
         }),
       );
       if (ok !== false) setSent(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setSending(false);
     }
@@ -114,8 +182,13 @@ export function RuntimeApprovalCard({
       >
         <ShieldIcon size={16} />
         <span style={{ fontWeight: 600, fontSize: 14, wordBreak: "break-all" }}>
-          {approval.tool_name || tr("工具调用审批")}
+          {approval.tool_name || tr(taskReview ? "任务验收" : "工具调用审批")}
         </span>
+        {taskReview ? (
+          <antd.Tag style={{ margin: 0, fontSize: 12 }} color="blue">
+            {tr("任务验收")}
+          </antd.Tag>
+        ) : null}
         {severity ? (
           <antd.Tag style={{ margin: 0, fontSize: 12 }} color={color}>
             {severity}
@@ -164,10 +237,23 @@ export function RuntimeApprovalCard({
           {approval.parameters}
         </div>
       ) : null}
+      {error ? (
+        <div
+          role="alert"
+          style={{
+            fontSize: 12,
+            color: "#cf1322",
+            marginBottom: 8,
+            wordBreak: "break-word",
+          }}
+        >
+          {error}
+        </div>
+      ) : null}
       {waiting && effective === "pending" ? (
         sent || submitted ? (
           <div style={{ fontSize: 12, color: t.textSecondary }}>
-            {tr("已提交，等待 Agent 确认")}
+            {tr(taskReview ? "已提交验收决定，等待确认" : "已提交，等待 Agent 确认")}
           </div>
         ) : (
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -175,7 +261,7 @@ export function RuntimeApprovalCard({
               size="small"
               type="primary"
               loading={sending}
-              disabled={!onSendAddressed || sending}
+              disabled={sending || (!taskReview && !onSendAddressed)}
               onClick={() => void decide("approved")}
             >
               {tr("批准")}
@@ -184,7 +270,7 @@ export function RuntimeApprovalCard({
               size="small"
               danger
               loading={sending}
-              disabled={!onSendAddressed || sending}
+              disabled={sending || (!taskReview && !onSendAddressed)}
               onClick={() => void decide("rejected")}
             >
               {tr("拒绝")}

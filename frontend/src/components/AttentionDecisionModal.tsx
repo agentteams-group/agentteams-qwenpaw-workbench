@@ -15,6 +15,7 @@ import {
 } from "../api";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
+import { isTaskReviewAttention } from "../pending/parse";
 import { statusVariant } from "./CodingRunsPanel";
 
 const host = window.QwenPaw.host;
@@ -102,6 +103,7 @@ export function AttentionDecisionModal({
   onIndexChange,
   onClose,
   onAnswered,
+  onGotoRoom,
 }: {
   open: boolean;
   items: AttentionItem[];
@@ -110,6 +112,8 @@ export function AttentionDecisionModal({
   onClose: () => void;
   /** 成功提交后回调（父级静默刷新聚合 → badge/列表即时更新）。 */
   onAnswered: () => void;
+  /** 任务交付人工审批：跳到任务房审批卡（review-decision 唯一入口）。 */
+  onGotoRoom?: (roomId: string) => void;
 }) {
   const t = useThemeColors();
   const tr = useT();
@@ -149,9 +153,10 @@ export function AttentionDecisionModal({
   const expired = Boolean(cd?.expired);
   const roomId = item ? item.room_id || resolveAttentionRoom(item) : "";
   const roomMissing = Boolean(item) && !roomId;
+  const taskReview = Boolean(item && isTaskReviewAttention(item));
 
   const answerText = hasOptions ? selectedOption || "" : freeText.trim();
-  const locked = alreadyAnswered || expired || sending;
+  const locked = alreadyAnswered || expired || sending || taskReview;
   const canSubmit =
     Boolean(item) && !locked && !roomMissing && answerText.length > 0;
 
@@ -167,6 +172,17 @@ export function AttentionDecisionModal({
     border: `1px solid ${t.border}`,
     color: "#e5484d",
     fontSize: 13,
+  };
+  const hintStyle: React.CSSProperties = {
+    padding: "10px 12px",
+    borderRadius: 8,
+    border: `1px solid ${t.border}`,
+    color: t.textSecondary,
+    fontSize: 13,
+    lineHeight: 1.6,
+    display: "grid",
+    gap: 8,
+    justifyItems: "start",
   };
 
   async function trySubmit() {
@@ -303,8 +319,30 @@ export function AttentionDecisionModal({
             </div>
           ) : null}
 
+          {/* 任务交付人工审批：只能走任务房审批卡（review-decision），
+              不提供文本/选项答复入口。 */}
+          {taskReview ? (
+            <div style={hintStyle}>
+              <span>
+                {tr("该提交需在任务房的审批卡上批准或拒绝；文本答复不会生效。")}
+              </span>
+              {roomId && onGotoRoom ? (
+                <antd.Button
+                  size="small"
+                  type="primary"
+                  onClick={() => {
+                    onGotoRoom(roomId);
+                    onClose();
+                  }}
+                >
+                  {tr("去任务房审批")}
+                </antd.Button>
+              ) : null}
+            </div>
+          ) : null}
+
           {/* 答案面：有 options → 按钮组（推荐仅徽章）；无 → A/B/C + 自定义 */}
-          {hasOptions ? (
+          {taskReview ? null : hasOptions ? (
             <div>
               <div style={labelStyle}>{tr("快捷回答")}</div>
               <div style={{ display: "grid", gap: 8 }}>
@@ -374,6 +412,7 @@ export function AttentionDecisionModal({
           )}
 
           {/* 依据（可选）——写入答案消息 basis: 行 */}
+          {taskReview ? null : (
           <div>
             <div style={labelStyle}>{tr("依据（可选）")}</div>
             <antd.Input
@@ -383,6 +422,7 @@ export function AttentionDecisionModal({
               onChange={(e: { target: { value: string } }) => setBasis(e.target.value)}
             />
           </div>
+          )}
 
           {/* 状态提示：已答（本会话）/ 房间未定位 / 发送失败 */}
           {alreadyAnswered ? (
@@ -430,17 +470,25 @@ export function AttentionDecisionModal({
               {tr("下一条")}
             </antd.Button>
             <div style={{ flex: 1 }} />
-            <span style={{ fontSize: 11, color: t.textSecondary }}>
-              {tr("答案将以当前登录身份（人类）发回任务房间")}
-            </span>
-            <antd.Button
-              type="primary"
-              disabled={!canSubmit}
-              loading={sending}
-              onClick={() => void trySubmit()}
-            >
-              {sending ? tr("发送中") : tr("提交")}
-            </antd.Button>
+            {taskReview ? (
+              <antd.Button size="small" onClick={onClose}>
+                {tr("关闭")}
+              </antd.Button>
+            ) : (
+              <>
+                <span style={{ fontSize: 11, color: t.textSecondary }}>
+                  {tr("答案将以当前登录身份（人类）发回任务房间")}
+                </span>
+                <antd.Button
+                  type="primary"
+                  disabled={!canSubmit}
+                  loading={sending}
+                  onClick={() => void trySubmit()}
+                >
+                  {sending ? tr("发送中") : tr("提交")}
+                </antd.Button>
+              </>
+            )}
           </div>
         </div>
       )}

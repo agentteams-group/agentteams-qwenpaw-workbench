@@ -1,0 +1,442 @@
+// 任务房人工验收卡（RuntimeApprovalCard，runtime=task / reply_format=task_review）
+// 交互单测：批准/拒绝只走 review-decision（不向房间发文本命令）；提交成功
+// 进入等待终态；409/403/回执缺失错误可读且不假装成功；终态卡不给按钮；
+// 既有工具审批卡（com.agentteams.answer / legacy）行为不变。
+// 运行：node --experimental-strip-types --test tests/task-review-ui.test.mts
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { build } from "esbuild";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { JSDOM } from "jsdom";
+import React from "react";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const E = React.createElement;
+
+function stubPlugin(stubs: Record<string, string>, namespace: string) {
+  return {
+    name: `${namespace}-stubs`,
+    setup(buildApi: {
+      onResolve: (
+        opts: { filter: RegExp },
+        cb: (args: { path: string }) => { path: string; namespace: string },
+      ) => void;
+      onLoad: (
+        opts: { filter: RegExp; namespace: string },
+        cb: (args: { path: string }) => { contents: string; loader: "js" },
+      ) => void;
+    }) {
+      for (const spec of Object.keys(stubs)) {
+        const escaped = spec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        buildApi.onResolve({ filter: new RegExp(`^${escaped}$`) }, () => ({
+          path: spec,
+          namespace,
+        }));
+      }
+      buildApi.onLoad(
+        { filter: /.*/, namespace },
+        (args) => ({ contents: stubs[args.path], loader: "js" }),
+      );
+    },
+  };
+}
+
+function installDom() {
+  const dom = new JSDOM("<!doctype html><html><body></body></html>", {
+    url: "http://localhost/",
+    pretendToBeVisual: true,
+  });
+  const win = dom.window;
+  const g = globalThis as Record<string, unknown>;
+  g.window = win;
+  g.document = win.document;
+  Object.defineProperty(globalThis, "navigator", {
+    value: win.navigator,
+    configurable: true,
+  });
+  for (const key of [
+    "HTMLElement",
+    "HTMLInputElement",
+    "HTMLTextAreaElement",
+    "HTMLButtonElement",
+    "Element",
+    "Node",
+    "Event",
+    "MouseEvent",
+    "KeyboardEvent",
+    "getComputedStyle",
+    "localStorage",
+    "MutationObserver",
+    "requestAnimationFrame",
+    "cancelAnimationFrame",
+    "Blob",
+  ]) {
+    const value = (win as unknown as Record<string, unknown>)[key];
+    if (value !== undefined) g[key] = value;
+  }
+  g.IS_REACT_ACT_ENVIRONMENT = true;
+
+  const Button = (p: Record<string, unknown>) =>
+    E(
+      "button",
+      {
+        type: "button",
+        disabled: p.disabled === true,
+        "data-loading": p.loading ? "1" : undefined,
+        onClick: p.onClick as never,
+      },
+      p.children as never,
+    );
+  const Tag = (p: Record<string, unknown>) =>
+    E("span", { "data-tag": "1" }, p.children as never);
+  (win as unknown as { QwenPaw: unknown }).QwenPaw = {
+    host: {
+      React,
+      antd: { Button, Tag },
+      antdIcons: {},
+      useLocale: () => "zh",
+      useTheme: () => "light",
+    },
+  };
+}
+
+async function loadCard(tmp: string) {
+  const entry = path.join(
+    here,
+    "..",
+    "src",
+    "components",
+    "RuntimeApprovalCard.tsx",
+  );
+  const outfile = path.join(tmp, "runtime-approval-card.mjs");
+  await build({
+    entryPoints: [entry],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    jsx: "transform",
+    outfile,
+    logLevel: "silent",
+    plugins: [
+      stubPlugin(
+        {
+          "../api/domains/taskReview": `
+            export const submitTaskReviewDecision = (...args) =>
+              globalThis.__taskReviewCardTest.submit(...args);
+            export const taskReviewErrorDetail = (e) => {
+              const m = e instanceof Error ? /^HTTP \\d{3}: (.*)$/s.exec(e.message) : null;
+              return m ? m[1] : (e instanceof Error ? e.message : "");
+            };
+          `,
+          "../api/domains/taskResource": `
+            export const TASK_RECEIPT_INVALID = "task-receipt-invalid";
+          `,
+          "../api/shared": `
+            export const httpErrorStatus = (e) => {
+              const m = e instanceof Error ? /^HTTP (\\d{3})/.exec(e.message) : null;
+              return m ? Number(m[1]) : null;
+            };
+          `,
+          "./icons": `export const ShieldIcon = () => null;`,
+        },
+        "task-review-card-stub",
+      ),
+    ],
+  });
+  return (await import(pathToFileURL(outfile).href)).RuntimeApprovalCard as (
+    props: Record<string, unknown>,
+  ) => unknown;
+}
+
+const taskCard = {
+  version: 1,
+  runtime: "task",
+  reply_format: "task_review",
+  task_id: "exec-1",
+  request_id: "task-review-v1:abc123",
+  context_id: "submission-1",
+  status: "pending",
+  tool_name: "确认任务交付",
+  parameters: "执行节点 exec-1",
+  risk_details: "是否批准这份提交？",
+};
+const answerCard = {
+  version: 1,
+  runtime: "qwenpaw",
+  reply_format: "com.agentteams.answer",
+  request_id: "req-1",
+  context_id: "ctx-1",
+  status: "pending",
+  tool_name: "terminal",
+};
+const colors = {
+  mode: "light" as const,
+  cardBg: "#fff",
+  text: "#111",
+  textSecondary: "#666",
+  border: "#ddd",
+  hoverBg: "#eee",
+};
+
+test("任务验收卡：批准/拒绝只走 review-decision，成功进入等待终态", async () => {
+  installDom();
+  const submits: unknown[][] = [];
+  let submitError: Error | undefined;
+  (globalThis as Record<string, unknown>).__taskReviewCardTest = {
+    submit: async (...args: unknown[]) => {
+      submits.push(args);
+      if (submitError) throw submitError;
+    },
+  };
+  const tmp = mkdtempSync(path.join(tmpdir(), "task-review-card-"));
+  try {
+    const Card = await loadCard(tmp);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const { createRoot } = await import("react-dom/client");
+    const act = React.act as (cb: () => Promise<void> | void) => Promise<void>;
+    const buttons = () =>
+      Array.from(container.querySelectorAll("button")) as HTMLButtonElement[];
+    const buttonByText = (text: string) =>
+      buttons().find((b) => (b.textContent || "").trim() === text);
+    let sentCalls = 0;
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        E(Card, {
+          approval: taskCard,
+          sender: "@leader:hs",
+          eventId: "$card:hs",
+          t: colors,
+          tr: (text: string) => text,
+          onSendAddressed: () => {
+            sentCalls += 1;
+            return true;
+          },
+        }) as never,
+      );
+    });
+    assert.ok(buttonByText("批准"), "待验收卡提供批准按钮");
+    assert.ok(buttonByText("拒绝"), "待验收卡提供拒绝按钮");
+    assert.match(container.textContent || "", /任务验收/);
+
+    await act(async () => {
+      buttonByText("批准")!.click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.deepEqual(submits[0], [
+      "exec-1",
+      {
+        submissionId: "submission-1",
+        requestId: "task-review-v1:abc123",
+        eventId: "$card:hs",
+        decision: "approved",
+      },
+    ]);
+    assert.equal(sentCalls, 0, "任务验收绝不向房间发送文本命令");
+    assert.match(container.textContent || "", /已提交验收决定，等待确认/);
+    assert.equal(buttonByText("批准"), undefined, "提交后不再提供重复提交入口");
+
+    // 终态时间线（status=approved）→ 只显示终态，无按钮。
+    root.unmount();
+    container.textContent = "";
+    const root2 = createRoot(container);
+    await act(async () => {
+      root2.render(
+        E(Card, {
+          approval: { ...taskCard, status: "approved" },
+          status: "approved",
+          sender: "@leader:hs",
+          eventId: "$card:hs",
+          t: colors,
+          tr: (text: string) => text,
+        }) as never,
+      );
+    });
+    assert.equal(buttonByText("批准"), undefined);
+    assert.equal(buttonByText("拒绝"), undefined);
+    assert.match(container.textContent || "", /已批准/);
+    root2.unmount();
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("任务验收卡：409/403/回执缺失错误可读、不假装成功且可重试", async () => {
+  installDom();
+  const submits: unknown[][] = [];
+  let submitError: Error = new Error("HTTP 409: approval card has changed");
+  (globalThis as Record<string, unknown>).__taskReviewCardTest = {
+    submit: async (...args: unknown[]) => {
+      submits.push(args);
+      if (submitError) throw submitError;
+    },
+  };
+  const tmp = mkdtempSync(path.join(tmpdir(), "task-review-card-err-"));
+  try {
+    const Card = await loadCard(tmp);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const { createRoot } = await import("react-dom/client");
+    const act = React.act as (cb: () => Promise<void> | void) => Promise<void>;
+    const buttons = () =>
+      Array.from(container.querySelectorAll("button")) as HTMLButtonElement[];
+    const buttonByText = (text: string) =>
+      buttons().find((b) => (b.textContent || "").trim() === text);
+    const root = createRoot(container);
+
+    const run = async (error: Error, expectText: RegExp) => {
+      submitError = error;
+      await act(async () => {
+        root.render(
+          E(Card, {
+            approval: taskCard,
+            sender: "@leader:hs",
+            eventId: "$card:hs",
+            t: colors,
+            tr: (text: string) => text,
+          }) as never,
+        );
+      });
+      await act(async () => {
+        buttonByText("拒绝")!.click();
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      assert.match(container.textContent || "", expectText);
+      assert.doesNotMatch(
+        container.textContent || "",
+        /已提交验收决定/,
+        "失败不得显示已提交",
+      );
+      assert.ok(buttonByText("批准"), "失败后保留按钮允许重试");
+    };
+
+    await run(
+      new Error("HTTP 409: approval card has changed"),
+      /提交状态或审批卡已变化，请刷新任务后查看。/,
+    );
+    await run(
+      new Error("HTTP 409: this submission already has a different decision"),
+      /该提交已有不同的验收决定，请刷新任务后查看。/,
+    );
+    await run(
+      new Error("HTTP 403: only the current requester can decide this card"),
+      /当前身份无法审批，请确认已用任务请求人的账号登录。/,
+    );
+    await run(
+      new Error("task-receipt-invalid"),
+      /未收到有效回执，请刷新任务后重试。/,
+    );
+    assert.ok(submits.length >= 4);
+    root.unmount();
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("任务验收卡：缺少 task_id/eventId 时不发请求并给出可读错误", async () => {
+  installDom();
+  const submits: unknown[][] = [];
+  (globalThis as Record<string, unknown>).__taskReviewCardTest = {
+    submit: async (...args: unknown[]) => {
+      submits.push(args);
+    },
+  };
+  const tmp = mkdtempSync(path.join(tmpdir(), "task-review-card-missing-"));
+  try {
+    const Card = await loadCard(tmp);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const { createRoot } = await import("react-dom/client");
+    const act = React.act as (cb: () => Promise<void> | void) => Promise<void>;
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        E(Card, {
+          approval: { ...taskCard, task_id: undefined },
+          sender: "@leader:hs",
+          eventId: "$card:hs",
+          t: colors,
+          tr: (text: string) => text,
+        }) as never,
+      );
+    });
+    const btn = Array.from(container.querySelectorAll("button")).find(
+      (b) => (b.textContent || "").trim() === "批准",
+    ) as HTMLButtonElement;
+    await act(async () => {
+      btn.click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(submits.length, 0, "缺少绑定信息不发起 review-decision");
+    assert.match(container.textContent || "", /审批卡缺少任务或提交信息/);
+    root.unmount();
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("既有工具审批卡（com.agentteams.answer）仍走 Matrix 文本命令", async () => {
+  installDom();
+  const submits: unknown[][] = [];
+  (globalThis as Record<string, unknown>).__taskReviewCardTest = {
+    submit: async (...args: unknown[]) => {
+      submits.push(args);
+    },
+  };
+  const tmp = mkdtempSync(path.join(tmpdir(), "task-review-card-legacy-"));
+  try {
+    const Card = await loadCard(tmp);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const { createRoot } = await import("react-dom/client");
+    const act = React.act as (cb: () => Promise<void> | void) => Promise<void>;
+    const root = createRoot(container);
+    let legacyCall: unknown[] | undefined;
+    await act(async () => {
+      root.render(
+        E(Card, {
+          approval: answerCard,
+          sender: "@leader:hs",
+          eventId: "$card:hs",
+          t: colors,
+          tr: (text: string) => text,
+          onSendAddressed: (...args: unknown[]) => {
+            legacyCall = args;
+            return true;
+          },
+        }) as never,
+      );
+    });
+    assert.match(container.textContent || "", /terminal/);
+    const btn = Array.from(container.querySelectorAll("button")).find(
+      (b) => (b.textContent || "").trim() === "批准",
+    ) as HTMLButtonElement;
+    await act(async () => {
+      btn.click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(submits.length, 0, "普通工具审批不调用 review-decision");
+    assert.equal(legacyCall?.[1], "批准请求 req-1");
+    assert.equal(
+      (legacyCall?.[2] as Record<string, unknown> | undefined)?.[
+        "com.agentteams.answer"
+      ] !== undefined,
+      true,
+    );
+    root.unmount();
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

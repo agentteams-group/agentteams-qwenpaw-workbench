@@ -21,6 +21,7 @@ import {
 } from "../api";
 import { AttentionHistoryList } from "./AttentionPanel";
 import { senderShort } from "./MessageSearch";
+import { isTaskReviewAttention } from "../pending/parse";
 import { usePendingStore } from "../pending/store";
 import type { PendingTally } from "../pending/tally";
 import { useThemeColors } from "../theme";
@@ -1157,6 +1158,7 @@ function PendingPanel({
           {items.map((p) => {
             const isAttention = p.source === "attention";
             const atItem = isAttention ? attentionById.get(p.id) : undefined;
+            const taskReview = isTaskReviewAttention(p);
             const title =
               p.question ||
               (isAttention ? p.taskId : p.projectId || p.taskId) ||
@@ -1220,7 +1222,11 @@ function PendingPanel({
                   </div>
                 ) : null}
                 <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                  {isAttention && atItem && onOpenAttentionItem ? (
+                  {taskReview ? (
+                    <span style={{ fontSize: 12, color: t.textSecondary, lineHeight: 1.6 }}>
+                      {tr("该提交需在任务房的审批卡上批准或拒绝；文本答复不会生效。")}
+                    </span>
+                  ) : isAttention && atItem && onOpenAttentionItem ? (
                     <antd.Button size="small" type="primary" onClick={() => onOpenAttentionItem(atItem)}>
                       {tr("回答")}
                     </antd.Button>

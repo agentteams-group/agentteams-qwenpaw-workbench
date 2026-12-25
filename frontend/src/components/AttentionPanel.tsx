@@ -15,6 +15,7 @@ import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
 import { WbTooltip } from "./WbTooltip";
 import { statusVariant } from "./CodingRunsPanel";
+import { isTaskReviewAttention } from "../pending/parse";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -287,13 +288,19 @@ export function AttentionPanel({
                   <Field k={tr("期限")} v={fmtTime(selected.expires_at)} />
                 ) : null}
               </div>
-              <antd.Button
-                type="primary"
-                block
-                onClick={() => onOpenItem(selected)}
-              >
-                {tr("回答")}
-              </antd.Button>
+              {isTaskReviewAttention(selected) ? (
+                <div style={{ fontSize: 12, color: t.textSecondary, lineHeight: 1.6 }}>
+                  {tr("该提交需在任务房的审批卡上批准或拒绝；文本答复不会生效。")}
+                </div>
+              ) : (
+                <antd.Button
+                  type="primary"
+                  block
+                  onClick={() => onOpenItem(selected)}
+                >
+                  {tr("回答")}
+                </antd.Button>
+              )}
             </>
           )}
         </div>

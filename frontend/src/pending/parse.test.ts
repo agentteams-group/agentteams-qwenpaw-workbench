@@ -9,7 +9,10 @@ import {
   parseOptions,
   classifyMentions,
   attentionPendingKind,
+  isTaskReviewAttention,
+  resolveRoomReplyTarget,
 } from "./parse";
+import type { PendingItem } from "./types";
 
 declare const process: { exitCode?: number };
 
@@ -114,6 +117,56 @@ function check(name: string, cond: boolean, detail?: string): void {
 {
   check("K1 有 question=intervention", attentionPendingKind("怎么做？") === "intervention");
   check("K2 无 question=approval", attentionPendingKind("") === "approval");
+  check(
+    "K3 任务交付人工审批=approval",
+    attentionPendingKind("请确认是否允许队长验收这次提交并继续后续步骤。") === "approval",
+  );
+  check(
+    "K4 submissionId 绑定 → 任务交付人工审批",
+    attentionPendingKind("任意问题", "submission-1") === "approval" &&
+      isTaskReviewAttention({ question: "任意问题", submissionId: "submission-1" }),
+  );
+  check(
+    "K5 普通审批问句不误判",
+    isTaskReviewAttention({ question: "是否允许执行迁移？" }) === false,
+  );
+}
+
+// ── 任务交付人工审批不参与文本答复解析（只能走任务房审批卡）────────
+{
+  const review: PendingItem = {
+    id: "task-1:approval:1",
+    source: "attention",
+    kind: "approval",
+    roomId: "!room:hs",
+    eventId: "$attention",
+    taskId: "task-1",
+    question: "请确认是否允许队长验收这次提交并继续后续步骤。",
+    submissionId: "submission-1",
+    createdAt: 1,
+  };
+  const generic: PendingItem = {
+    id: "task-2:intervention:1",
+    source: "attention",
+    kind: "intervention",
+    roomId: "!room:hs",
+    eventId: "$generic",
+    taskId: "task-2",
+    question: "选哪个？",
+    createdAt: 2,
+  };
+  check(
+    "R1 任务验收项不匹配【干预答复】（无显式关联）",
+    resolveRoomReplyTarget([review], "!room:hs", "【干预答复】同意") === null,
+  );
+  check(
+    "R2 任务验收项不匹配【干预答复】（显式关联）",
+    resolveRoomReplyTarget([review], "!room:hs", "【干预答复】同意", "$attention") === null,
+  );
+  check(
+    "R3 同房间普通干预项仍可匹配",
+    resolveRoomReplyTarget([review, generic], "!room:hs", "【干预答复】A") === generic.id,
+  );
 }
 
 console.log(`\nparse.test: ${passed} passed, ${failed} failed`);

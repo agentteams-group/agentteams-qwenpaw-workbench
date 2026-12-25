@@ -6,6 +6,7 @@ import {
   ANSWER_CONTENT_KEY,
   buildAnswerContent,
   buildHitlTimelineState,
+  isTaskReviewApproval,
   parseAnswerContent,
   parseRuntimeApproval,
   runtimeApprovalReplies,
@@ -26,6 +27,19 @@ const approval = {
   expires_at: 1790000000000,
 };
 
+/** 任务房人工验收卡（AgentTeams 1.3.1 / Dashboard runtime-approval.ts 同校验）。 */
+const taskReviewCard = {
+  version: 1,
+  runtime: "task",
+  reply_format: "task_review",
+  task_id: "exec-1",
+  request_id: "task-review-v1:abc123",
+  context_id: "submission-1",
+  status: "pending",
+  tool_name: "确认任务交付",
+  parameters: "执行节点 exec-1\n提交版本 submission-1",
+};
+
 test("parseRuntimeApproval: 结构化与旧 runtime 校验", () => {
   assert.equal(parseRuntimeApproval(approval)?.request_id, "req-1");
   assert.equal(parseRuntimeApproval({ ...approval, tool_name: "" }), undefined);
@@ -33,6 +47,41 @@ test("parseRuntimeApproval: 结构化与旧 runtime 校验", () => {
   assert.equal(parseRuntimeApproval({ ...approval, status: "approved", tool_name: undefined })?.status, "approved");
   assert.equal(parseRuntimeApproval({ ...approval, request_id: "bad id" }), undefined);
   assert.equal(parseRuntimeApproval({ ...approval, status: "weird" }), undefined);
+});
+
+test("parseRuntimeApproval: 任务房人工验收卡（runtime=task / reply_format=task_review）", () => {
+  const parsed = parseRuntimeApproval(taskReviewCard);
+  assert.ok(parsed);
+  assert.equal(parsed.task_id, "exec-1");
+  assert.equal(parsed.context_id, "submission-1");
+  assert.equal(isTaskReviewApproval(parsed), true);
+  // 终态回执不带 tool_name 也合法（仅 pending 强制 tool_name）。
+  assert.equal(
+    parseRuntimeApproval({ ...taskReviewCard, status: "approved", tool_name: undefined })?.status,
+    "approved",
+  );
+  // 绑定键缺失/非法 → 整卡丢弃（绝不猜 submission 或 task）。
+  assert.equal(parseRuntimeApproval({ ...taskReviewCard, task_id: undefined }), undefined);
+  assert.equal(parseRuntimeApproval({ ...taskReviewCard, task_id: "bad id" }), undefined);
+  assert.equal(parseRuntimeApproval({ ...taskReviewCard, task_id: ".." }), undefined);
+  assert.equal(parseRuntimeApproval({ ...taskReviewCard, context_id: undefined }), undefined);
+  assert.equal(parseRuntimeApproval({ ...taskReviewCard, context_id: "bad/id" }), undefined);
+  assert.equal(parseRuntimeApproval({ ...taskReviewCard, reply_format: undefined }), undefined);
+  assert.equal(parseRuntimeApproval({ ...taskReviewCard, reply_format: "com.agentteams.answer" }), undefined);
+  assert.equal(
+    parseRuntimeApproval({ ...taskReviewCard, request_id: "req-1" }),
+    undefined,
+    "task 卡必须使用 task-review-v1 请求 id",
+  );
+  // 非 task runtime 不得伪装成任务验收协议。
+  assert.equal(
+    parseRuntimeApproval({ ...approval, reply_format: "task_review" }),
+    undefined,
+  );
+  assert.equal(
+    parseRuntimeApproval({ ...approval, request_id: "task-review-v1:abc123" }),
+    undefined,
+  );
 });
 
 test("runtimeApprovalReplies: 结构化 / legacy 命令映射", () => {
@@ -63,6 +112,11 @@ test("runtimeApprovalReplies: 结构化 / legacy 命令映射", () => {
       runtime: "codex",
     } as never),
     { approve: "/approve req-1 ctx-1", reject: "/reject req-1 ctx-1" },
+  );
+  // 任务验收没有 Matrix 文本命令（必须走 review-decision API）。
+  assert.throws(
+    () => runtimeApprovalReplies(taskReviewCard as never),
+    /review-decision/,
   );
 });
 
@@ -119,6 +173,20 @@ test("buildHitlTimelineState: 提交后仍待回执，终态覆盖并保留提�
   assert.equal(state.approvals["req-1"], "approved");
   assert.equal(state.submitted["req-1"], true);
   assert.equal(state.confirmationStatus["attention:t:1"], "answered");
+});
+
+test("buildHitlTimelineState: 任务验收卡终态按 request_id 覆盖", () => {
+  const state = buildHitlTimelineState([
+    {
+      origin_server_ts: 1,
+      runtimeApproval: { ...taskReviewCard, status: "pending" } as never,
+    },
+    {
+      origin_server_ts: 2,
+      runtimeApproval: { ...taskReviewCard, status: "approved" } as never,
+    },
+  ]);
+  assert.equal(state.approvals["task-review-v1:abc123"], "approved");
 });
 
 test("sealSecureInput: 浏览器信封可被 RSA-OAEP + AES-GCM 解开", async () => {
