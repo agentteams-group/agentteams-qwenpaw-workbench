@@ -1,3 +1,7 @@
+# 0.5.2-beta9.572（2026-12-25）：R3 项目身份 — 服务端铸造 `project_uid`、任务视图携带 `project_key`、房间 meta 同步到 `project_uid`
+
+- R3 项目身份：新建项目时由服务铸造 `project_uid`（26 字符 ULID）；任务视图携带 `project_key`（`project_id` 仍为规范 uid）；项目房间 `room.meta` 同步到 `project_uid` / `project_key`。基线 9.571。
+
 # 0.5.2-beta9.571（2026-12-24）：维护性 beta bump（无行为变更）
 
 - 无功能/行为变更；按 0.5.2 beta 线持续 bump 重新打包（dist 重建），便于 QP002/QP003 更新到最新构建。

@@ -1,3 +1,7 @@
+# 0.5.2-beta9.572 (2026-12-25): R3 project identity — service mints `project_uid`, task views carry `project_key`, room meta synced to `project_uid`
+
+- R3 project identity: the service mints `project_uid` (26-char ULID) on project create; task views carry `project_key` (`project_id` stays the canonical uid); the project room's `room.meta` is synced to `project_uid` / `project_key`. Base 9.571.
+
 # 0.5.2-beta9.571 (2026-12-24): maintenance beta bump (no behavior change)
 
 - No functional/behavioral change; repackaged (dist rebuilt) to keep the 0.5.2 beta line moving so QP002/QP003 can pick up the latest build.
