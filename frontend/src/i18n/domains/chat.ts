@@ -537,4 +537,45 @@ export const chatDict: Record<string, { en: string }> = {
   "更新此连接的 API Key，影响使用该连接的所有 Agent。": {
     en: "Updates this connection's API key and affects every Agent using it.",
   },
+  // ── beta2 P2 语音导航（Dashboard #425 / AT 1.3.1 navigation/resolve）──
+  "语音导航": { en: "Voice navigation" },
+  "语音导航已开启：执行导航/筛选/搜索，不自动发送": {
+    en: "Voice navigation on: runs navigation, filters and searches without sending",
+  },
+  "语音导航已关闭：仅回填草稿": {
+    en: "Voice navigation off: transcripts only fill the draft",
+  },
+  "语音导航处理中…": { en: "Processing voice command…" },
+  "语音导航暂不可用，已回填草稿": {
+    en: "Voice navigation is unavailable; the transcript was inserted into the draft",
+  },
+  "语音导航需要登录后使用，已回填草稿": {
+    en: "Sign in to use voice navigation; the transcript was inserted into the draft",
+  },
+  "当前身份无权使用语音导航，已回填草稿": {
+    en: "This account cannot use voice navigation; the transcript was inserted into the draft",
+  },
+  "语音导航请求无效，已回填草稿": {
+    en: "The voice navigation request was invalid; the transcript was inserted into the draft",
+  },
+  "语音导航失败，已回填草稿": {
+    en: "Voice navigation failed; the transcript was inserted into the draft",
+  },
+  "请说出具体的任务名称": { en: "Say the task name" },
+  "请说出具体的助手或会话名称": { en: "Say the assistant or conversation name" },
+  "暂不支持该语音指令": { en: "This voice command is not supported yet" },
+  "未找到匹配的会话": { en: "No matching conversation found" },
+  "没有未读会话": { en: "No unread conversations" },
+  "请先打开一个任务会话": { en: "Open a task conversation first" },
+  "产物页暂不支持按任务筛选，已展示全部产物": {
+    en: "Task filtering is not supported on the artifacts page; showing all artifacts",
+  },
+  "任务筛选": { en: "Task filter" },
+  "清除筛选": { en: "Clear filter" },
+  "没有符合筛选条件的任务": { en: "No tasks match the filter" },
+  "负责人：{name}": { en: "Assignee: {name}" },
+  "搜索：{q}": { en: "Search: {q}" },
+  "待验收": { en: "Awaiting review" },
+  "待开始": { en: "Not started" },
+  "最近任务": { en: "Recent task" },
 };

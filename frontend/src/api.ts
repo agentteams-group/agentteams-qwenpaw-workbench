@@ -37,3 +37,4 @@ export * from "./api/domains/taskReview";
 export * from "./api/domains/roomUsage";
 export * from "./api/domains/avatarPresets";
 export * from "./api/domains/assistantTopics";
+export * from "./api/domains/navigation";
