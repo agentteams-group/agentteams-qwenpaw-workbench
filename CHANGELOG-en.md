@@ -1,3 +1,144 @@
+# 0.5.2-beta9.571 (2026-12-24): maintenance beta bump (no behavior change)
+
+- No functional/behavioral change; repackaged (dist rebuilt) to keep the 0.5.2 beta line moving so QP002/QP003 can pick up the latest build.
+
+## 0.5.2-beta9.570 (2026-12-24): cluster-info container resolution error text
+
+- `_controller_container()` now returns `(name, image, err)`; a non-200 Docker API listing surfaces as `Docker API 403` etc. instead of "container not found" for non-admin tokens. `_higress_version` only reports "container missing" when access was granted.
+- Verification: QP003 (L2) `cluster-info` → `higress_version_error: "Docker API 403"`; QP002 (L1) still reads `agentteams_version` (`all-useful-20261222d`).
+
+## 0.5.2-beta9.569 (2026-12-24): cluster-info works for embedded deployments + image fallback
+
+- **Context**: the `cluster-info` probe hard-coded the `agentteams-controller` container; embedded/all-in-one deployments run the controller inside the embedded container (name chosen by the deployment, e.g. `r185-embedded`) → Docker API 404 → neither AgentTeams nor Higress version was readable (L2 accounts still get 403 as designed).
+- **Changes**: `_controller_container()` prefers `agentteams-controller`/`agentteams-embedded`, then falls back to a container whose name ends with `embedded` or whose image contains `agentteams-embedded`/`agentteams-controller`; both the image tag and the Higress probe use the resolved container. When the container has neither `HIGRESS_VERSION` nor `/etc/higress_version` (older image), the Higress probe falls back to the host's `higress/all-in-one` image tag (new source `image`, labelled 「镜像标签」 in the UI).
+- **Verification**: `py_compile`, `tsc --noEmit`, `vite build`; QP002 (L1) `cluster-info` now reads the AgentTeams version (embedded image tag); the Higress version stays null while the running image lacks env/file and no all-in-one image exists (a rebuilt embedded image carries it — AgentTeams #2030).
+
+## 0.5.2-beta9.568 (2026-12-24): "Retry sync" also for a failed Worker avatar Matrix sync
+
+- **Context**: 9.567 added the retry action for Team sync failures; a failed Worker Matrix-profile sync only showed the error text.
+- **Changes**: `WorkerAvatarEditor` also records the failed action for the Worker save branch, so the hint gets the same "Retry sync" button (re-sends the save). The message keeps the `matrixError` detail.
+- **Verification**: `npx tsc --noEmit` clean, `vite build` passes; QP002/QP003 hot-reload 9.568; browser smoke on QP003, 0 pageerror.
+
+## 0.5.2-beta9.567 (2026-12-24): a "Retry sync" action after a failed Team avatar sync
+
+- **Context**: 9.566 kept the avatar and showed a hint on sync failure, but retrying meant pressing Save / Reset again; Dashboard (#435) offers a dedicated "Retry sync" button for the same case.
+- **Changes**: `WorkerAvatarEditor` remembers the failed action (save / reset) and renders a "Retry sync" button next to the hint that re-sends the same request; it clears on a new file/preset or another action. The Worker Matrix-failure hint stays without the button.
+- **Verification**: `npx tsc --noEmit` clean, `vite build` passes; QP002/QP003 hot-reload 9.567; browser smoke on QP003, 0 pageerror.
+
+## 0.5.2-beta9.566 (2026-12-24): warn when a Team avatar fails to sync to the main room
+
+- **Context**: since Core #2010, the Controller mirrors Team avatars to the team main room best-effort and reports `matrixSynced` / `matrixError` (not present on older builds). The avatar editor only checked the Worker sync result, so a failed Team sync looked like success.
+- **Changes**: `TeamAvatarSaveResult` gains `matrixSynced` / `matrixError`; `deleteTeamAvatar` returns the delete result; `WorkerAvatarEditor` keeps the stored/reset Team avatar and shows "avatar saved (or reset), but not yet synced to other devices" on an explicit `matrixSynced: false`, leaving the dialog open so saving / resetting again retries. `matrixSynced: true` or an older payload without the field still counts as success. Team description now mentions the main-room sync.
+- **Verification**: `npx tsc --noEmit` clean, `vite build` passes; browser on QP003: the avatar editor opens, 0 pageerror.
+
+## 0.5.2-beta9.565 (2026-12-24): member panel / header member strip avatars prefer the shared Worker / Manager avatar
+
+- **Context**: chat bubbles (9.556/9.557), the member detail card (9.562), the @ mention picker (9.563) and thread summaries (9.564) prefer the shared stored avatar; the room "members" panel and the header member strip still read only the Matrix avatar (initials when unset).
+- **Changes**: new `SharedMemberAvatar` (`useSharedWorkerAvatar || useSharedManagerAvatar || Matrix avatar`, initials fallback); `RoomChatSidebar` member rows and `MemberStrip` (header strip) use it; `RoomChatHeader` passes `memberWorkerNames` / `memberManagerNames` to the strip.
+- **Verification**: `npx tsc --noEmit` clean, `vite build` passes; browser on QP003: room members panel and header strip render, 0 pageerror.
+
+## 0.5.2-beta9.564 (2026-12-24): thread summary "last reply" avatar prefers the shared Worker / Manager avatar
+
+- **Context**: chat bubbles (9.556/9.557), the member detail card (9.562) and the @ mention picker (9.563) prefer the shared stored avatar; the small (18px) last-reply avatar in a row's thread summary still showed initials.
+- **Changes**: `RoomChatMessageRow.tsx` adds `ThreadSummaryAvatar` (`useSharedWorkerAvatar(workerName) || useSharedManagerAvatar(managerName)`, initials fallback); rows resolve the mapping from `memberWorkerNames` / `memberManagerNames` (already on the row props).
+- **Verification**: `npx tsc --noEmit` clean, `vite build` passes; browser on QP003: `应用→AT工作台` renders, version 9.564, 0 pageerror.
+
+## 0.5.2-beta9.563 (2026-12-24): mention picker avatars prefer the shared Worker / Manager avatar
+
+- **Context**: chat bubbles (9.556/9.557) and the member detail card (9.562) already prefer the shared stored avatar; the composer's `@` mention rows still showed initials, so the same member looked different in the picker.
+- **Changes**: `RoomChatComposer.tsx` adds `MentionAvatar` (`useSharedWorkerAvatar(workerName) || useSharedManagerAvatar(managerName)`, initials as fallback); rows resolve the worker/manager mapping from `p.memberWorkerNames` / `p.memberManagerNames`.
+- **Verification**: `npx tsc --noEmit` clean, `vite build` passes; browser on QP003: typing `@` opens the picker with 0 pageerror.
+
+## 0.5.2-beta9.562 (2026-12-24): member detail card prefers the shared Worker / Manager avatar
+
+- **Context**: chat bubbles already prefer the shared stored avatar (9.556 Worker / 9.557 Manager), but the member detail card opened from a message avatar still read only the Matrix `avatar_url`, so the same member showed different avatars in the bubble and in the card (letter fallback when no Matrix avatar).
+- **Changes**: `MemberDetail.tsx` resolves `useSharedWorkerAvatar(workerName) || useSharedManagerAvatar(managerName) || avatarSrc` (same rule as chat bubbles, Matrix avatar as fallback); `RoomChatSidebar.tsx` passes `p.memberManagerNames?.[detailMxid]` as `managerName`.
+- **Verification**: `npx tsc --noEmit` clean, `npm run build` passes; browser on QP002: click a message avatar → detail card shows the shared avatar (no letter fallback), 0 pageerror.
+
+## 0.5.2-beta9.561 (2026-12-24): Manager detail pane header shows the shared Manager avatar
+
+- **Context**: Manage manager rows show the shared Manager avatar since 9.560, but the detail pane header for a selected Manager still rendered a static purple "M" badge.
+- **Changes**: `ManagerDetailPane.tsx` adds `ManagerHeaderAvatar` (via `useSharedManagerAvatar`): 40px tile, shared image when set, purple "M" fallback.
+- **Verification**: `npx tsc --noEmit` clean, `npm run build` passes; browser check on QP002: Manage → click Manager → the detail pane header shows the shared avatar; QP003 has no manager entry (L2 by design).
+
+## 0.5.2-beta9.560 (2026-12-24): Manage page Manager rows show the shared Manager avatar
+
+- **Context**: Chat/Projects assistant rows already show the shared Manager avatar (since 9.555), while the Manage page "Managers" list still rendered a static purple "M" badge.
+- **Changes**: `TeamSection.tsx` adds `ManagerAvatarBadge` (via `useSharedManagerAvatar`): the shared image when set, the purple "M" badge as fallback.
+- **Verification**: `npx tsc --noEmit` clean, `npm run build` passes; browser check on QP002: Manage → Managers rows show the configured Manager avatar.
+
+## 0.5.2-beta9.559 (2026-12-24): Manager avatar save no longer reports a Matrix sync failure
+
+- **Context**: after a successful Manager avatar save (Controller 200), the editor showed "Avatar saved, but Matrix sync failed: Unknown error" and stayed open: `save()` checked `matrixSynced === false` for every non-Team target, and the Manager response has no Matrix mirror (`matrixSynced=false`), so it was misread as a Worker sync failure.
+- **Changes**: `matrixSynced` is now checked only for Worker avatars (`!isTeam && !isManager`); the Manager hint text is shared-storage only (same as Team, no Matrix mirror claim).
+- **Verification**: `npx tsc --noEmit` clean, `npm run build` passes; browser check on QP002: Manager avatar save → success toast, dialog closes, assistant row updates.
+
+## 0.5.2-beta9.558 (2026-12-24): release shared-avatar object URLs (memory)
+
+- **Context**: the shared avatar cache in `useWorkerAvatar` stored `URL.createObjectURL(blob)` URLs in a Map, but cache eviction/replacement and avatar changes (`notifyAvatarChanged`) only deleted entries without revoking them, so evicted blobs stayed alive until the page closed.
+- **Changes**: new `release(key)` drops an entry and calls `URL.revokeObjectURL`; `remember` releases the previous entry and the evicted oldest entry; `notifyAvatarChanged` uses `release`; a stale fetch result (generation already superseded) is no longer cached — it is revoked and returns `null`.
+- **Verification**: `npx tsc --noEmit` clean, `npm run build` passes; after deploy on QP002/QP003 avatars still render (assistant row, team groups, chat message avatars).
+
+## 0.5.2-beta9.557 (2026-12-23): message avatars prefer the shared Worker avatar
+
+- **Context**: `SenderAvatar` (group-room message avatars) only read the Matrix profile avatar (`member.avatar_url`); a Worker avatar set through shared storage only showed up after the Controller's Matrix mirror, so message avatars could lag.
+- **Changes**: `SenderAvatar` now prefers `useSharedWorkerAvatar(workerName)` and falls back to the Matrix profile avatar when none is set (same precedence as the Manager preference added in 9.556; a sender matches exactly one kind).
+- **Verification**: `npx tsc --noEmit` clean, `npm run build` passes; browser check on QP002: rooms open normally (live rooms have no message history, so message-row avatars rest on the type-check and the same hook path already proven live in 9.555/9.556).
+
+## 0.5.2-beta9.556 (2026-12-23): message avatars prefer the shared Manager avatar
+
+- **Context**: `SenderAvatar` (group-room message avatars) only read the Matrix profile avatar (`member.avatar_url`); Manager avatars (shared storage since 9.555) never showed up on messages.
+- **Changes**: `useWorkbenchMessages` now derives `memberManagerNames` (MXID → Manager name, from `adminData.managers`) and threads it through `RoomChat` → `RoomChatCore` → `RoomChatMessages`/`RoomChatThread` → `TurnHeader`; `SenderAvatar` prefers `useSharedManagerAvatar` and falls back to the Matrix profile avatar when none is set.
+- **Verification**: `npx tsc --noEmit` clean, `npm run build` passes; browser check on QP002: the Manager's (`default`) message avatar shows the shared avatar.
+
+## 0.5.2-beta9.555 (2026-12-23): Manager avatars (display + L1 editing)
+
+- **Context**: Worker/Team avatars already live in shared storage; Manager (assistant) rows only showed a robot icon.
+- **Changes**: the Controller now exposes `GET/PUT/DELETE /api/v1/managers/{name}/avatar` (shared OSS `agentteams-config/avatars/managers/<name>`; writes are L1-admin only; reads follow the Manager read scope; DELETE is idempotent; #2010 branch). Assistant rows show the shared Manager avatar (falling back to the robot icon), and L1 admins get a "Change manager avatar" entry (`project-assistant-avatar-edit-<name>`) reusing `WorkerAvatarEditor` (manager target), refreshing via `notifyManagerAvatarChanged` on save/delete.
+- **Verification**: Controller handler tests 15/15 (3 new Manager cases); `npx tsc --noEmit` clean; browser check on QP002: assistant rows show the Manager avatar, the editor previews the current avatar, and a save returns 200 on `GET /api/v1/managers/<name>/avatar`.
+
+## 0.5.2-beta9.554 (2026-12-23): avatar editor shows the current avatar on open
+
+- **Context**: `WorkerAvatarEditor` opened with only a letter in the preview area, so the target's currently set avatar was invisible before picking a preset or a file.
+- **Changes**: on open, the editor first reads the stored shared avatar (`fetchTeamAvatarBlob` / `fetchWorkerAvatarBlob`) and shows it as the initial preview; unset (404) or out-of-scope targets keep the letter fallback, and the preview switches as soon as a preset or file is chosen. Preview object URLs are revoked on unmount.
+- **Verification**: `npx tsc --noEmit` clean, `npm run build` passes; browser check on QP002: `deepteam` (avatar set) previews its current avatar on open, `dsh-lab` (reset) shows the letter.
+
+## 0.5.2-beta9.553 (2026-12-23): avatar editor "Reset to default" (delete the shared avatar)
+
+- **Context**: a set avatar could only be overwritten, never revoked (the documented delete/reset gap); test-set avatars on `dsh-lab` and `deepworker` could not be cleanly reverted.
+- **Changes**: the Controller now exposes `DELETE /api/v1/workers/{name}/avatar` and `DELETE /api/v1/teams/{name}/avatar` (idempotent; same write policy as PUT — L1 admin or L2 team owner, out-of-scope hidden as 404; the Matrix profile avatar is not cleared). `WorkerAvatarEditor` gains a "Reset to default" button; deleting refreshes the shared avatar cache and falls back to the Leader-avatar/letter fallback. New `deleteWorkerAvatar` / `deleteTeamAvatar` helpers.
+- **Verification**: `npx tsc --noEmit` clean; Controller handler tests 12/12 (2 new DELETE cases); browser check on QP002/QP003: resetting `dsh-lab` (Team) and `deepworker` (Worker) returns GET 404 and the rail falls back.
+
+## 0.5.2-beta9.552 (2026-12-23): change a Worker avatar straight from the Chat worker card
+
+- **Context**: 9.551 added a Team avatar edit entry to the Chat team header; Worker avatar editing previously lived only under Manage → Worker detail.
+- **Changes**: `ChatTeamNav`'s `WorkerCard` now carries a "Change Worker avatar" entry (`chat-worker-avatar-edit-<name>`), shown only to an L1 admin or an L2 human (same audience as the Team entry; the Controller still enforces team-scoped writes). It reuses `WorkerAvatarEditor` (worker target) and calls `notifyWorkerAvatarChanged` on save so the shared avatar cache updates immediately.
+- **Verification**: `npx tsc --noEmit` clean, `npm run build` passes; browser check on QP002/QP003 (entry present for L1 and for the L2 owner; a preset save returns 200 for the Worker avatar).
+
+## 0.5.2-beta9.551 (2026-12-23): change a Team avatar straight from the Chat team header
+
+- **Context**: the 9.549 Team-avatar edit entry lived under Manage → Teams; changing the avatar seen in the Chat left rail required switching to Manage.
+- **Changes**: `ChatTeamNav` team group headers (except `Ungrouped`) now carry a "Change team avatar" entry (`chat-team-avatar-edit-<team>`), shown only to an L1 admin or an L2 human (same audience as Manage; the Controller still enforces per-team ownership on the write). It reuses `WorkerAvatarEditor` (team target) and calls `notifyTeamAvatarChanged` on save so the shared avatar cache, the Chat rail and the team header update immediately.
+- **Verification**: `npx tsc --noEmit` clean, `npm run build` passes; browser check on QP002/QP003 (entry present for L1 and for the L2 owner, absent for Ungrouped; avatar refreshes after save).
+
+## 0.5.2-beta9.550 (2026-12-23): Chat team-group avatar falls back to the Leader avatar
+
+- **Context**: the 9.549 Chat left-rail team group header only showed the Team avatar (falling back to the team initial); the intended order is Team avatar → Leader's Worker avatar → initial, matching the Manage team list/detail.
+- **Changes**: `ChatTeamNav`'s `TeamAvatar` now takes `leaderName` — when the Team avatar is unset (404) it falls back to that team's Leader shared Worker avatar (`useSharedWorkerAvatar`), then to the team initial; the caller passes the name of the role=leader worker from the already-sorted team workers.
+- **Verification**: `npx tsc --noEmit` clean, `npm run build` passes; browser regression on QP002/QP003 after deployment (team avatar set / unset cases).
+
+## 0.5.2-beta9.549 (2026-12-23): Team avatars (display + change)
+
+- **Context**: team rows reused the Leader's Worker avatar; a team had no avatar of its own. The Controller now exposes a shared Team avatar API (`GET/PUT /api/v1/teams/{name}/avatar`, OSS + ETag; writes = admin or an L2 owner of that team).
+- **Changes**:
+  - `api/domains/teamAvatar.ts`: Team avatar read/write (`/agentteams-proxy/controller/api/v1/teams/{name}/avatar`).
+  - `useWorkerAvatar.ts`: the avatar cache/hooks are keyed by `kind` (worker / team) — `useSharedWorkerAvatar` / `useSharedTeamAvatar`, `notifyWorkerAvatarChanged` / `notifyTeamAvatarChanged`; both namespaces share one fetch/cache path.
+  - `ChatTeamNav`: the team group header shows the Team avatar (falls back to the team initial).
+  - `TeamSection`: the team list rows and team header show the Team avatar (priority: Team avatar → Leader's Worker avatar → Team icon); the team header gains a "Change team avatar" action (**team owner**: L1 admin or an L2 owner of that team, `canManage`; matches the Controller write permission) that reuses the avatar picker (preset / upload) and refreshes the team tree on save.
+  - `WorkerAvatarEditor`: supports a team target (writes the Team avatar; Team avatars are not Matrix-synced yet, so no Matrix sync failure is reported).
+  - i18n: `Change team avatar`, Team save hint.
+- **Verification**: `npx tsc --noEmit` clean, `npm run build` passes; 9.549 deployed to QP002/003; **QP002 (L1)**: Manage → Team Management → `r185-e2e-team` → "Change team avatar" (Picture button, data-testid `team-avatar-edit`) → pick the DeepSeek preset → Save → the team header and Team list row show the new avatar; controller `GET /api/v1/teams/r185-e2e-team/avatar` → **200 (10828 B WebP)**; the Chat tab team group header shows the team avatar (other teams fall back to the initial / the Leader's Worker avatar on 404); **QP003 (L2, team owner)**: the team header shows "Change team avatar" (`canManage`, L2's own team) → pick the DeepSeek preset → Save → `PUT /api/v1/teams/deepteam/avatar` **200** (was 404) → GET 200; L2 does not see teams it does not own; 0 page errors on both instances.
+
 ## 0.5.2-beta9.548 (2026-12-23): Chat lists non-project conversations only; no project right rail in Chat
 
 - **Context**: the 9.547 hierarchical Chat listed every team-attributed room in col2 (including project/task rooms), and the right rail (Workflows/Artifacts/History) stayed visible in Chat (single-agent workflows are not designed yet).

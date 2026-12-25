@@ -1,3 +1,144 @@
+# 0.5.2-beta9.571（2026-12-24）：维护性 beta bump（无行为变更）
+
+- 无功能/行为变更；按 0.5.2 beta 线持续 bump 重新打包（dist 重建），便于 QP002/QP003 更新到最新构建。
+
+# 0.5.2-beta9.570（2026-12-24）：cluster-info 容器解析错误文案（L2 不再误报「找不到容器」）
+
+- `_controller_container()` 返回 `(name, image, err)`：Docker API 非 200 时带出 `Docker API 403` 等原因；`_higress_version` 的「找不到容器」错误仅在没有权限问题时使用。
+- 验证：QP003（L2）`cluster-info` → `higress_version_error: "Docker API 403"`；QP002（L1）仍读到 `agentteams_version`（`all-useful-20261222d`）。
+
+# 0.5.2-beta9.569（2026-12-24）：集群信息（AgentTeams/Higress 版本）兼容 embedded 部署 + 镜像兜底
+
+- **背景**：`cluster-info` 的容器探测写死 `agentteams-controller` 容器；embedded/all-in-one 部署（控制器跑在 embedded 容器里，容器名由部署决定，如 `r185-embedded`）→ Docker API 404 → Higress/AgentTeams 版本都读不到（L2 账号仍按预期 403）。
+- **改动**：`_controller_container()` 先找 `agentteams-controller`/`agentteams-embedded`，再回退到名字以 `embedded` 结尾或镜像含 `agentteams-embedded`/`agentteams-controller` 的容器；image tag 与 Higress 探测都用解析到的容器。Higress 探测在容器内无 `HIGRESS_VERSION`/`/etc/higress_version`（旧镜像）时回退到宿主 `higress/all-in-one` 镜像 tag（新增 source `image`，前端显示「镜像标签」）。
+- **验证**：`py_compile`、`tsc --noEmit`、`vite build`；QP002（L1）`cluster-info` 现在能读到 AgentTeams 版本（embedded 镜像 tag）；Higress 版本在容器无 env/文件且无 all-in-one 镜像时仍为 null（等重建 embedded 镜像，AgentTeams #2030 已加 `HIGRESS_VERSION`/文件）。
+
+# 0.5.2-beta9.568（2026-12-24）：Worker 头像 Matrix 同步失败也可点「重试同步」
+
+- **背景**：9.567 给团队头像的同步失败加了「重试同步」按钮；Worker 头像保存失败（Matrix profile 同步失败）只有错误文案，重试只能再点「保存」。
+- **改动**：`WorkerAvatarEditor` 的 Worker 同步失败分支也设置失败动作 → 错误提示旁出现「重试同步」（重发同一保存请求）；文案仍带 `matrixError` 详情，不误导。
+- **验证**：`npx tsc --noEmit` 0 错、`vite build` 通过；QP002/QP003 热更新 9.568；QP003 冒烟 0 pageerror。
+
+# 0.5.2-beta9.567（2026-12-24）：团队头像同步失败后的「重试同步」入口
+
+- **背景**：9.566 在团队头像同步失败时保留头像并提示，但重试只能靠用户再点「保存」/「恢复默认」；Dashboard（#435）在同一失败场景提供了「重试同步」按钮。
+- **改动**：`WorkerAvatarEditor` 记录失败动作（保存 / 恢复默认），在错误提示旁渲染「重试同步」按钮，点击重发同一保存 / 恢复请求；换图、换预设或再次操作后清除；Worker 既有的 Matrix 同步失败提示不带该按钮。
+- **验证**：`npx tsc --noEmit` 0 错、`vite build` 通过；QP002/QP003 热更新 9.567；QP003 浏览器冒烟 0 pageerror。
+
+# 0.5.2-beta9.566（2026-12-24）：团队头像同步到主房间失败时给出提示（不误报成功）
+
+- **背景**：Core #2010 起，团队头像写入/恢复后 Controller 会尽力把头像同步到团队主房间，并在响应里返回 `matrixSynced` / `matrixError`（旧版不返回）。头像编辑器此前只检查 Worker 头像的同步结果，切换或恢复团队头像时同步失败会被当成成功。
+- **改动**：`teamAvatar.ts` 的 `TeamAvatarSaveResult` 补 `matrixSynced` / `matrixError`，`deleteTeamAvatar` 返回删除结果；`WorkerAvatarEditor` 在团队头像保存 / 恢复默认收到明确的 `matrixSynced: false` 时保留已保存 / 已重置的头像，提示「头像已保存（或已重置），但尚未同步到其他设备」并保持对话框打开（再次保存 / 恢复默认即重试）；`matrixSynced: true` 或旧版无字段仍按成功处理。团队说明文案改为"写入共享存储并同步到团队主房间"。
+- **验证**：`npx tsc --noEmit` 0 错、`vite build` 通过；QP003 浏览器：头像编辑器正常打开、0 pageerror（live 控制器同步成功路径）。
+
+# 0.5.2-beta9.565（2026-12-24）：成员面板 / 标题栏成员条头像优先共享 Worker / Manager 头像
+
+- **背景**：消息气泡（9.556/9.557）、成员详情卡（9.562）、@ 候选（9.563）、线程摘要（9.564）已优先共享存储头像；房间「成员」面板与标题栏右侧成员头像条仍只读 Matrix 头像（未设置即首字母）。
+- **改动**：新增 `SharedMemberAvatar`（`useSharedWorkerAvatar || useSharedManagerAvatar || Matrix 头像`，回退首字母）；`RoomChatSidebar` 成员面板行、`MemberStrip`（标题栏成员条）改用它；`RoomChatHeader` 把 `memberWorkerNames` / `memberManagerNames` 传给成员条。
+- **验证**：`npx tsc --noEmit` 0 错、`vite build` 通过；QP003 浏览器：进入房间、成员面板与标题栏成员条渲染正常、0 pageerror。
+
+# 0.5.2-beta9.564（2026-12-24）：线程摘要里「最后回复人」头像优先共享 Worker / Manager 头像
+
+- **背景**：消息气泡（9.556/9.557）、成员详情卡（9.562）、@ 候选（9.563）已优先共享存储头像；消息行下方线程摘要里的最后回复人小头像（18px）仍只显示首字母。
+- **改动**：`RoomChatMessageRow.tsx` 新增 `ThreadSummaryAvatar`（`useSharedWorkerAvatar(workerName) || useSharedManagerAvatar(managerName)`，回退首字母）；按 `memberWorkerNames` / `memberManagerNames` 取映射（行已持有这两个 prop）。
+- **验证**：`npx tsc --noEmit` 0 错、`vite build` 通过；QP003 浏览器：`应用→AT工作台` 渲染、版本 9.564、0 pageerror。
+
+# 0.5.2-beta9.563（2026-12-24）：@ 候选列表头像优先共享 Worker / Manager 头像
+
+- **背景**：消息头像（9.556/9.557）与成员详情卡（9.562）已优先共享存储头像；聊天输入框的「@ 提及」候选行仍只显示首字母，同一个成员在候选列表里又是另一副头像。
+- **改动**：`RoomChatComposer.tsx` 新增 `MentionAvatar`（`useSharedWorkerAvatar(workerName) || useSharedManagerAvatar(managerName)`，无共享头像回退首字母）；候选行按 `p.memberWorkerNames` / `p.memberManagerNames` 取映射。
+- **验证**：`npx tsc --noEmit` 0 错、`vite build` 通过；QP003 浏览器：聊天输入 `@` 弹出候选、`0 pageerror`。
+
+# 0.5.2-beta9.562（2026-12-24）：成员详情卡头像优先共享 Worker / Manager 头像
+
+- **背景**：消息头像已优先共享存储头像（9.556 Worker / 9.557 Manager），但点开消息头像弹出的「成员详情」卡仍只读 Matrix `avatar_url`，同一成员在气泡与详情卡里头像不一致（未设 Matrix 头像时详情卡还是字母回退）。
+- **改动**：`MemberDetail.tsx` 用 `useSharedWorkerAvatar(workerName) || useSharedManagerAvatar(managerName) || avatarSrc`（与聊天气泡同口径，矩阵头像作回退）；`RoomChatSidebar.tsx` 把 `p.memberManagerNames?.[detailMxid]` 作为 `managerName` 传入。
+- **验证**：`npx tsc --noEmit` 0 错、`npm run build` 通过；QP002 浏览器：点消息头像 → 成员详情卡显示共享头像（不再是字母回退）、0 pageerror。
+
+# 0.5.2-beta9.561（2026-12-24）：Manager 详情面板头部显示共享 Manager 头像
+
+- **背景**：Manage 页 Managers 列表行（9.560）已显示共享 Manager 头像；点开 Manager 后详情面板头部仍是固定紫色「M」徽标。
+- **改动**：`ManagerDetailPane.tsx` 新增 `ManagerHeaderAvatar`（`useSharedManagerAvatar`；40px 瓦片，有头像显示图片、未设置回退「M」）。
+- **验证**：`npx tsc --noEmit` 0 错、`npm run build` 通过；QP002 浏览器：Manage → 点 Manager → 详情面板头部显示共享头像；QP003 无 Manager 入口（L2 设计内）。
+
+# 0.5.2-beta9.560（2026-12-24）：Manage 页 Manager 行显示共享 Manager 头像
+
+- **背景**：Chat/Projects 的助手行已显示共享 Manager 头像（9.555 起），Manage 页「Managers」列表仍固定显示紫色「M」徽标，两处不一致。
+- **改动**：`TeamSection.tsx` 新增 `ManagerAvatarBadge`（`useSharedManagerAvatar`；有头像显示图片，未设置回退紫色「M」徽标）。
+- **验证**：`npx tsc --noEmit` 0 错、`npm run build` 通过；QP002 浏览器：Manage → Managers 行显示已设置的 Manager 头像。
+
+# 0.5.2-beta9.559（2026-12-24）：Manager 头像保存后对话框不再误报 Matrix 同步失败
+
+- **背景**：Manager 头像保存成功（Controller 200）后，编辑器弹出「头像已保存，Matrix 同步失败：未知错误」且对话框不关闭——`save()` 对非 Team 目标都检查 `matrixSynced === false`，而 Manager 头像响应不带 Matrix 镜像（`matrixSynced=false`），被误判为 Worker 的同步失败。
+- **改动**：`save()` 只在 Worker 头像上检查 `matrixSynced`（`!isTeam && !isManager`）；Manager 的说明文案改为「选择预设或上传图片；保存后写入共享存储。」（与 Team 同口径，不再声称 Matrix 镜像）。
+- **验证**：`npx tsc --noEmit` 0 错、`npm run build` 通过；QP002 浏览器：Manager 头像保存 → 成功提示、对话框关闭、助手行头像更新。
+
+# 0.5.2-beta9.558（2026-12-24）：共享头像缓存释放 object URL（内存）
+
+- **背景**：`useWorkerAvatar` 的共享头像缓存把 `URL.createObjectURL(blob)` 的 URL 存进 Map；缓存淘汰/替换或头像变更（`notifyAvatarChanged`）时只删除条目、**不 revoke**，被淘汰的 blob 会一直保留到页面关闭（长会话内存累积）。
+- **改动**：新增 `release(key)`（删除条目并 `URL.revokeObjectURL`）；`remember` 替换已有条目与淘汰最旧条目时调用 `release`；`notifyAvatarChanged` 改为 `release`；过期的 fetch 结果（generation 已变）不再缓存，直接 revoke 并返回 `null`。
+- **验证**：`npx tsc --noEmit` 0 错、`npm run build` 通过；QP002/QP003 部署后头像显示正常（助手行/团队分组/Chat 消息头像）。
+
+# 0.5.2-beta9.557（2026-12-23）：聊天消息头像优先共享存储 Worker 头像
+
+- **背景**：`SenderAvatar`（群聊消息头像）只读 Matrix profile 头像（`member.avatar_url`）；Worker 头像经共享存储设置后要靠 Controller 的 Matrix 镜像才同步，镜像失败或历史数据时消息头像会落后。
+- **改动**：`SenderAvatar` 优先使用 `useSharedWorkerAvatar(workerName)` 的共享头像（与 9.556 的 Manager 优先同口径），无共享头像时回落 Matrix profile 头像；Manager 优先与 Worker 优先互不干扰（同一发送者只会命中一种）。
+- **验证**：`npx tsc --noEmit` 0 错、`npm run build` 通过；QP002 浏览器验证：打开房间正常（live 房间无历史消息，消息行头像以类型检查 + 9.555/9.556 已验证的同一 hook 路径为准）。
+
+# 0.5.2-beta9.556（2026-12-23）：聊天消息头像优先共享存储 Manager 头像
+
+- **背景**：`SenderAvatar`（群聊消息头像）只读 Matrix profile 头像（`member.avatar_url`）；Manager 头像（9.555 起共享存储）不会出现在消息头像上。
+- **改动**：`useWorkbenchMessages` 新增 `memberManagerNames`（MXID → Manager 名，源 `adminData.managers`）；经 `RoomChat` → `RoomChatCore` → `RoomChatMessages`/`RoomChatThread` → `TurnHeader` 透传 `managerName`；`SenderAvatar` 优先使用 `useSharedManagerAvatar` 的共享头像，无共享头像时回落 Matrix profile 头像。
+- **验证**：`npx tsc --noEmit` 0 错、`npm run build` 通过；QP002 浏览器验证：Manager（`default`）消息头像显示共享头像。
+
+# 0.5.2-beta9.555（2026-12-23）：Manager 头像（显示 + L1 更换）
+
+- **背景**：Worker/Team 头像已共享存储；Manager（助手）行此前只有机器人图标，没有自己的头像面。
+- **改动**：Controller 新增 `GET/PUT/DELETE /api/v1/managers/{name}/avatar`（共享 OSS `agentteams-config/avatars/managers/<name>`；写权限仅 L1 admin；读走 Manager 读范围；DELETE 幂等；#2010 分支 `feat/worker-avatar-shared`）；工作台助手行显示共享 Manager 头像（未设置回退机器人图标），L1 显示「更换 Manager 头像」入口（`project-assistant-avatar-edit-<name>`），复用 `WorkerAvatarEditor`（manager 目标），保存/删除后 `notifyManagerAvatarChanged` 刷新。
+- **验证**：Controller handler 测试 15/15（新增 Manager 3 例）；`npx tsc --noEmit` 0 错；QP002 浏览器验证：助手行显示 Manager 头像、L1 打开编辑器即显示当前头像、保存后 `GET /api/v1/managers/<name>/avatar` 200。
+
+# 0.5.2-beta9.554（2026-12-23）：头像编辑器打开时显示当前头像
+
+- **背景**：`WorkerAvatarEditor` 打开时预览区只显示字母（未选预设/文件时），看不到目标当前已设置的头像，难以判断要改什么。
+- **改动**：打开编辑器时先读共享存储当前头像（`fetchTeamAvatarBlob` / `fetchWorkerAvatarBlob`），作为初始预览；未设置（404）或越权时保持字母回退；用户选预设或文件后预览随之切换。预览的 object URL 在卸载时释放。
+- **验证**：`npx tsc --noEmit` 0 错、`npm run build` 通过；QP002 浏览器验证：`deepteam`（已设置团队头像）打开编辑器即显示当前头像；`dsh-lab`（已恢复默认）显示字母。
+
+# 0.5.2-beta9.553（2026-12-23）：头像编辑器「恢复默认」（删除共享头像）
+
+- **背景**：头像一旦设置只能覆盖，不能撤销（设计中的「删除/重置」缺口）；此前测试中设置的 `dsh-lab` 团队头像与 `deepworker` Worker 头像无法干净复原。
+- **改动**：Controller 新增 `DELETE /api/v1/workers/{name}/avatar` 与 `DELETE /api/v1/teams/{name}/avatar`（幂等；写权限与 PUT 一致：L1 admin / L2 团队所有者，越权 404 隐藏；Matrix profile 头像不清）；头像编辑器页脚新增「恢复默认」按钮（`WorkerAvatarEditor`），删除后 `notify*AvatarChanged` 刷新共享缓存，回到 Leader 回退/字母回退。前端新增 `deleteWorkerAvatar` / `deleteTeamAvatar`。
+- **验证**：`npx tsc --noEmit` 0 错；Controller handler 测试 12/12（新增 DELETE 2 例）；QP002/QP003 浏览器验证：`dsh-lab`（团队）与 `deepworker`（Worker）「恢复默认」后 GET 404、左栏回退。
+
+# 0.5.2-beta9.552（2026-12-23）：Chat Worker 卡片可直接更换 Worker 头像
+
+- **背景**：9.551 给团队分组头加了头像编辑入口；Worker 头像的编辑入口此前只在「管理 → Worker 详情」。
+- **改动**：`ChatTeamNav` 的 `WorkerCard`（Worker 卡片）新增「更换 Worker 头像」入口 `chat-worker-avatar-edit-<name>`——仅 L1 admin 或 L2 human 显示（与团队头像入口同权；写权限仍由 Controller 按 Worker 所属团队校验）；复用 `WorkerAvatarEditor`（worker 目标），保存后 `notifyWorkerAvatarChanged` 刷新共享头像缓存，左栏/团队头即时更新。
+- **验证**：`npx tsc --noEmit` 0 错、`npm run build` 通过；QP002/QP003 浏览器验证（L1 与 L2 所有者各有入口；`deepworker` 选预设保存后 Worker 头像 200）。
+
+# 0.5.2-beta9.551（2026-12-23）：Chat 团队分组头可直接更换团队头像
+
+- **背景**：9.549 的团队头像编辑入口在「管理 → 团队」；在「聊天」左栏看到团队头像想换时需要切到管理页。
+- **改动**：`ChatTeamNav` 团队分组头（`未分组` 除外）新增「更换团队头像」入口（`chat-team-avatar-edit-<team>`）——仅 L1 admin 或 L2 human 显示（与 Manage 同权；写权限仍由 Controller 按团队归属校验）；复用 `WorkerAvatarEditor`（team 目标），保存后 `notifyTeamAvatarChanged` 刷新共享头像缓存，左栏/团队头/列表即时更新。
+- **验证**：`npx tsc --noEmit` 0 错、`npm run build` 通过；QP002/QP003 浏览器验证（L1 与 L2 所有者各有入口；`未分组` 无入口；保存后团队头像即时刷新）。
+
+# 0.5.2-beta9.550（2026-12-23）：Chat 团队分组头像回退 Leader 头像
+
+- **背景**：9.549 的 Chat 左栏团队分组头只显示团队头像（未设置回落团队名首字母）；设计口径是「团队头像 → Leader 的 Worker 头像 → 字母」，与 Manage 团队列表/详情一致。
+- **改动**：`ChatTeamNav` 的 `TeamAvatar` 增加 `leaderName`——在团队头像未设置（404）时回退该团队 Leader 的共享 Worker 头像（`useSharedWorkerAvatar`），仍无则回落团队名首字母；调用处从已排序的团队 Worker 里取 role=leader 的名字。
+- **验证**：`npx tsc --noEmit` 0 错、`npm run build` 通过；QP002/QP003 部署后浏览器回归（团队头像已设/未设两种情况）。
+
+# 0.5.2-beta9.549（2026-12-23）：团队头像（显示 + 更换）
+
+- **背景**：团队行图标此前复用 Leader 的 Worker 头像，团队没有自己的头像；Controller 已提供共享 Team 头像接口（`GET/PUT /api/v1/teams/{name}/avatar`，OSS + ETag；写权限 = admin 或该团队 L2 owner）。
+- **改动**：
+  - `api/domains/teamAvatar.ts`：新增 Team 头像读写（`/agentteams-proxy/controller/api/v1/teams/{name}/avatar`）。
+  - `useWorkerAvatar.ts`：头像缓存/hook 泛化为 `kind`（worker / team）键——`useSharedWorkerAvatar` / `useSharedTeamAvatar`、`notifyWorkerAvatarChanged` / `notifyTeamAvatarChanged`；worker 与 team 共用同一条 fetch/cache 路径。
+  - `ChatTeamNav`：团队分组头显示团队头像（未设置回退团队名首字母）。
+  - `TeamSection`：团队列表行与团队头显示团队头像（优先级：团队头像 → Leader 的 Worker 头像 → Team 图标）；团队头新增「更换团队头像」入口（**团队所有者**：L1 admin 或 L2 自己团队，`canManage`；与 Controller 写权限一致）→ 复用头像选择器（预设 / 上传），保存后刷新团队树。
+  - `WorkerAvatarEditor`：支持 team 目标（写入 Team 头像；Team 头像暂不做 Matrix 同步，因此不提示 Matrix 同步失败）。
+  - i18n：`更换团队头像`、Team 保存说明。
+- **验证**：`npx tsc --noEmit` 0 错、`npm run build` 通过；QP002/003 部署 9.549；**QP002 L1 实测**：Manage → Team Management → `r185-e2e-team` → 「更换团队头像」（Picture 按钮，data-testid `team-avatar-edit`）→ 选预设 DeepSeek → 保存 → 团队头与团队列表行头像更新；controller `GET /api/v1/teams/r185-e2e-team/avatar` → **200（10828B WebP）**；Chat tab 团队分组头显示团队头像（其余团队 404 回退首字母、有 Leader 头像的团队回退 Leader 头像）；**QP003 L2 实测（团队所有者）**：团队头出现「更换团队头像」入口（`canManage`，L2 自己团队）→ 选 DeepSeek 预设 → 保存 → `PUT /api/v1/teams/deepteam/avatar` **200**（此前 404）→ GET 200；L2 看不到非自己团队的团队列表；两实例 pageerror 0。
+
 # 0.5.2-beta9.548（2026-12-23）：Chat 只列项目外会话 + Chat 下不显示项目右栏
 
 - **背景**：9.547 的分级 Chat 把「归属团队」的房间都列进 col2（含项目房间/任务房），且 Chat 打开房间时右栏仍显示 工作流/产物/历史（单智能体工作流尚未设计）。

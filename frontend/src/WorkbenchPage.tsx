@@ -337,6 +337,7 @@ export default function WorkbenchPage() {
     handleGotoRoom,
     memberRoles,
     memberWorkerNames,
+    memberManagerNames,
     workerBadgeMap,
     workerSessionStates,
     messagesFromCache,
@@ -1130,6 +1131,7 @@ export default function WorkbenchPage() {
       onJumpHandled={handleJumpHandledWrapped}
       memberRoles={memberRoles}
       memberWorkerNames={memberWorkerNames}
+      memberManagerNames={memberManagerNames}
       workerBadge={
         activeRoom ? workerBadgeMap[activeRoom.room_id] : undefined
       }
@@ -1396,6 +1398,12 @@ export default function WorkbenchPage() {
   ) : null;
   // 阶段 1：项目页左栏——上=项目树（一级=项目，展开见该项目 rooms），
   // 下=项目房间/团队级房间（beta9.28：未选择项目时不再展示全量会话列表）。
+  // Chat 团队分组头的「更换团队头像」入口与 Manage 的团队头像入口同权：
+  // L1 admin，或 L2 human（团队归属由 Controller 在写时校验）。
+  const canEditTeamAvatars =
+    !!isAdmin ||
+    (controllerAuth?.state === "matrix_scoped" &&
+      (controllerAuth.permissionLevel ?? 3) <= 2);
   const projectSidebarEl = (
     <ProjectSidebar
       projects={workflowEvents}
@@ -1420,6 +1428,8 @@ export default function WorkbenchPage() {
       onDm={handleDmStable}
       teams={workerTree}
       onRailTabChange={setCol1Tab}
+      canEditTeamAvatars={canEditTeamAvatars}
+      canEditManagerAvatars={isAdmin}
     >
       {teamRoomsEl}
     </ProjectSidebar>

@@ -3,9 +3,9 @@
 // 成员详情卡。除宽屏线程面板（inline flex 子项，DOM 顺序=原 flex row 第二子）
 // 外全部为 portal 组件（antd Drawer/Modal、MemberDetail、FileRefPicker、
 // RoomInfoDrawer）——移入 flex row 内 fragment 布局中性。
-import { MxcAvatar } from "../MxcAvatar";
 import MessageSearch from "./MessageSearch";
 import MemberDetail from "./MemberDetail";
+import SharedMemberAvatar from "./SharedMemberAvatar";
 import RoomInfoDrawer from "./RoomInfoDrawer";
 import { FileRefPicker } from "./FileRefPicker";
 import WorkerSessionDot from "./WorkerSessionDot";
@@ -170,13 +170,16 @@ export default function RoomChatSidebar(props: {
               >
                 {/* ：成员列表头像角落状态灯（与消息头像同款；Worker 才有映射）。 */}
                 <span style={{ position: "relative", display: "inline-flex", flexShrink: 0 }}>
-                  <MxcAvatar
-                    url={member?.avatar_url}
+                  <SharedMemberAvatar
+                    name={name}
+                    avatarUrl={member?.avatar_url}
+                    workerName={memberWorkerNames?.[mxid]}
+                    managerName={p.memberManagerNames?.[mxid]}
                     size={30}
                     style={{ backgroundColor: PRIMARY, flexShrink: 0 }}
                   >
                     {name.slice(0, 1).toUpperCase()}
-                  </MxcAvatar>
+                  </SharedMemberAvatar>
                   {workerSessionByMxid?.[mxid] ? (
                     <WorkerSessionDot state={workerSessionByMxid[mxid]} size={8} corner />
                   ) : null}
@@ -343,6 +346,7 @@ export default function RoomChatSidebar(props: {
           avatarUrl={room.members?.[detailMxid]?.avatar_url}
           role={c.memberRoles?.[detailMxid]}
           workerName={memberWorkerNames?.[detailMxid]}
+          managerName={p.memberManagerNames?.[detailMxid]}
           onOpenChats={onOpenWorkerChats}
           workerRuntime={workerRuntimeByMxid?.[detailMxid]}
           onMention={insertMention}

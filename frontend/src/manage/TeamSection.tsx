@@ -34,7 +34,12 @@ import {
   shouldShowEnsureReady,
 } from "../api/domains/lifecycle";
 import { useAvatarUrl } from "../useAvatar";
-import { useSharedWorkerAvatar } from "../useWorkerAvatar";
+import {
+  notifyTeamAvatarChanged,
+  useSharedManagerAvatar,
+  useSharedTeamAvatar,
+  useSharedWorkerAvatar,
+} from "../useWorkerAvatar";
 import { invalidateTags } from "../requestCache";
 import {
   PRIMARY,
@@ -43,6 +48,7 @@ import {
   phaseMeta,
 } from "../components/WorkerManageShared";
 import {
+  PictureIcon,
   PlayIcon,
   SearchIcon,
   SettingsIcon,
@@ -55,6 +61,7 @@ import MillforgeEntryCard from "./MillforgeEntryCard";
 import { useCallerLevel } from "../hooks/useCallerLevel";
 import { canControlResources } from "../lib/resourceControl";
 import ManagerDetailPane from "./ManagerDetailPane";
+import WorkerAvatarEditor from "./WorkerAvatarEditor";
 import WorkerDetailPane from "./WorkerDetailPane";
 import TeamSettingsPane from "./TeamSettingsPane";
 import ResourceCreateModal, { type ResourceCreateKind } from "./ResourceCreateModal";
@@ -76,6 +83,7 @@ const ABNORMAL_PHASES = new Set(["Failed", "Error"]);
 function MgAvatar({
   url,
   workerName,
+  teamName,
   name,
   icon,
   size = 28,
@@ -83,16 +91,19 @@ function MgAvatar({
   url?: string;
   /** Worker whose shared Controller avatar should take priority over Matrix. */
   workerName?: string;
+  /** Team whose shared Controller avatar takes priority over the Worker avatar. */
+  teamName?: string;
   name: string;
   icon?: ReactNS.ReactNode;
   size?: number;
 }) {
+  const teamShared = useSharedTeamAvatar(teamName);
   const shared = useSharedWorkerAvatar(workerName);
   const obj = useAvatarUrl(url);
   return (
     <antd.Avatar
       size={size}
-      src={shared || obj}
+      src={teamShared || shared || obj}
       icon={icon}
       style={{ flexShrink: 0, fontSize: Math.round(size * 0.4) }}
     >
@@ -275,6 +286,7 @@ function TeamListPane({
                         : undefined
                     }
                     workerName={row.leader?.worker_name}
+                    teamName={row.name}
                     name={row.leader ? workerDisplayName(row.leader) : row.name}
                     icon={row.leader ? undefined : <TeamIcon size={14} />}
                     size={30}
@@ -548,6 +560,7 @@ function TeamTopologyPane({
   const t = useThemeColors();
   const tr = useT();
   const teamName = team.team_name || UNGROUPED;
+  const [avatarOpen, setAvatarOpen] = React.useState(false);
   // 千锻注入目标 = 同名 Team CR（未分组/CRD 列表缺此团队 = 无注入目标）。
   const adminTeam = React.useMemo(
     () => (data.admin?.teams ?? []).find((x) => x.name === teamName) ?? null,
@@ -611,7 +624,12 @@ function TeamTopologyPane({
           minHeight: 44,
         }}
       >
-        <TeamIcon size={16} />
+        <MgAvatar
+          teamName={teamName}
+          name={teamName}
+          icon={<TeamIcon size={14} />}
+          size={26}
+        />
         <span
           style={{
             fontWeight: 700,
@@ -631,6 +649,38 @@ function TeamTopologyPane({
         <div style={{ flex: 1 }} />
         {/* 团队设置 = L1 管理面（CrdCfgForm）：L2（!hasToken）不渲染入口
             （0.5.1-beta1.3）——避免 L2 点入后落在「管理数据未就绪」提示。 */}
+        {/* 换头像 = 团队所有者即可（L1 admin 或 L2 自己团队；canManage），
+            与 Controller /teams/{name}/avatar 的写权限一致。 */}
+        {data.hasToken || data.canManage ? (
+          <button
+            type="button"
+            onClick={() => setAvatarOpen(true)}
+            title={tr("更换团队头像")}
+            aria-label={tr("更换团队头像")}
+            data-testid="team-avatar-edit"
+            style={{
+              width: 44,
+              height: 44,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: "none",
+              background: "transparent",
+              color: t.textSecondary,
+              borderRadius: 8,
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = t.hoverBg;
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = "transparent";
+            }}
+          >
+            <PictureIcon size={16} />
+          </button>
+        ) : null}
         {data.hasToken ? (
           <button
             type="button"
@@ -664,6 +714,19 @@ function TeamTopologyPane({
       {/* 千锻入口卡（整卡按钮 → 注入 / 自定义团队 / 模块更新 / 注入历史）。
           千锻注入 = L1 操作：L2（!hasToken）整卡不渲染（0.5.1-beta1.3，
           不再显「需 L1 管理 token」禁用态）。 */}
+      {avatarOpen ? (
+        <WorkerAvatarEditor
+          key={teamName}
+          teamName={teamName}
+          displayName={teamName}
+          onClose={() => setAvatarOpen(false)}
+          onSaved={() => {
+            notifyTeamAvatarChanged(teamName);
+            invalidateTags(["teams", "admin"]);
+            void data.onRefreshAdmin?.(true, true);
+          }}
+        />
+      ) : null}
       {data.hasToken ? (
         <MillforgeEntryCard
           t={t}
@@ -800,6 +863,23 @@ function TeamTopologyPane({
           );
         })}
       </div>
+    </div>
+  );
+}
+
+function ManagerAvatarBadge({ name }: { name: string }) {
+  const shared = useSharedManagerAvatar(name);
+  return (
+    <div style={{
+      width: 28, height: 28, borderRadius: 6,
+      background: "linear-gradient(135deg, #722ed1, #9254de)",
+      display: "flex", alignItems: "center", justifyContent: "center",
+      color: "#fff", fontWeight: 700, fontSize: 13,
+      overflow: "hidden", flexShrink: 0,
+    }}>
+      {shared ? (
+        <img src={shared} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+      ) : "M"}
     </div>
   );
 }
@@ -962,14 +1042,7 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
               }}
               onClick={() => nav.openManager(m.name)}
             >
-              <div style={{
-                width: 28, height: 28, borderRadius: 6,
-                background: "linear-gradient(135deg, #722ed1, #9254de)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                color: "#fff", fontWeight: 700, fontSize: 13,
-              }}>
-                {"M"}
-              </div>
+              <ManagerAvatarBadge name={m.name} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 600, color: t.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tr("Manager")}</div>
                 <div style={{ fontSize: 10, color: t.textSecondary }}>{m.runtime ?? "qwenpaw"} · {m.model || "-"}</div>
