@@ -18,6 +18,7 @@ import { httpErrorStatus } from "../api/shared";
 import { fetchTeamFileRaw, fetchTeamFilesFresh, type TeamFileEntry } from "../api/domains/teams";
 import { fetchControllerAuth } from "../api/domains/settings";
 import { fetchFile, resolvePluginUrl } from "../api/domains/chat";
+import { baseName, joinRelPath, parentDir } from "./relPath";
 import { sha256Hex } from "./sha256";
 
 export type TeamFileAction = "upload" | "mkdir" | "copy" | "move" | "delete";
@@ -69,17 +70,12 @@ export function isEditableTeamPath(key: string): boolean {
 }
 
 export function joinTeamPath(dir: string, name: string): string {
-  const a = normalizeTeamPath(dir);
-  const b = normalizeTeamPath(name);
-  if (!a) return b;
-  if (!b) return a;
-  return `${a}/${b}`;
+  // 原语共用 lib/relPath；团队语义先 trim（normalizeTeamPath）。
+  return joinRelPath(normalizeTeamPath(dir), normalizeTeamPath(name));
 }
 
 export function parentTeamPath(path: string): string {
-  const p = normalizeTeamPath(path);
-  const i = p.lastIndexOf("/");
-  return i < 0 ? "" : p.slice(0, i);
+  return parentDir(normalizeTeamPath(path));
 }
 
 /** Controller shared-files 写路径（逐段 encode；team 单段 encode）。 */
@@ -306,7 +302,7 @@ export async function changeTeamFile(
     }
   }
 
-  const name = src.split("/").pop() as string;
+  const name = baseName(src);
   let to = dest ? `${dest}/${name}` : name;
   if (action === "copy" && to === src) {
     to = `${src.slice(0, -name.length)}副本-${name}`;

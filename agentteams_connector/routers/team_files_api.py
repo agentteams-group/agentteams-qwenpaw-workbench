@@ -250,8 +250,14 @@ def build_team_files_router(
     # ── GET /team-file?team=<name>&key=<k> ──────────────────────
     # 单文件文本预览；敏感 404（反探测）/ 不存在 404 / 二进制 415 /
     # 超 512KB 413（_KB_MAX_FILE 同源上限）。
-    @router.get("/team-file")
-    async def team_file_read(team: str = "", key: str = "") -> Response:
+    async def _tf_read_shared(team: str, key: str) -> tuple[str, bytes]:
+        """共享文件读回（text/raw 共用）：校验 → 敏感 404 → 定位 → Docker
+        archive → 返回 (name, archive_data)。
+
+        文本预览与原始字节读的差异（大小上限/二进制判定/文案）留给调用方；
+        token 校验、路径白名单、敏感反探测、容器/共享目录定位与 Docker 状态
+        映射只有这一份（审计 P1-3）。
+        """
         token, base = _kb_require_token()
         if not _tf_valid_segment(team):
             raise HTTPException(status_code=400, detail="非法 team 名")
@@ -282,6 +288,14 @@ def build_team_files_router(
         if st not in (200, 304):
             raise HTTPException(
                 status_code=502, detail=f"文件读取失败（Docker API {st}）")
+        return name, data
+
+    # ── GET /team-file?team=<name>&key=<k> ──────────────────────
+    # 单文件文本预览；敏感 404（反探测）/ 不存在 404 / 二进制 415 /
+    # 超 512KB 413（_KB_MAX_FILE 同源上限）。
+    @router.get("/team-file")
+    async def team_file_read(team: str = "", key: str = "") -> Response:
+        name, data = await _tf_read_shared(team, key)
         entries = await asyncio.to_thread(_kb_tar_entries, data)
         file_entry = next(
             (e for e in entries if not e.get("isdir")), None)
@@ -331,35 +345,7 @@ def build_team_files_router(
     # Docker 通道 403 语义约束。返回 application/octet-stream。
     @router.get("/team-file-raw")
     async def team_file_raw(team: str = "", key: str = "") -> Response:
-        token, base = _kb_require_token()
-        if not _tf_valid_segment(team):
-            raise HTTPException(status_code=400, detail="非法 team 名")
-        norm_key = (key or "").strip("/")
-        if not norm_key or not _tf_valid_relpath(norm_key):
-            raise HTTPException(status_code=400, detail="非法文件路径")
-        name = norm_key.rsplit("/", 1)[-1]
-        if _kb_is_sensitive(name, norm_key):
-            raise HTTPException(status_code=404, detail="文件不存在")
-        container = await _tf_pick_container(token, base, team)
-        if await _tf_probe(token, base, container) == "forbidden":
-            raise HTTPException(status_code=403, detail=_L2_403_DETAIL)
-        shared = await _tf_shared_of(token, base, container)
-        if shared is None:
-            raise HTTPException(
-                status_code=502, detail="worker 容器内团队共享目录不可达")
-        target = f"{shared}/{norm_key}"
-        st, data = await _kb_docker(
-            token, base,
-            f"/containers/{container}/archive?path={quote(target)}",
-            timeout=60.0,
-        )
-        if st in (400, 404):
-            raise HTTPException(status_code=404, detail="文件不存在或已删除")
-        if st in (401, 403):
-            raise HTTPException(status_code=403, detail=_L2_403_DETAIL)
-        if st not in (200, 304):
-            raise HTTPException(
-                status_code=502, detail=f"文件读取失败（Docker API {st}）")
+        name, data = await _tf_read_shared(team, key)
         # 只解需要的成员（不调 _kb_tar_entries 的 20MB tar 列表上限——原始
         # 字节读的限额由下面的 _TF_RAW_MAX 单独裁决）。
         payload = _tf_tar_member_bytes(data, name)

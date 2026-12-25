@@ -7,6 +7,16 @@
  * 不含 React / window 依赖，可 vitest 直测（deps 注入）。
  */
 import { sha256Hex } from "../../lib/sha256";
+import {
+  baseName,
+  isSubPath,
+  joinRelPath,
+  normalizeRelPath,
+  parentDir,
+} from "../../lib/relPath";
+
+// 原语从 lib/relPath 复用；对既有调用面保留同名 re-export。
+export { baseName, isSubPath, joinRelPath, parentDir };
 
 export type PathIssue = "absolute" | "dotdot" | "badchar";
 
@@ -30,7 +40,8 @@ export function validateRelPath(raw: string): ValidPath | InvalidPath {
   if (segs.some((seg) => seg === "." || seg === "..")) {
     return { ok: false, issue: "dotdot" };
   }
-  return { ok: true, path: segs.join("/") };
+  // 归一化与 join/parent/base/isSubPath 共用 lib/relPath 的唯一实现。
+  return { ok: true, path: normalizeRelPath(segs.join("/")) };
 }
 
 /** 单段名称校验（重命名输入框）：非空、不含 "/" "\\"、不是 "."/".."。 */
@@ -39,38 +50,6 @@ export function validateFileName(raw: string): ValidPath | InvalidPath {
   if (!s || s === "." || s === "..") return { ok: false, issue: "dotdot" };
   if (s.includes("/") || s.includes("\\")) return { ok: false, issue: "badchar" };
   return { ok: true, path: s };
-}
-
-/** 目录 + 名称 → 相对路径（任一段为空自动折叠）。 */
-export function joinRelPath(dir: string, name: string): string {
-  const a = String(dir ?? "").replace(/^\/+|\/+$/g, "");
-  const b = String(name ?? "").replace(/^\/+|\/+$/g, "");
-  if (!a) return b;
-  if (!b) return a;
-  return `${a}/${b}`;
-}
-
-/** 父目录（根目录 → ""）。 */
-export function parentDir(p: string): string {
-  const s = String(p ?? "").replace(/^\/+|\/+$/g, "");
-  const i = s.lastIndexOf("/");
-  return i < 0 ? "" : s.slice(0, i);
-}
-
-/** 末段名称。 */
-export function baseName(p: string): string {
-  const s = String(p ?? "").replace(/^\/+|\/+$/g, "");
-  const i = s.lastIndexOf("/");
-  return i < 0 ? s : s.slice(i + 1);
-}
-
-/** child 是否等于 parent 或位于 parent 之下（根目录 = 任意路径都在其下）。 */
-export function isSubPath(parent: string, child: string): boolean {
-  const a = String(parent ?? "").replace(/^\/+|\/+$/g, "");
-  const b = String(child ?? "").replace(/^\/+|\/+$/g, "");
-  if (!a) return true;
-  if (a === b) return true;
-  return b.startsWith(`${a}/`);
 }
 
 export type MoveIssue =
