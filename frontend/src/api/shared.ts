@@ -25,10 +25,40 @@ import type { TeamsRoomsResponse } from "./domains/teams";
  * 的调用全部中招）。调用方显式给了 content-type（含 FormData 等）则不动。 */
 export function withJsonContentType(init?: RequestInit): RequestInit | undefined {
   if (!init || typeof init.body !== "string" || init.body.length === 0) return init;
-  const headers = new Headers(init.headers);
-  if (headers.has("content-type")) return init;
-  headers.set("content-type", "application/json");
-  return { ...init, headers };
+  const existing = init.headers;
+  // 必须回传**普通对象** headers：宿主 host.fetch 桥不转发 Headers 实例
+  // （实例里的 content-type 会丢），服务端于是把 JSON 字符串当原始文本 →
+  // FastAPI 422「Input should be a valid dictionary」。回退/兼容路径同理。
+  if (existing instanceof Headers) {
+    if (existing.has("content-type")) return init;
+    const plain: Record<string, string> = {};
+    existing.forEach((value, key) => {
+      plain[key] = value;
+    });
+    plain["content-type"] = "application/json";
+    return { ...init, headers: plain };
+  }
+  const plain =
+    existing && !Array.isArray(existing)
+      ? (existing as Record<string, string>)
+      : undefined;
+  if (
+    existing &&
+    Array.isArray(existing) &&
+    existing.some(([key]) => String(key).toLowerCase() === "content-type")
+  ) {
+    return init;
+  }
+  if (
+    plain &&
+    Object.keys(plain).some((key) => key.toLowerCase() === "content-type")
+  ) {
+    return init;
+  }
+  return {
+    ...init,
+    headers: { ...(plain || {}), "content-type": "application/json" },
+  };
 }
 
 export interface RequestJsonResult {

@@ -65,6 +65,8 @@ const DEFAULT_FILES = [
   // beta2 P2 Wave 2（#424 任务文件预览/目录归组 + #438 审稿工作台评估）：
   // preview/ producer 缺失 → ready=false；任务文件读取地址只由校验字段构造。
   "tests/files-task-preview.vitest.test.ts",
+  // beta2 P2 根因修复：withJsonContentType 回传普通对象 headers（host.fetch 不转发 Headers 实例）。
+  "tests/request-json-content-type.vitest.test.ts",
   // process-bar-ux.vitest.test.ts 需要 jsdom（@vitest-environment jsdom +
   // react-dom/client createRoot）——容器无 jsdom/happy-dom，本地 shim
   // 通道无法覆盖，如实记为门局限（可 CLI 显式指定文件试跑）。
