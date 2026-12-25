@@ -55,6 +55,10 @@ const DEFAULT_FILES = [
   // （不自动发送、失败回落草稿）。
   "tests/voice-navigation.vitest.test.ts",
   "tests/voice-navigation-ui.vitest.test.ts",
+  // beta2 P2 Dashboard #407：完整 Matrix 附件原文件复用（IndexedDB 缓存
+  // 策略/预算/撤销 + 预览/下载/相册/视频共享 key 的 SSR 与接线守卫）。
+  "tests/media-originals.vitest.test.ts",
+  "tests/media-originals-ui.vitest.test.ts",
   // process-bar-ux.vitest.test.ts 需要 jsdom（@vitest-environment jsdom +
   // react-dom/client createRoot）——容器无 jsdom/happy-dom，本地 shim
   // 通道无法覆盖，如实记为门局限（可 CLI 显式指定文件试跑）。
