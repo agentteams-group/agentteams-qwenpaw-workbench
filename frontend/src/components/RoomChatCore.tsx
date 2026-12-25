@@ -120,6 +120,8 @@ export function useRoomChatCore(props: RoomChatProps) {
     onSwitchRoom,
     assistantTopicsAvailable,
     onOpenAssistantTopics,
+    voiceRoomAction,
+    onVoiceRoomActionHandled,
   } = props;
  // 头像点击 → Worker 会话抽屉（只读，
   // #1295 端点；404 版本门占位）。团队管理不再挂会话 tab。
@@ -208,6 +210,8 @@ export function useRoomChatCore(props: RoomChatProps) {
   const [readTs, setReadTs] = React.useState(0);
   // 消息搜索面板。
   const [searchOpen, setSearchOpen] = React.useState(false);
+  // 语音导航（#425）预填的搜索词：打开搜索面板时作为初始查询。
+  const [searchInitial, setSearchInitial] = React.useState("");
   // 成员详情卡：选中成员的 MXID，null=关闭。
   const [detailMxid, setDetailMxid] = React.useState<string | null>(null);
   // 工具消息过滤开关（🔧 read_file 之类；默认折叠显示一行，可完全隐藏）。
@@ -523,6 +527,29 @@ export function useRoomChatCore(props: RoomChatProps) {
   const listRef = stick.listRef;
   const t = useThemeColors();
   const tr = useT();
+
+  // 语音导航（#425）：房间内一次性动作——回到底部/打开成员面板/搜索当前会话。
+  // 父组件下发后由本效果执行并回执（父侧清空，避免重复触发）。只读/定位类，
+  // 不发送消息。
+  React.useEffect(() => {
+    if (!voiceRoomAction) return;
+    const { scope, term } = voiceRoomAction;
+    if (scope === "latest_message") {
+      stick.pinToBottom();
+    } else if (scope === "members") {
+      setMemberPanelOpen(true);
+    } else if (scope === "search") {
+      setSearchInitial(term || "");
+      setSearchOpen(true);
+    }
+    onVoiceRoomActionHandled?.(voiceRoomAction.id);
+  }, [
+    voiceRoomAction,
+    onVoiceRoomActionHandled,
+    stick.pinToBottom,
+    setMemberPanelOpen,
+    setSearchOpen,
+  ]);
 
   // 引用跳转：滚动定位原消息 + 高亮闪烁（Element 同款 permalink 行为）。
   // data-jump-target 供验收/测试与滚动锚点观测（高亮 ~2s 后撤除）。
@@ -1579,6 +1606,8 @@ export function useRoomChatCore(props: RoomChatProps) {
     setReadTs,
     searchOpen,
     setSearchOpen,
+    searchInitial,
+    setSearchInitial,
     detailMxid,
     setDetailMxid,
     hideTools,

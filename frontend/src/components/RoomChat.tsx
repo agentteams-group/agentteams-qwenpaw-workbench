@@ -15,6 +15,10 @@ import {
 } from "../api";
 import { type FileRef } from "../lib/file-refs";
 import { type WorkerSessionState } from "../workerSessionState";
+import type {
+  VoiceNavigationIntent,
+  VoiceRoomAction,
+} from "../lib/voiceNavigation";
 import { useRoomChatCore } from "./RoomChatCore";
 import type { RoomChatCoreState } from "./RoomChatCore";
 import { RoomChatHeader } from "./RoomChatHeader";
@@ -184,6 +188,13 @@ export interface RoomChatProps {
   assistantTopicsAvailable?: boolean;
   /** 打开助手独立会话目录抽屉（父级 WorkbenchPage 持有 store）。 */
   onOpenAssistantTopics?: () => void;
+  /** 语音导航（#425）：AT navigation/resolve → 工作台动作（页签/筛选/搜索/房间）。
+   * 返回 true = 已处理（不再回填草稿）；false/未传 = 回落草稿。绝不发送消息。 */
+  onVoiceNavigation?: (intent: VoiceNavigationIntent, text: string) => boolean;
+  /** 语音导航（#425）：房间内一次性动作（滚底/成员面板/搜索当前会话）——
+   * 父组件下发，Core 执行后经 onVoiceRoomActionHandled 回执清除。 */
+  voiceRoomAction?: VoiceRoomAction | null;
+  onVoiceRoomActionHandled?: (id: number) => void;
 }
 function RoomChat(props: RoomChatProps) {
   const c = useRoomChatCore(props);

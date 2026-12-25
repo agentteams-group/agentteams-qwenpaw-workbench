@@ -214,6 +214,16 @@ function ManagePage(props: ManagePageProps) {
   // ── section 深链消费（首页 SGLang 卡 → 集群管理；命令面板 → 实体；
   // 一次性）──
   const { setSection } = nav;
+  // 语音导航（#425）：files 域搜索预填（一次性；id 递增供 FilesSection 去重）。
+  const [voiceSearch, setVoiceSearch] = React.useState<{
+    id: number;
+    term: string;
+  } | null>(null);
+  const voiceSearchSeqRef = React.useRef(0);
+  // 离开 files 域即消费掉预填请求：再次进入 files 不重复套用旧搜索词。
+  React.useEffect(() => {
+    if (nav.section !== "files") setVoiceSearch(null);
+  }, [nav.section]);
   React.useEffect(() => {
     if (!sectionRequest) return;
     if (typeof sectionRequest === "string") {
@@ -230,6 +240,10 @@ function ManagePage(props: ManagePageProps) {
         nav.selectHuman(req.human);
       } else if (req.section === "files" && req.file) {
         nav.selectFile(req.file);
+      }
+      if (req.section === "files" && req.search) {
+        voiceSearchSeqRef.current += 1;
+        setVoiceSearch({ id: voiceSearchSeqRef.current, term: req.search });
       }
     }
     onSectionRequestConsumed?.();
@@ -260,7 +274,13 @@ function ManagePage(props: ManagePageProps) {
     ) : section === "people" ? (
       <PeopleSection nav={nav} cols={cols} data={data} variant={v} />
     ) : section === "files" ? (
-      <FilesSection nav={nav} cols={cols} data={data} variant={v} />
+      <FilesSection
+        nav={nav}
+        cols={cols}
+        data={data}
+        variant={v}
+        voiceSearch={voiceSearch}
+      />
     ) : (
       <ClusterSection nav={nav} cols={cols} data={data} variant={v} />
     );

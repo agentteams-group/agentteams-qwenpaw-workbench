@@ -53,6 +53,8 @@ interface TeamOverviewProps {
   /** MXID → Worker 容器名 / Manager 名（卡片头像优先共享存储头像）。 */
   memberWorkerNames?: Record<string, string>;
   memberManagerNames?: Record<string, string>;
+  /** 语音导航（#425）：已归档任务房对话框一次性打开信号（+1 即开）。 */
+  archivedRoomsSignal?: number;
 }
 
 function TeamOverview(props: TeamOverviewProps) {
@@ -78,11 +80,16 @@ function TeamOverview(props: TeamOverviewProps) {
     workerRoleByMxid,
     memberWorkerNames,
     memberManagerNames,
+    archivedRoomsSignal,
   } = props;
   const [filter, setFilter] = React.useState<"all" | "group" | "dm">("all");
   // 已归档任务房对话框（AgentTeams 1.3.1 /task-rooms/archived；归档后任务房
   // 从 Matrix sync 消失，这里找回/恢复/永久删除）。打开才拉取。
   const [archivedOpen, setArchivedOpen] = React.useState(false);
+  // 语音导航（#425）：父级「打开已归档任务房」信号 → 打开对话框。
+  React.useEffect(() => {
+    if (archivedRoomsSignal && archivedRoomsSignal > 0) setArchivedOpen(true);
+  }, [archivedRoomsSignal]);
   // B3：房间收藏（客户端本地 localStorage——Element 无房间级收藏协议：
   // 其 pin = m.room.pinned_events 消息固定且需房间写权限；收藏=本地偏好，
   // 与 Element X 房间排序存客户端本地同一思路，跨设备不共享）。

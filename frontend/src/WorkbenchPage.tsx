@@ -60,6 +60,16 @@ import {
   usePendingStore,
 } from "./pending/store";
 import { selectPendingTally } from "./pending/tally";
+import {
+  findFirstUnreadRoom,
+  findRoomByTarget,
+  normalizeVoiceText,
+  previousRoomId,
+  rememberRecentRoom,
+  type TaskBoardFilter,
+  type VoiceNavigationIntent,
+  type VoiceRoomAction,
+} from "./lib/voiceNavigation";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -231,6 +241,32 @@ export default function WorkbenchPage() {
   // 跨房间搜索：全局面板 + 跳转定位事件（传给 RoomChat）。
   const [globalSearchOpen, setGlobalSearchOpen] = React.useState(false);
   const [jumpToEventId, setJumpToEventId] = React.useState<string | null>(null);
+  // ── 语音导航（Dashboard #425 / AT 1.3.1 navigation/resolve）──
+  // 任务看板筛选（WorkflowBoard 受控）：voice 筛选/搜索与看板内「清除筛选」同源。
+  const [voiceTaskFilter, setVoiceTaskFilter] =
+    React.useState<TaskBoardFilter | null>(null);
+  // 房间内一次性动作（滚底/成员面板/搜索当前会话）：下发给 RoomChat，回执即清。
+  const [voiceRoomAction, setVoiceRoomAction] =
+    React.useState<VoiceRoomAction | null>(null);
+  // 已归档任务房对话框信号（聊天房间列表 TeamOverview 消费，+1 即开）。
+  const [archivedRoomsSignal, setArchivedRoomsSignal] = React.useState(0);
+  // 全局消息搜索预填词（语音 search all_messages / 找不到房间时兜底）。
+  const [globalSearchInitial, setGlobalSearchInitial] = React.useState("");
+  const voiceNavSeqRef = React.useRef(0);
+  const voiceRecentRoomsRef = React.useRef<string[]>([]);
+  // 最近打开的房间（previous_chat / recent_chat 用；只记已打开过的房）。
+  React.useEffect(() => {
+    const id = activeRoom?.room_id;
+    if (!id) return;
+    voiceRecentRoomsRef.current = rememberRecentRoom(
+      voiceRecentRoomsRef.current,
+      id,
+    );
+  }, [activeRoom?.room_id]);
+  // 全局搜索关闭即清预填词（下次普通打开不带旧词）。
+  React.useEffect(() => {
+    if (!globalSearchOpen) setGlobalSearchInitial("");
+  }, [globalSearchOpen]);
 
   // 通知未读计数（通知 tab badge）。
   const [inboxUnread, setInboxUnread] = React.useState(0);
@@ -610,6 +646,240 @@ export default function WorkbenchPage() {
     handleJumpHandled();
   }, [finishPendingOriginalJump, handleJumpHandled]);
 
+  // ── 语音导航执行器（Dashboard #425）：把 AT resolve 映射出的工作台意图落到
+  // 现有页签/房间/筛选/搜索动作上。只导航/筛选/搜索/打开面板；绝不发送消息。
+  // 返回 true=已处理；false=调用方（输入框）回落草稿，不丢识别结果。
+  const handleVoiceRoomActionHandled = React.useCallback((id: number) => {
+    setVoiceRoomAction((cur) => (cur && cur.id === id ? null : cur));
+  }, []);
+
+  const handleVoiceNavigation = React.useCallback(
+    (intent: VoiceNavigationIntent): boolean => {
+      const nextRoomAction = (
+        scope: VoiceRoomAction["scope"],
+        term?: string,
+      ) => {
+        voiceNavSeqRef.current += 1;
+        setVoiceRoomAction({ id: voiceNavSeqRef.current, scope, term });
+      };
+      const openLatestRoom = (): boolean => {
+        const recent = voiceRecentRoomsRef.current;
+        const id = recent[recent.length - 1];
+        if (!id || !rooms.some((r) => r.room_id === id)) return false;
+        setTab("chat");
+        return openRoom(id);
+      };
+      const openRoomByName = (target: string): boolean => {
+        const found = findRoomByTarget(rooms, target);
+        if (!found) {
+          antd.message.warning(tr("未找到匹配的会话"));
+          return true;
+        }
+        setTab("chat");
+        openRoom(found.room_id);
+        return true;
+      };
+      switch (intent.kind) {
+        case "navigate": {
+          if (intent.clearRoom) setActiveRoom(null);
+          if (intent.manageSection) {
+            requestManageSection(
+              intent.manageTeam
+                ? { section: intent.manageSection, team: intent.manageTeam }
+                : intent.manageSection,
+            );
+            return true;
+          }
+          if (intent.tab) {
+            setTab(intent.tab);
+            scrollTabIntoView(intent.tab);
+          }
+          if (intent.wfView) setWfMem({ view: intent.wfView });
+          if (intent.clearTaskFilter) setVoiceTaskFilter(null);
+          if (intent.archivedRooms) setArchivedRoomsSignal((n) => n + 1);
+          if (intent.inboxAttention) setAttentionSubTab(true);
+          return !!intent.tab;
+        }
+        case "open_room": {
+          if (intent.target) return openRoomByName(intent.target);
+          if (!activeRoom) setTab("chat");
+          return true;
+        }
+        case "filter_tasks": {
+          setTab("workflow");
+          scrollTabIntoView("workflow");
+          setWfMem({ view: "board" });
+          if (intent.filter === "reset") {
+            setVoiceTaskFilter(null);
+          } else {
+            const status =
+              intent.filter === "assignee" ? undefined : intent.filter;
+            setVoiceTaskFilter({
+              ...(status ? { status } : {}),
+              ...(intent.assignee ? { assignee: intent.assignee } : {}),
+            });
+          }
+          return true;
+        }
+        case "search_tasks": {
+          setTab("workflow");
+          scrollTabIntoView("workflow");
+          setWfMem({ view: "board" });
+          setVoiceTaskFilter({ query: intent.query });
+          return true;
+        }
+        case "search_files": {
+          // 复用管理页一次性 section 深链：files 域 + 预填搜索词。
+          requestManageSection({ section: "files", search: intent.query });
+          return true;
+        }
+        case "search_messages": {
+          const room = intent.room
+            ? findRoomByTarget(rooms, intent.room)
+            : activeRoom;
+          if (intent.room && !room) {
+            antd.message.warning(tr("未找到匹配的会话"));
+          }
+          if (room) {
+            setTab("chat");
+            if (room.room_id !== activeRoom?.room_id) openRoom(room.room_id);
+            nextRoomAction("search", intent.query);
+            return true;
+          }
+          // 无当前房间/房间未命中：全局消息搜索面板预填关键词。
+          setGlobalSearchInitial(intent.query);
+          setGlobalSearchOpen(true);
+          return true;
+        }
+        case "task_view": {
+          if (intent.current && !activeRoom) {
+            antd.message.info(tr("请先打开一个任务会话"));
+            return true;
+          }
+          setTab("workflow");
+          scrollTabIntoView("workflow");
+          setVoiceTaskFilter(intent.target ? { query: intent.target } : null);
+          if (intent.view === "topology") {
+            let runId = "";
+            if (intent.current && activeRoom) {
+              runId = roomProjectByRoom[activeRoom.room_id]?.runId || "";
+            }
+            if (!runId && intent.target) {
+              const wanted = normalizeVoiceText(intent.target);
+              const matched = workflowEvents.find((ev) => {
+                const title = normalizeVoiceText(ev.title);
+                return (
+                  title === wanted ||
+                  title.includes(wanted) ||
+                  normalizeVoiceText(ev.runId) === wanted
+                );
+              });
+              runId = matched?.runId || "";
+            }
+            setWfMem(runId ? { view: "topo", topoRun: runId } : { view: "topo" });
+          } else {
+            setWfMem({ view: "board" });
+          }
+          return true;
+        }
+        case "artifacts": {
+          setTab("artifacts");
+          scrollTabIntoView("artifacts");
+          if (intent.target) {
+            antd.message.info(tr("产物页暂不支持按任务筛选，已展示全部产物"));
+          }
+          return true;
+        }
+        case "locate": {
+          switch (intent.scope) {
+            case "back": {
+              if (activeRoom && tab === "chat") {
+                setActiveRoom(null);
+                return true;
+              }
+              if (tab !== "home") {
+                setTab("home");
+                scrollTabIntoView("home");
+              }
+              return true;
+            }
+            case "new_chat": {
+              setTab("chat");
+              setActiveRoom(null);
+              return true;
+            }
+            case "main_chat": {
+              setTab("chat");
+              scrollTabIntoView("chat");
+              return true;
+            }
+            case "recent_chat": {
+              if (openLatestRoom()) return true;
+              setTab("chat");
+              return true;
+            }
+            case "previous_chat": {
+              const prev = previousRoomId(
+                voiceRecentRoomsRef.current,
+                activeRoom?.room_id,
+              );
+              if (prev && rooms.some((r) => r.room_id === prev)) {
+                setTab("chat");
+                openRoom(prev);
+                return true;
+              }
+              setTab("chat");
+              return true;
+            }
+            case "first_unread": {
+              const unread = findFirstUnreadRoom(rooms);
+              if (unread) {
+                setTab("chat");
+                openRoom(unread.room_id);
+                return true;
+              }
+              antd.message.info(tr("没有未读会话"));
+              return true;
+            }
+            case "latest_message":
+            case "latest_reply":
+            case "members": {
+              if (!activeRoom) return false;
+              setTab("chat");
+              nextRoomAction(
+                intent.scope === "members" ? "members" : "latest_message",
+              );
+              return true;
+            }
+            case "attach":
+              // 输入框本地处理（打开引用选择器）；此处不接手。
+              return false;
+          }
+          return false;
+        }
+        // clarify 由输入框给中性提示；unsupported/ignore 由输入框回落草稿。
+        default:
+          return false;
+      }
+    },
+    [
+      activeRoom,
+      openRoom,
+      requestManageSection,
+      roomProjectByRoom,
+      rooms,
+      scrollTabIntoView,
+      setActiveRoom,
+      setAttentionSubTab,
+      setGlobalSearchOpen,
+      setTab,
+      setWfMem,
+      tab,
+      workflowEvents,
+      tr,
+    ],
+  );
+
   // Controller token 验证成功（token 门弹窗）→ 能力/配置双刷新：
   // admin/tokenRequired 立即翻转，管理员面板无需等下一次轮询。
   const handleControllerAuthVerified = React.useCallback(() => {
@@ -798,6 +1068,9 @@ export default function WorkbenchPage() {
       onSwitchRoom={openRoom}
       assistantTopicsAvailable={assistantTopicsVisible}
       onOpenAssistantTopics={assistantTopics.store.openDrawer}
+      onVoiceNavigation={handleVoiceNavigation}
+      voiceRoomAction={voiceRoomAction}
+      onVoiceRoomActionHandled={handleVoiceRoomActionHandled}
     />
   ) : null;
 
@@ -825,6 +1098,7 @@ export default function WorkbenchPage() {
       onGlobalSearch={openGlobalSearch}
       onMarkAllRead={handleMarkAllRead}
       markingAllRead={markingAllRead}
+      archivedRoomsSignal={archivedRoomsSignal}
     />
   );
   const chatTabChildren = chatWide ? (
@@ -1442,6 +1716,8 @@ export default function WorkbenchPage() {
                 topoRun={wfMem.topoRun}
                 onTopoRunChange={handleWfTopoRunChange}
                 onGotoRoom={handleGotoRoom}
+                taskFilter={voiceTaskFilter}
+                onTaskFilterChange={setVoiceTaskFilter}
               />
             ),
           },
@@ -1546,6 +1822,7 @@ export default function WorkbenchPage() {
         onOpenRoom={handleGlobalSearchOpenRoom}
         rooms={rooms}
         onOpenRoomOnly={handleGlobalSearchOpenRoomOnly}
+        initialQuery={globalSearchInitial}
       />
       {/* 全局命令面板（⌘K / 顶栏搜索框）：人员 / 团队 / Worker / 项目 /
           文件跨资源跳转；数据首次打开才取（60s 缓存、失败静默）。 */}

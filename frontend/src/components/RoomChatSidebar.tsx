@@ -36,6 +36,8 @@ export default function RoomChatSidebar(props: {
     setActiveThread,
     searchOpen,
     setSearchOpen,
+    searchInitial,
+    setSearchInitial,
     memberPanelOpen,
     setMemberPanelOpen,
     myUserId,
@@ -138,8 +140,12 @@ export default function RoomChatSidebar(props: {
       {room ? (
         <MessageSearch
           open={searchOpen}
-          onClose={() => setSearchOpen(false)}
+          onClose={() => {
+            setSearchOpen(false);
+            setSearchInitial("");
+          }}
           roomId={room.room_id}
+          initialQuery={searchInitial}
           // 16.46：先保证目标在渲染窗内再走既有定位链。
           onJump={(eventId) => void v.jumpWithEnsure(eventId)}
         />

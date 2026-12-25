@@ -5463,7 +5463,16 @@ function RecursiveToggle({ t, tr, fs }: SubProps) {
   );
 }
 
-export default function FilesSection({ nav, cols, data, variant }: ManageSectionProps) {
+export default function FilesSection({
+  nav,
+  cols,
+  data,
+  variant,
+  voiceSearch,
+}: ManageSectionProps & {
+  /** 语音导航（#425）：预填全局搜索（一次性；id 递增才应用）。 */
+  voiceSearch?: { id: number; term: string } | null;
+}) {
   const t = useThemeColors();
   const tr = useT();
 
@@ -5709,6 +5718,13 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
   const [searchNonce, setSearchNonce] = React.useState(0);
   const searchReqRef = React.useRef(0);
   const searchQuery = React.useMemo(() => parseSearchQuery(searchRaw), [searchRaw]);
+  // 语音导航（#425）：父级下发搜索词 → 写入搜索框（由既有去抖/取数 effect 触发搜索）。
+  const voiceSearchIdRef = React.useRef(0);
+  React.useEffect(() => {
+    if (!voiceSearch || voiceSearch.id === voiceSearchIdRef.current) return;
+    voiceSearchIdRef.current = voiceSearch.id;
+    setSearchRaw(voiceSearch.term || "");
+  }, [voiceSearch]);
 
   const clearSearch = React.useCallback(() => {
     searchReqRef.current += 1; // 在途搜索响应作废
