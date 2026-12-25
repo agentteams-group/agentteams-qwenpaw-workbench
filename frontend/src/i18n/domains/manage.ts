@@ -84,6 +84,22 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
   "头像系列": { en: "Avatar series" },
   "头像预览": { en: "Avatar preview" },
   "预设头像": { en: "Preset avatars" },
+  // 头像预设目录（Controller 1.3.1 /avatars/presets、Dashboard #436）
+  "龙珠": { en: "Dragon Ball" },
+  "灌篮高手": { en: "Slam Dunk" },
+  "火影忍者": { en: "Naruto" },
+  "四驱兄弟": { en: "Let's & Go" },
+  "手绘人物": { en: "Open Peeps" },
+  "几何图形": { en: "Shapes" },
+  "卡通动物": { en: "Animals" },
+  "像素机器人": { en: "Pixel Bots" },
+  "正在加载预设…": { en: "Loading presets…" },
+  "读取预设头像失败": { en: "Could not load the preset avatar" },
+  "预设头像暂不可用，仍可上传图片": { en: "Preset avatars are unavailable; you can still upload an image" },
+  "预设加载失败，已回退内置头像": { en: "Could not load presets; using the built-in avatars instead" },
+  "上传一张图片或选择下方预设作为当前账号的 Matrix 头像（≤2MB；PNG/JPEG/WebP/GIF）；保存后同步到 Matrix profile，成员列表和其它 Matrix 客户端都会看到。": {
+    en: "Upload an image or pick a preset below as your Matrix avatar (≤2MB; PNG/JPEG/WebP/GIF). Saving mirrors it to your Matrix profile, so member lists and other Matrix clients will show it.",
+  },
   "选择预设或上传图片；保存后写入共享存储，并通过 Matrix profile 同步给其他客户端。": {
     en: "Pick a preset or upload an image. Saving stores it in shared storage and mirrors it to the Worker's Matrix profile for other clients.",
   },

@@ -1,17 +1,26 @@
-// 当前账号头像（对齐 Dashboard #400 个人头像）：上传经 Media → 写 Matrix
+// 当前账号头像（对齐 Dashboard #400 个人头像 + #436 预设画廊）：上传或选择
+// 预设（human 6 系列 94 张）→ 取 PNG → 经 Media 上传 → 写 Matrix
 // profile.avatar_url。Dashboard 的本地头像仓库不改；写 Matrix 头像后 Matrix
 // 客户端/成员列表可见（工作台自己的头像展示读 Matrix profile）。
 import type * as ReactNS from "react";
 
 import {
+  fetchAvatarPresetBlob,
+  fetchAvatarPresets,
   fetchMatrixProfile,
   setMatrixAvatar,
   uploadMedia,
   type MatrixProfile,
 } from "../api";
+import {
+  defaultAvatarSeries,
+  type AvatarCatalog,
+  type AvatarPreset,
+} from "../lib/avatarPresets";
 import { useT } from "../i18n";
 import { useThemeColors } from "../theme";
 import { MxcAvatar } from "../MxcAvatar";
+import AvatarPresetGallery, { useAvatarPresetUrl } from "./AvatarPresetGallery";
 import {
   MATRIX_PROFILE_EVENT,
   notifyMatrixProfileChanged,
@@ -77,9 +86,19 @@ export default function ProfileAvatarEditor() {
   const [open, setOpen] = React.useState(false);
   const [file, setFile] = React.useState<File | null>(null);
   const [preview, setPreview] = React.useState("");
+  // 预设目录（human）：打开时按需拉取一次；失败 → 回退「仅上传」。
+  const [catalog, setCatalog] = React.useState<AvatarCatalog | null>(null);
+  const [catalogLoading, setCatalogLoading] = React.useState(false);
+  const [catalogFailed, setCatalogFailed] = React.useState(false);
+  const [series, setSeries] = React.useState("");
+  const [presetId, setPresetId] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState("");
   const inputRef = React.useRef<HTMLInputElement | null>(null);
+
+  const selectedPreset =
+    catalog?.presets.find((item) => item.id === presetId) || null;
+  const presetUrl = useAvatarPresetUrl(selectedPreset);
 
   React.useEffect(() => {
     if (!file) {
@@ -90,6 +109,35 @@ export default function ProfileAvatarEditor() {
     setPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [file]);
+
+  // 打开弹窗时按需取 human 目录（94 张只拉目录，不预取 PNG）。
+  // 关闭时丢弃在飞结果；重开仍可重试；成功后同会话复用。
+  React.useEffect(() => {
+    if (!open) {
+      // 关闭后清掉失败标记：下次打开重新尝试（成功目录仍复用）。
+      if (catalogFailed) setCatalogFailed(false);
+      return;
+    }
+    if (catalog || catalogFailed) return;
+    let alive = true;
+    setCatalogLoading(true);
+    fetchAvatarPresets("human")
+      .then((next) => {
+        if (!alive) return;
+        setCatalog(next);
+        setSeries((prev) => prev || defaultAvatarSeries("human", next));
+      })
+      .catch(() => {
+        if (alive) setCatalogFailed(true);
+      })
+      .finally(() => {
+        if (alive) setCatalogLoading(false);
+      });
+    return () => {
+      alive = false;
+      setCatalogLoading(false);
+    };
+  }, [open, catalog, catalogFailed]);
 
   const fallback = (
     profile?.display_name ||
@@ -111,23 +159,51 @@ export default function ProfileAvatarEditor() {
       setError(tr("头像图片不超过 2MB"));
       return;
     }
+    // 选文件即放弃预设选择（保存时二选一）。
+    setPresetId("");
     setFile(f);
   };
 
+  const choosePreset = (preset: AvatarPreset) => {
+    setPresetId(preset.id);
+    setFile(null);
+    setError("");
+  };
+
   const save = async () => {
-    if (!file) {
+    if (!file && !selectedPreset) {
       setError(tr("请选择头像图片"));
       return;
     }
     setSaving(true);
     setError("");
     try {
-      const contentUri = await uploadMedia(file, { purpose: "avatar" });
+      let image: File | null = file;
+      if (!image && selectedPreset) {
+        // 预设 → 取原图 PNG → 复用既有 Matrix profile 上传路径。
+        let blob: Blob;
+        try {
+          blob = selectedPreset.src
+            ? await (await fetch(selectedPreset.src)).blob()
+            : await fetchAvatarPresetBlob(selectedPreset.id);
+        } catch {
+          throw new Error(tr("读取预设头像失败"));
+        }
+        if (blob.size > MAX_AVATAR_BYTES) {
+          throw new Error(tr("头像图片不超过 2MB"));
+        }
+        image = new File([blob], `${selectedPreset.id}.png`, {
+          type: blob.type || "image/png",
+        });
+      }
+      if (!image) throw new Error(tr("请选择头像图片"));
+      const contentUri = await uploadMedia(image, { purpose: "avatar" });
       if (!contentUri) throw new Error(tr("头像上传失败"));
       await setMatrixAvatar(contentUri);
       antd.message.success(tr("头像已更新"));
       setOpen(false);
       setFile(null);
+      setPresetId("");
       // 事件通知头部与设置页的共享缓存刷新（事件处理内已合并 in-flight）。
       notifyMatrixProfileChanged();
     } catch (e) {
@@ -154,6 +230,7 @@ export default function ProfileAvatarEditor() {
       <antd.Modal
         open={open}
         title={tr("更换头像")}
+        width={620}
         onCancel={() => {
           if (!saving) setOpen(false);
         }}
@@ -177,11 +254,11 @@ export default function ProfileAvatarEditor() {
       >
         <div style={{ display: "grid", gap: 10 }}>
           <div style={{ fontSize: 12, color: t.textSecondary, lineHeight: 1.6 }}>
-            {tr("上传一张图片作为当前账号的 Matrix 头像（≤2MB；PNG/JPEG/WebP/GIF）；保存后同步到 Matrix profile，成员列表和其它 Matrix 客户端都会看到。")}
+            {tr("上传一张图片或选择下方预设作为当前账号的 Matrix 头像（≤2MB；PNG/JPEG/WebP/GIF）；保存后同步到 Matrix profile，成员列表和其它 Matrix 客户端都会看到。")}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <MxcAvatar
-              url={preview || profile?.avatar_url || ""}
+              url={preview || presetUrl || profile?.avatar_url || ""}
               size={64}
               style={{ backgroundColor: "var(--app-accent, #FF7F16)" }}
             >
@@ -210,6 +287,28 @@ export default function ProfileAvatarEditor() {
               </span>
             </div>
           </div>
+          {catalog ? (
+            <AvatarPresetGallery
+              catalog={catalog}
+              series={series}
+              onSeriesChange={(next) => {
+                setSeries(next);
+                setPresetId("");
+                setFile(null);
+                setError("");
+              }}
+              selectedId={presetId || null}
+              onSelect={choosePreset}
+            />
+          ) : catalogLoading || (open && !catalog && !catalogFailed) ? (
+            <div style={{ fontSize: 12, color: t.textSecondary }}>
+              {tr("正在加载预设…")}
+            </div>
+          ) : catalogFailed ? (
+            <div style={{ fontSize: 12, color: t.textSecondary }}>
+              {tr("预设头像暂不可用，仍可上传图片")}
+            </div>
+          ) : null}
           {error ? (
             <div style={{ fontSize: 12, color: t.mode === "dark" ? "#ff7875" : "#cf1322" }}>
               {error}

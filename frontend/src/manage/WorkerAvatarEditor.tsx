@@ -1,19 +1,28 @@
-// Worker 头像选择（Dashboard PR #275 对齐 + 共享存储 A→B）：30 个 Agent 预设
-// 与上传共用 Controller 的 /workers/{name}/avatar 共享接口；保存后 Controller
-// 会尽力同步 Worker 的 Matrix profile。仅 L1 入口显示本组件（后端同样校验）。
+// Worker/Team/Manager 头像选择（Dashboard PR #275 / #435 共享存储 / #436 预设
+// 目录）：预设来自 Controller `/avatars/presets?kind=agent`（animal/pixelbot/
+// model-girl 共 30 张，按需取 PNG），与上传共用共享头像接口；目录不可用 →
+// 回退 bundle 内联的 8 个 model-girl。保存后 Controller 尽力同步 Worker/Team
+// 的 Matrix profile。仅 L1/相应管理员入口显示本组件（后端同样校验）。
 import type * as ReactNS from "react";
 
-import { putWorkerAvatar, type WorkerAvatarSaveResult } from "../api";
+import {
+  fetchAvatarPresetBlob,
+  fetchAvatarPresets,
+  putWorkerAvatar,
+  type WorkerAvatarSaveResult,
+} from "../api";
 import { deleteWorkerAvatar, fetchWorkerAvatarBlob } from "../api/domains/workerAvatar";
 import { deleteManagerAvatar, fetchManagerAvatarBlob, putManagerAvatar, type ManagerAvatarSaveResult } from "../api/domains/managerAvatar";
 import { deleteTeamAvatar, fetchTeamAvatarBlob, putTeamAvatar, type TeamAvatarSaveResult } from "../api/domains/teamAvatar";
+import AvatarPresetGallery, { useAvatarPresetUrl } from "../components/AvatarPresetGallery";
 import { useT } from "../i18n";
 import { useThemeColors } from "../theme";
 import {
-  AGENT_AVATAR_PRESETS,
-  AGENT_AVATAR_SERIES,
-  agentAvatarPresetsForSeries,
-} from "../lib/agentAvatarPresets";
+  defaultAvatarSeries,
+  type AvatarCatalog,
+  type AvatarPreset,
+} from "../lib/avatarPresets";
+import { fallbackAvatarCatalog } from "../lib/agentAvatarFallback";
 
 const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;
@@ -44,22 +53,54 @@ export default function WorkerAvatarEditor({
   const isManager = !!managerName;
   const targetName = teamName || managerName || workerName;
   const tr = useT();
-  const [series, setSeries] = React.useState<string>(
-    AGENT_AVATAR_SERIES[0]?.id || "animal",
-  );
+  const [series, setSeries] = React.useState<string>("");
   const [preset, setPreset] = React.useState<string | null>(null);
   const [file, setFile] = React.useState<File | null>(null);
+  // Agent 预设目录：打开即拉取；失败回退内联 model-girl（旧行为）。
+  const [catalog, setCatalog] = React.useState<AvatarCatalog | null>(null);
+  const [catalogLoading, setCatalogLoading] = React.useState(true);
+  const [catalogFailed, setCatalogFailed] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [removing, setRemoving] = React.useState(false);
   const [error, setError] = React.useState("");
   const [retryAction, setRetryAction] = React.useState<null | "save" | "remove">(null);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
-  const choices = agentAvatarPresetsForSeries(series);
-  const selected = AGENT_AVATAR_PRESETS.find((item) => item.id === preset);
+  const activeCatalog =
+    catalog || (catalogFailed ? fallbackAvatarCatalog("agent") : null);
+  const activeSeries =
+    series || (activeCatalog ? defaultAvatarSeries("agent", activeCatalog) : "");
+  const selected =
+    activeCatalog?.presets.find((item) => item.id === preset) || null;
+  const presetUrl = useAvatarPresetUrl(selected);
   const [preview, setPreview] = React.useState("");
   // The avatar currently stored for the target, shown until the user picks
   // a preset or a file (a letter is shown when none is set).
   const [currentPreview, setCurrentPreview] = React.useState("");
+
+  // 预设目录（30 张）只拉目录；单张 PNG 由画廊按可见区懒加载。
+  React.useEffect(() => {
+    let alive = true;
+    setCatalogLoading(true);
+    fetchAvatarPresets("agent")
+      .then((next) => {
+        if (!alive) return;
+        setCatalog(next);
+        setSeries((prev) =>
+          prev && next.series.some((item) => item.id === prev)
+            ? prev
+            : defaultAvatarSeries("agent", next),
+        );
+      })
+      .catch(() => {
+        if (alive) setCatalogFailed(true);
+      })
+      .finally(() => {
+        if (alive) setCatalogLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   React.useEffect(() => {
     let alive = true;
@@ -85,21 +126,21 @@ export default function WorkerAvatarEditor({
 
   React.useEffect(() => {
     if (!file) {
-      setPreview(selected?.src || currentPreview || "");
+      setPreview(presetUrl || currentPreview || "");
       return;
     }
     const url = URL.createObjectURL(file);
     setPreview(url);
     return () => URL.revokeObjectURL(url);
-  }, [file, selected?.src, currentPreview]);
+  }, [file, presetUrl, currentPreview]);
 
   const clearMessages = () => {
     setError("");
     setRetryAction(null);
   };
 
-  const choosePreset = (id: string) => {
-    setPreset(id);
+  const choosePreset = (item: AvatarPreset) => {
+    setPreset(item.id);
     setFile(null);
     clearMessages();
   };
@@ -162,8 +203,14 @@ export default function WorkerAvatarEditor({
     try {
       let image: Blob | null = file;
       if (!image && selected) {
-        const response = await fetch(selected.src);
-        image = await response.blob();
+        // 预设 → 取原图 PNG → 沿用共享头像 PUT 流程。
+        try {
+          image = selected.src
+            ? await (await fetch(selected.src)).blob()
+            : await fetchAvatarPresetBlob(selected.id);
+        } catch {
+          throw new Error(tr("读取预设头像失败"));
+        }
       }
       if (!image) throw new Error(tr("请选择头像图片"));
       const result = isTeam
@@ -301,75 +348,29 @@ export default function WorkerAvatarEditor({
             </span>
           </div>
         </div>
-        <div
-          role="group"
-          aria-label={tr("头像系列")}
-          style={{
-            display: "flex",
-            gap: 6,
-            flexWrap: "wrap",
-            padding: 3,
-            borderRadius: 8,
-            background: t.bubbleMine,
-          }}
-        >
-          {AGENT_AVATAR_SERIES.map((item) => (
-            <antd.Button
-              key={item.id}
-              size="small"
-              type={series === item.id ? "primary" : "text"}
-              aria-pressed={series === item.id}
-              onClick={() => {
-                setSeries(item.id);
-                setPreset(null);
-                setFile(null);
-                clearMessages();
-              }}
-            >
-              {tr(item.label)}
-            </antd.Button>
-          ))}
-        </div>
-        <div
-          role="group"
-          aria-label={tr("预设头像")}
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(76px, 1fr))",
-            gap: 8,
-            maxHeight: 320,
-            overflowY: "auto",
-          }}
-        >
-          {choices.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-label={item.label}
-              aria-pressed={preset === item.id}
-              title={item.label}
-              onClick={() => choosePreset(item.id)}
-              style={{
-                padding: 0,
-                border:
-                  preset === item.id
-                    ? "2px solid var(--app-accent, #FF7F16)"
-                    : `1px solid ${t.border}`,
-                borderRadius: 10,
-                overflow: "hidden",
-                background: t.bubbleMine,
-                cursor: "pointer",
-                aspectRatio: "1 / 1",
-              }}
-            >
-              <img
-                src={item.src}
-                alt=""
-                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-              />
-            </button>
-          ))}
-        </div>
+        {catalogFailed ? (
+          <div style={{ fontSize: 12, color: t.textSecondary }}>
+            {tr("预设加载失败，已回退内置头像")}
+          </div>
+        ) : null}
+        {activeCatalog ? (
+          <AvatarPresetGallery
+            catalog={activeCatalog}
+            series={activeSeries}
+            onSeriesChange={(next) => {
+              setSeries(next);
+              setPreset(null);
+              setFile(null);
+              clearMessages();
+            }}
+            selectedId={preset}
+            onSelect={choosePreset}
+          />
+        ) : catalogLoading ? (
+          <div style={{ fontSize: 12, color: t.textSecondary }}>
+            {tr("正在加载预设…")}
+          </div>
+        ) : null}
         {error ? (
           <div
             role="alert"

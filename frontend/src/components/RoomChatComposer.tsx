@@ -1,6 +1,7 @@
 import type * as ReactNS from "react";
 import AgentActivityTrack from "./AgentActivityTrack";
 import RoomContextUsage from "./RoomContextUsage";
+import RoomUsage from "./RoomUsage";
 import {
   CloseIcon,
   EditIcon,
@@ -579,6 +580,9 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
       拖拽手柄已删——改 autoSize 随内容自动增高（1~5 行封顶），无需手动拖；表情按钮已删。 */}
             <div style={{ display: "flex", alignItems: "flex-end", gap: 6 }}>
               <RoomContextUsage room={room} sending={!!sending} />
+              {/* 房间 Token 用量（Dashboard #434）：与上下文环并列；按需打开、
+                  打开期间 10s 轮询，无数据/无权限中性降级。 */}
+              <RoomUsage room={room} compact={narrow} />
               {narrow ? (
                 <div style={{ flexShrink: 0, paddingBottom: 2 }}>{composerAttachBtn}</div>
               ) : null}

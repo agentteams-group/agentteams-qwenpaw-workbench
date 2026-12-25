@@ -34,3 +34,5 @@ export * from "./api/domains/cluster";
 export * from "./api/domains/chatContext";
 export * from "./api/domains/taskResource";
 export * from "./api/domains/taskReview";
+export * from "./api/domains/roomUsage";
+export * from "./api/domains/avatarPresets";
