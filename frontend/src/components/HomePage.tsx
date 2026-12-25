@@ -23,6 +23,7 @@ import {
   type RoomApproval,
   type SglangRank,
   type ManagerInfo,
+  type TeamInfo,
   type TeamRoom,
   type WorkbenchConfig,
   type WorkerTreeTeam,
@@ -30,7 +31,6 @@ import {
 } from "../api";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
-import { workerDisplayName } from "../lib/workerDisplayName";
 import { useTabActive } from "../tabActivity";
 import { usePoller } from "../usePoller";
 import { useWbViewport } from "../WbViewportContext";
@@ -40,10 +40,10 @@ import { formatChatTime } from "../util";
 import {
   CARD_RADIUS,
   PRIMARY,
+  buildNewTaskTargets,
   memberName,
   workflowStats,
   workerStats,
-  type NewTaskTarget,
 } from "./HomePageShared";
 import { QuickBtn } from "./HomePageQuick";
 import { ApprovalsCard } from "./HomePageApprovals";
@@ -61,6 +61,9 @@ interface HomePageProps {
   workerTree: WorkerTreeTeam[];
   /** Manager 列表（跨团队任务入口 A）。 */
   managers?: ManagerInfo[];
+  /** 管理数据团队列表（TeamInfo.admin → 发起任务弹窗标「未设置
+   * Team Admin」）；缺省 = 团队数据未知，不标。 */
+  teams?: TeamInfo[];
   onOpenRoom: (roomId: string) => void;
   onGotoTab: (tabKey: string) => void;
   /** SGLang 卡「去集群」入口 → 管理页集群管理域（10/29 运维 tab 下线后
@@ -90,6 +93,7 @@ function HomePage(props: HomePageProps) {
     workflowEvents,
     workerTree,
     managers,
+    teams,
     onOpenRoom,
     onGotoTab,
     onGotoCluster,
@@ -107,37 +111,12 @@ function HomePage(props: HomePageProps) {
   // 发起任务弹窗（选 Leader 入口——入口 B 默认 / Manager 跨团队 A）。
   const [newTaskOpen, setNewTaskOpen] = React.useState(false);
   const [newTaskSel, setNewTaskSel] = React.useState<string>("");
-  const newTaskTargets = React.useMemo<NewTaskTarget[]>(() => {
-    const out: NewTaskTarget[] = [];
-    // room-fallback（Controller 未接入）时房间聚合不是真团队——
-    // 项目群聊里的 manager 会被 spawn 归类 leader 列成垃圾，只留 Manager 入口。
-    if (treeSource !== "room-fallback") {
-      for (const team of workerTree) {
-        for (const w of team.workers) {
-          if (w.role !== "leader") continue;
-          const mxid = w.mxid || w.worker_name;
-          out.push({
-            key: `leader:${w.worker_name}`,
-            label: workerDisplayName(w),
-            team: team.team_name,
-            mxid,
-          });
-        }
-      }
-    }
-    const mgr = (managers || [])[0];
-    if (mgr && mgr.name) {
-      out.push({
-        key: `manager:${mgr.name}`,
-        label: mgr.name,
-        team: tr("跨团队"),
-        // matrixUserID 缺失回退裸 localpart（后端 /dm 补全 MXID）。
-        mxid: mgr.matrixUserID || mgr.name,
-        crossTeam: true,
-      });
-    }
-    return out;
-  }, [workerTree, managers, tr, treeSource]);
+  // 候选 + 所属团队 Team Admin 状态（纯逻辑见 HomePageShared；
+  // teams 用于标「未设置 Team Admin」——Leader 仅接受团队管理员私聊）。
+  const newTaskTargets = React.useMemo(
+    () => buildNewTaskTargets({ workerTree, managers, teams, treeSource, tr }),
+    [workerTree, managers, teams, tr, treeSource],
+  );
   const openNewTask = React.useCallback(() => {
     setNewTaskSel("");
     setNewTaskOpen(true);

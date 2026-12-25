@@ -218,4 +218,28 @@ export const teamDict: Record<string, { en: string }> = {
   "副本校验失败，原件已保留": {
     en: "Copy verification failed; the original was kept",
   },
+  // ── Team Admin（Team.spec.admin，团队管理员）设置/展示（AT 1.3.1）──
+  // Leader 只接受团队管理员的人类私聊；与人员管理「访问与权限」
+  // （permissionLevel / accessibleTeams）是两套概念，文案里明示区别。
+  "团队管理员（Team Admin）": { en: "Team admin (Team Admin)" },
+  "未设置（Leader 仅接受团队管理员私聊）": {
+    en: "Not set (Leader only accepts Team Admin DMs)",
+  },
+  "当前团队管理员：{name}（{mxid}）": {
+    en: "Current team admin: {name} ({mxid})",
+  },
+  "当前团队管理员：{name}": { en: "Current team admin: {name}" },
+  "未设置 Team Admin": { en: "Team Admin not set" },
+  "未设置 Team Admin——Leader 仅接受团队管理员私聊": {
+    en: "Team Admin not set — Leader only accepts DMs from the Team Admin",
+  },
+  "Team Admin 是 Leader 私聊的人类负责人（仅团队管理员可对话），不同于「人员管理 → 访问与权限」里的权限级别 / 可访问团队。未设置时 Leader 可能不响应私聊。": {
+    en: "The Team Admin is the human owner of Leader DMs (only the Team Admin can chat). It is separate from the permission level / accessible teams under People → Access & permissions. Without a Team Admin, the Leader may not respond to DMs.",
+  },
+  "当前账号只读：仅管理员（L1）可设置团队管理员": {
+    en: "Read-only: only an administrator (L1) can set the team admin",
+  },
+  "团队管理员必须是人员管理（Humans）中已存在的人类：{name}": {
+    en: "The team admin must be an existing human under People (Humans): {name}",
+  },
 };

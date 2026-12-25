@@ -67,6 +67,11 @@ const DEFAULT_FILES = [
   "tests/files-task-preview.vitest.test.ts",
   // beta2 P2 根因修复：withJsonContentType 回传普通对象 headers（host.fetch 不转发 Headers 实例）。
   "tests/request-json-content-type.vitest.test.ts",
+  // beta2 P2 团队管理：Team Admin（Team.spec.admin）设置/展示（回显/保存
+  // diff/清空/未改不发/非 L1 只读）+ Leader 私聊入口「仅团队管理员可对话」
+  // 提示与未设 Team Admin 行标记。
+  "tests/team-admin-cfg.vitest.test.ts",
+  "tests/newtask-team-admin-hint.vitest.test.ts",
   // process-bar-ux.vitest.test.ts 需要 jsdom（@vitest-environment jsdom +
   // react-dom/client createRoot）——容器无 jsdom/happy-dom，本地 shim
   // 通道无法覆盖，如实记为门局限（可 CLI 显式指定文件试跑）。

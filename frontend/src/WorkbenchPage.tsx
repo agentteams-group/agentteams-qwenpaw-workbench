@@ -1645,6 +1645,8 @@ export default function WorkbenchPage() {
                 // 首页 SGLang 卡「去集群」→ 管理页集群管理域（一次性 section 深链）。
                 onGotoCluster={() => requestManageSection("cluster")}
                 managers={adminData?.managers}
+                // Team Admin 状态（发起任务弹窗标「未设置 Team Admin」）。
+                teams={adminData?.teams}
                 onDm={handleDmStable}
                 treeSource={treeSource}
                 inboxUnread={inboxUnread}

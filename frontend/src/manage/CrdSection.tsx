@@ -105,6 +105,7 @@ function CrdDomain({
   const team = useTeamCrd({
     teams,
     workers,
+    humans,
     onRefresh,
     tr,
     catalog,

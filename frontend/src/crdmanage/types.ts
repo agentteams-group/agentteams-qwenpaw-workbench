@@ -144,6 +144,11 @@ export interface TeamCfgForm {
   /** 团队级 LLM 调优 draft（10 字段，留空=继承 registry；保存=字段级 diff，
    * ""=清除覆盖。基线 llmBase 在 useTeamCrd 独立持有）。 */
   llm: LlmTuningRecord;
+  /** Team Admin（Team.spec.admin）draft：人类名，空串 = 未设置。
+   * 基线 adminBase 在 useTeamCrd 独立持有；保存=名字级 diff（未改不发 /
+   * 空=发 `admin:null` 清空 / 选人=发 `admin:{name,matrixUserId?}`）。
+   * 纯逻辑见 ./teamAdmin.ts。 */
+  admin: string;
 }
 
 /** 批量画笔（两把独立画笔：Leader 批 / Workers 批）。C1a-1：每把画笔

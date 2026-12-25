@@ -114,6 +114,17 @@ export const credsDict: Record<string, { en: string; zh?: string }> = {
   "选 Leader 派发新任务": { en: "Pick a leader to dispatch a task" },
   "跨团队": { en: "Cross-team" },
   "跨团队入口": { en: "cross-team entry" },
+  // AT 1.3.1：Leader 只接受团队管理员（Team Admin）人类私聊——发起任务
+  // 弹窗提示 + 未设 Team Admin 的 Leader 行标记；Manager 跨团队入口不适用。
+  "仅团队管理员可对话": { en: "Only the team admin can chat" },
+  "Leader 仅接受团队管理员（Team Admin）的人类私聊。如需私聊 Leader 无响应，请到「管理 → 团队管理 → 团队设置」设置团队管理员（Team Admin）。": {
+    en: "The Leader only accepts human DMs from the Team Admin. If the Leader does not respond to your DM, set the Team Admin under Manage → Team Management → Team Settings.",
+  },
+  "Manager 跨团队入口不受此限。": {
+    en: "The Manager cross-team entry is not subject to this restriction.",
+  },
+  "私聊可能不响应": { en: "DMs may get no response" },
+  "Team Admin：{name}": { en: "Team Admin: {name}" },
   "未找到 Leader（团队结构未加载或 Controller 未接入）。请先到配置页检查 Controller 连接，再重新打开本弹窗。": {
     en: "No leaders found (team structure not loaded or Controller not connected). Check the Controller connection on the Settings page and reopen this dialog.",
   },

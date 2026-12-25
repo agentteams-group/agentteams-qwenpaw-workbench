@@ -43,6 +43,12 @@ import {
 } from "../lib/llm-tuning";
 import { modelGrantErrorText } from "../lib/modelGrantErrors";
 import { useModelCatalog } from "./useModelCatalog";
+import {
+  applyTeamAdminPatch,
+  cfgFormFromTeam,
+  teamAdminInvalidName,
+  teamAdminName,
+} from "./teamAdmin";
 
 const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;
@@ -53,6 +59,9 @@ interface UseTeamCrdArgs {
   teams: AdminData["teams"];
   /** 在服 Workers（建队行初始化 + 行内新建 Worker 校验）。 */
   workers: AdminData["workers"];
+  /** 员工列表（Team Admin 下拉候选 + 保存时查 matrixUserID）——
+   * 与「管理 → 人员管理」同一份 admin.humans。 */
+  humans: AdminData["humans"];
   onRefresh: CrdManageProps["onRefresh"];
   tr: TrFn;
   /** 模型目录（G 簇）——三入口共享的候选/alias/SOUL 数据源。 */
@@ -68,7 +77,7 @@ interface UseTeamCrdArgs {
   millforgePostCreate?: () => string | null;
 }
 
-export function useTeamCrd({ teams, workers, onRefresh, tr, catalog, registerHandle, millforgePreCreate, millforgePostCreate }: UseTeamCrdArgs) {
+export function useTeamCrd({ teams, workers, humans, onRefresh, tr, catalog, registerHandle, millforgePreCreate, millforgePostCreate }: UseTeamCrdArgs) {
   // ── 创建团队（Team CRD 创建）──
   const [tForm, setTForm] = React.useState(EMPTY_TEAM_FORM);
   const [workerRows, setWorkerRows] = React.useState<WorkerRow[]>([
@@ -528,23 +537,23 @@ export function useTeamCrd({ teams, workers, onRefresh, tr, catalog, registerHan
     peerMentions: true,
     subagentModel: "",
     llm: pickLlmTuning(null),
+    admin: "",
   });
   /** 团队 LLM 调优基线（打开弹窗时从团队现值取）——保存时 diff 用，
    * 与 cfg.llm（draft）分离：空闲跟随、有编辑不动（同 Worker 面板语义）。 */
   const [llmBase, setLlmBase] = React.useState<LlmTuningRecord | null>(null);
+  /** Team Admin 基线（打开时 = team.admin.name ?? ""）——保存时名字级
+   * diff：未改动不发 admin 字段（PUT 不传 = 不变），清空发 `admin:null`。 */
+  const [adminBase, setAdminBase] = React.useState("");
   const [cfgRows, setCfgRows] = React.useState<WorkerRow[]>([]);
   const [cfgBusy, setCfgBusy] = React.useState(false);
 
   const openCfg = React.useCallback((team: TeamInfo) => {
     setCfgTeam(team);
     setCfgOpen(true);
-    setCfg({
-      description: team.description || "",
-      heartbeatEvery: team.heartbeatEvery || "",
-      peerMentions: team.peerMentions !== false,
-      subagentModel: team.subagentModel || "",
-      llm: pickLlmTuning(team),
-    });
+    // 基线 = 团队现值（含 admin）；回显与 diff 同源（./teamAdmin.ts）。
+    setCfg(cfgFormFromTeam(team));
+    setAdminBase(teamAdminName(team));
     // 团队 LLM 调优基线（现值）——保存 diff 用（""=清除/未改不发）。
     setLlmBase(pickLlmTuning(team));
     // 预填每个成员的当前模型（admin workers 同源），diff 用于保存时只发改动
@@ -672,6 +681,18 @@ export function useTeamCrd({ teams, workers, onRefresh, tr, catalog, registerHan
       const llmDiff = diffLlmTuning(llmBase, cfg.llm);
       for (const [k, v] of Object.entries(llmDiff)) body[k] = v;
     }
+    // Team Admin（Team.spec.admin）：名字级 diff——
+    // 未改不发 admin 字段；空→选人发 `{name, matrixUserId?}`；选中→清空发
+    // `null`（Controller 仅在 `"admin"` 键存在时置 AdminProvided 才清空）；
+    // A→B 发新对象。改动了但名字不在 humans 里 → 拦下（Controller 不校验）。
+    const badAdmin = teamAdminInvalidName(adminBase, cfg.admin, humans);
+    if (badAdmin) {
+      antd.message.error(
+        tr("团队管理员必须是人员管理（Humans）中已存在的人类：{name}", { name: badAdmin }),
+      );
+      return;
+    }
+    applyTeamAdminPatch(body, adminBase, cfg.admin, humans);
     // 成员：源响应含 workerMembers 或用户添加了行 → 全量替换（未改动=发同列表 no-op）；
     // 源响应无该字段（旧版本）且无新增行 → 不发（避免误清空）
     if (cfgTeam.workerMembers || cfgRows.length) {
@@ -751,6 +772,9 @@ export function useTeamCrd({ teams, workers, onRefresh, tr, catalog, registerHan
       setCfgBusy(true);
       try {
         await updateTeam(cfgTeam.name, body);
+      // Team Admin 基线跟随已保存值：保存后再次点保存 / 改回旧值都能正确
+      // diff（否则基线停留在打开时的旧 admin，改回旧值会被误判「未改动」）。
+      setAdminBase((cfg.admin || "").trim());
       // 团队保存成功后，逐个应用改动的 Worker 模型（diff：未改动不发）
       // C1a-1：model 或 provider（画笔刷入）任一变更=改动行；
       // provider 空=不改（PUT 合并语义：undefined 不下发）。
@@ -806,7 +830,7 @@ export function useTeamCrd({ teams, workers, onRefresh, tr, catalog, registerHan
       return;
     }
     void proceedCfg();
-  }, [cfgTeam, cfg, cfgRows, llmBase, workerNames, onRefresh, tr, catalog.modelCandidates, catalog.gatewayOpts]);
+  }, [cfgTeam, cfg, cfgRows, llmBase, adminBase, humans, workerNames, onRefresh, tr, catalog.modelCandidates, catalog.gatewayOpts]);
 
   /** 团队设置「加入 Worker」：把未归属任何团队的 Worker 一键加进指定团队。
    * PUT /teams/{name} 的 workerMembers = 全量替换 → 以「现值成员
@@ -958,6 +982,7 @@ export function useTeamCrd({ teams, workers, onRefresh, tr, catalog, registerHan
     cfg,
     cfgRows,
     cfgBusy,
+    adminBase,
     openCfg,
     setCfgOpen,
     setCfg,
