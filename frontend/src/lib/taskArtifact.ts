@@ -130,6 +130,20 @@ export function taskArtifactDownloadPath(ref: TaskArtifactRef): string {
   return `${TASK_ARTIFACT_API_BASE}/tasks/${encodeURIComponent(ref.taskId)}/files?${query.toString()}`;
 }
 
+/**
+ * 任务文件读取地址（已发布 artifactId + version 的 Controller 鉴权读面）。
+ * 任务文件区（`TaskFileTraceSections`）没有 team 语境，下载/预览共用本构造；
+ * 不接收调用方给的路径或 URL（与 taskArtifactDownloadPath 同口径）。
+ */
+export function taskFileReadPath(
+  taskId: string,
+  artifactId: string,
+  version: string,
+): string {
+  const query = new URLSearchParams({ artifactId, version });
+  return `${TASK_ARTIFACT_API_BASE}/tasks/${encodeURIComponent(taskId)}/files?${query.toString()}`;
+}
+
 /** 体积显示（1024 进制；无效/缺省 → undefined）。 */
 export function formatTaskArtifactSize(bytes: number | undefined): string | undefined {
   if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return undefined;
