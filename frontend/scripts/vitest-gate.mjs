@@ -49,6 +49,8 @@ const DEFAULT_FILES = [
   // 导出只读/复制移动校验（纯逻辑 + API + SSR UI）。
   "tests/team-file-actions.vitest.test.ts",
   "tests/agent-exports.vitest.test.ts",
+  // beta2 Dashboard #421：助手独立会话目录（新建/重命名/归档/恢复/删除确认/降级）。
+  "tests/assistant-topics-ui.vitest.test.ts",
   // process-bar-ux.vitest.test.ts 需要 jsdom（@vitest-environment jsdom +
   // react-dom/client createRoot）——容器无 jsdom/happy-dom，本地 shim
   // 通道无法覆盖，如实记为门局限（可 CLI 显式指定文件试跑）。
