@@ -102,6 +102,16 @@ export function RuntimeApprovalCard({
   const color = SEVERITY_COLOR[severity] || "#d48806";
   const structured = approval.reply_format === "com.agentteams.answer";
   const taskReview = isTaskReviewApproval(approval);
+  // Dashboard #422：验收卡先显示「提交标题 + 影响」，再由操作者决定。
+  // Controller 的 risk_details 形如：
+  //   「是否批准「<title>」这份提交？<影响说明>」
+  // 拆出提交标题与影响说明（缺失/格式不同 → 原文照显，不丢信息）。
+  const reviewSummary =
+    taskReview && approval.risk_details
+      ? /^是否批准「(.+)」这份提交？([\s\S]*)$/.exec(approval.risk_details)
+      : null;
+  const reviewTitle = reviewSummary ? reviewSummary[1] : "";
+  const reviewImpact = reviewSummary ? reviewSummary[2] : approval.risk_details;
 
   const decide = async (decision: "approved" | "rejected") => {
     if (sending) return;
@@ -210,7 +220,20 @@ export function RuntimeApprovalCard({
           </span>
         )}
       </div>
-      {approval.risk_details ? (
+      {taskReview && reviewTitle ? (
+        <div
+          style={{
+            fontSize: 13,
+            fontWeight: 600,
+            color: t.text,
+            marginBottom: 6,
+            wordBreak: "break-word",
+          }}
+        >
+          {reviewTitle}
+        </div>
+      ) : null}
+      {reviewImpact ? (
         <div
           style={{
             fontSize: 12,
@@ -219,23 +242,36 @@ export function RuntimeApprovalCard({
             whiteSpace: "pre-wrap",
           }}
         >
-          {approval.risk_details}
+          {reviewImpact}
         </div>
       ) : null}
       {approval.parameters ? (
-        <div
-          style={{
-            fontSize: 12,
-            color: t.textSecondary,
-            maxHeight: 96,
-            overflow: "auto",
-            whiteSpace: "pre-wrap",
-            wordBreak: "break-word",
-            marginBottom: 8,
-          }}
-        >
-          {approval.parameters}
-        </div>
+        <>
+          {taskReview ? (
+            <div
+              style={{
+                fontSize: 11,
+                color: t.textSecondary,
+                marginBottom: 2,
+              }}
+            >
+              {tr("提交详情")}
+            </div>
+          ) : null}
+          <div
+            style={{
+              fontSize: 12,
+              color: t.textSecondary,
+              maxHeight: 96,
+              overflow: "auto",
+              whiteSpace: "pre-wrap",
+              wordBreak: "break-word",
+              marginBottom: 8,
+            }}
+          >
+            {approval.parameters}
+          </div>
+        </>
       ) : null}
       {error ? (
         <div
@@ -256,7 +292,7 @@ export function RuntimeApprovalCard({
             {tr(taskReview ? "已提交验收决定，等待确认" : "已提交，等待 Agent 确认")}
           </div>
         ) : (
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <antd.Button
               size="small"
               type="primary"
@@ -264,7 +300,7 @@ export function RuntimeApprovalCard({
               disabled={sending || (!taskReview && !onSendAddressed)}
               onClick={() => void decide("approved")}
             >
-              {tr("批准")}
+              {tr(taskReview ? "批准交付" : "批准")}
             </antd.Button>
             <antd.Button
               size="small"
@@ -273,8 +309,13 @@ export function RuntimeApprovalCard({
               disabled={sending || (!taskReview && !onSendAddressed)}
               onClick={() => void decide("rejected")}
             >
-              {tr("拒绝")}
+              {tr(taskReview ? "拒绝交付" : "拒绝")}
             </antd.Button>
+            {taskReview ? (
+              <span style={{ fontSize: 11.5, color: t.textSecondary }}>
+                {tr("仅对本次提交生效")}
+              </span>
+            ) : null}
           </div>
         )
       ) : null}
