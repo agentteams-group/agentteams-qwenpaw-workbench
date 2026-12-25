@@ -4,7 +4,7 @@
 
 | Item | Notes |
 |------|-------|
-| QwenPaw host | 2.0 – 2.3.x (plugin version gate `>=2.0.0, <3.0.0`) |
+| QwenPaw host | 2.0 – 2.3 (plugin version gate `>=2.0.0, <3.0.0`) |
 | AgentTeams cluster | Deployed Controller + Matrix homeserver (the plugin reaches them through an in-process backend proxy; credentials live server-side, the browser stays zero-credential) |
 | Install media | The ZIP from the GitHub Releases page (`agentteams-qwenpaw-workbench-v0.5.2-beta2.zip`) |
 

@@ -35,7 +35,7 @@ AgentTeams Workbench（`agentteams-qwenpaw-workbench`，中文名 **AT工作台*
 
 | 组件 | 要求 |
 |------|------|
-| QwenPaw 宿主 | 2.0 – 2.3.x（2.0 下 2.1+ 新功能自动降级） |
+| QwenPaw 宿主 | 2.0 – 2.3（2.0 下 2.1+ 新功能自动降级） |
 | AgentTeams 集群 | Controller（API 正源）+ Matrix homeserver（房间/聊天） |
 | 浏览器 | 现代 Chromium 系（3D 图谱需 WebGL，缺失自动回退 2D） |
 

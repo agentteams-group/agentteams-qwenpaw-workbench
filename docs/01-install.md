@@ -4,7 +4,7 @@
 
 | 项 | 说明 |
 |----|------|
-| QwenPaw 宿主 | 2.0 – 2.3.x（插件版本门 `>=2.0.0, <3.0.0`） |
+| QwenPaw 宿主 | 2.0 – 2.3（插件版本门 `>=2.0.0, <3.0.0`） |
 | AgentTeams 集群 | 已部署的 Controller + Matrix homeserver（插件通过宿主进程内代理访问，凭据在服务器端，浏览器零凭据） |
 | 安装介质 | Release 页的 ZIP（`agentteams-qwenpaw-workbench-v0.5.2-beta2.zip`） |
 

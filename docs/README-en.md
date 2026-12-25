@@ -35,7 +35,7 @@ AgentTeams Workbench (`agentteams-qwenpaw-workbench`) is a **one-stop team colla
 
 | Component | Requirement |
 |-----------|-------------|
-| QwenPaw host | 2.0 – 2.3.x (on 2.0, 2.1+ features auto-degrade) |
+| QwenPaw host | 2.0 – 2.3 (on 2.0, 2.1+ features auto-degrade) |
 | AgentTeams cluster | Controller (API source of truth) + Matrix homeserver (rooms/chat) |
 | Browser | Modern Chromium-based (3D graph needs WebGL; auto-falls back to 2D) |
 
