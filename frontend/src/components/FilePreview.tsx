@@ -13,19 +13,16 @@ import {
 import { downloadViaHost, fetchFile } from "../api";
 import { parseDelimited, parseXlsx, type TableData } from "../previewTables";
 import { pickIcon } from "../lib/antdIcons";
+import {
+  previewKindFor,
+  VIDEO_PREVIEW_MAX_BYTES,
+} from "../manage/files/mediaKinds";
 import MdText from "./MdText";
 
 const host = window.QwenPaw.host;
 const React = host.React;
 const antd = host.antd;
 const DownloadIcon = pickIcon("DownloadOutlined");
-
-const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp"]);
-const TEXT_PREVIEW_EXT = new Set([
-  "md", "markdown", "txt", "log", "json", "csv", "tsv", "yaml", "yml",
-  "xml", "sql", "html", "htm", "py", "ts", "js", "tsx", "jsx", "go", "rs",
-  "sh", "yaml",
-]);
 
 function extOf(name: string): string {
   const i = name.lastIndexOf(".");
@@ -136,9 +133,13 @@ export function FilePreview({
     // 文件名无 .md 后缀时靠 mimetype 识别——此前 md 文件按名称
     // 落不到 md 分支，预览出 RAW 源码（用户：「预览只给了 RAW 没渲染，
     // 参考 QwenPaw」）。
-    const isMd = ["md", "markdown"].includes(ext) || mime.includes("markdown");
-    const isImage = IMAGE_EXT.has(ext) || mime.startsWith("image/");
-    const isText = TEXT_PREVIEW_EXT.has(ext) || mime.startsWith("text/");
+    // 类型判定统一走 mediaKinds（与 FilesSection previewable / 任务文件预览同源；
+    // 扩展集不再在本文件与 FilesSection 各留一份）。
+    const kind = previewKindFor(file.name, file.mimeType);
+    const isMd = kind === "markdown";
+    const isImage = kind === "image";
+    const isVideo = kind === "video";
+    const isText = kind === "text" || kind === "markdown";
     const docKind = detectDocumentKind(file.name, mime);
 
     // fetch 回退链——
@@ -199,6 +200,44 @@ export function FilePreview({
           try {
             const resp = await fetchWithFallback();
             const blob = await resp.blob();
+            const objUrl = URL.createObjectURL(blob);
+            setState({ url: objUrl, blobUrl: objUrl });
+          } catch (e) {
+            fail(e);
+          }
+        })();
+      } else {
+        setState({ url: file.url });
+      }
+      return;
+    }
+
+    // 视频内播（#424 对齐 Dashboard TaskFilePreview / FileVideo）：有 apiPath
+    // 走 host.fetch（带鉴权）→ blob objectURL；直链直接播。上限 128 MiB
+    //（与 Dashboard FileVideo 的有界读取同值），超限提示下载，不硬拉。
+    if (isVideo) {
+      if (file.size && file.size > VIDEO_PREVIEW_MAX_BYTES) {
+        antd.message.info(tr("视频超过 128MB，请直接下载"));
+        close();
+        return;
+      }
+      if (file.needsFetch || file.apiPath) {
+        setState({ loading: true });
+        void (async () => {
+          try {
+            const resp = await fetchWithFallback();
+            const cl = Number(resp.headers.get("content-length") || 0);
+            if (cl > VIDEO_PREVIEW_MAX_BYTES) {
+              antd.message.info(tr("视频超过 128MB，请直接下载"));
+              close();
+              return;
+            }
+            const blob = await resp.blob();
+            if (blob.size > VIDEO_PREVIEW_MAX_BYTES) {
+              antd.message.info(tr("视频超过 128MB，请直接下载"));
+              close();
+              return;
+            }
             const objUrl = URL.createObjectURL(blob);
             setState({ url: objUrl, blobUrl: objUrl });
           } catch (e) {
@@ -341,6 +380,10 @@ export function FilePreview({
     ["md", "markdown"].includes(extOf(file.name)) ||
     (file.mimeType || "").toLowerCase().includes("markdown") ||
     (state.sniffed === true && looksLikeMarkdown(state.text || ""));
+  const isVideo = previewKindFor(file.name, file.mimeType) === "video";
+  // 直链视频无需等 effect 取 blob：首帧即可交给 <video>（SSR / 首屏也渲染
+  // 播放器骨架）；apiPath（mxc / 产物正源 / 任务文件）须先 host.fetch blob。
+  const directVideoSrc = !file.apiPath && !file.needsFetch ? file.url : "";
 
   return (
     <antd.Modal
@@ -494,6 +537,26 @@ export function FilePreview({
         ) : (
           renderTextPreview(file, state.text)
         )
+      ) : isVideo && (state.url || directVideoSrc) ? (
+        <video
+          controls
+          preload="metadata"
+          playsInline
+          src={state.url || directVideoSrc}
+          onError={() =>
+            setState((prev) => ({
+              ...prev,
+              error: tr("视频加载失败，请下载查看"),
+            }))
+          }
+          style={{
+            width: "100%",
+            maxHeight: "60vh",
+            display: "block",
+            borderRadius: 8,
+            background: "#000",
+          }}
+        />
       ) : state.loading ? (
         <div
           style={{

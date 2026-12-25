@@ -1,14 +1,15 @@
 /**
  * #424 workbench 文件缩略图 / 视频预览对齐测试（beta2 P2 Wave 2）。
  *
- * 本文件分阶段覆盖：
  * - 纯逻辑（mediaKinds）：图片/视频判定、≤16 MiB 缩略图资格、60 条懒加载
  *   预算、预览类型分类（video/document/sheet/markdown/text）、128 MiB 视频上限；
  * - SSR：FileThumbSurface（图片 <img> / 视频首帧 <video> + 播放角标 / 失败回退 /
- *   未取数回退）；
- * - 后续提交追加：FilePreview 视频分支（直链 <video controls preload=metadata>）
- *   与 FilesSection 网格/列表/树/详情缩略图 + previewable 视频扩展接线。
+ *   未取数回退）与 FilePreview 视频分支（直链 <video controls preload=metadata>）；
+ * - 接线：FilesSection 网格/列表/树/详情缩略图 + previewable 视频扩展；
+ *   FilePreview 视频分支 / 常量。
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -26,25 +27,63 @@ import {
 } from "../src/manage/files/mediaKinds";
 
 const E = React.createElement;
+const read = (rel: string): string => readFileSync(join(process.cwd(), rel), "utf8");
 
-// ── 宿主 shim（FileThumbSurface 顶层读 host）────────────────────────────
+// ── 宿主 shim（FileThumbSurface / FilePreview / FilesSection 顶层读 host）──
+const antdShim = {
+  Button: (p: Record<string, unknown>) =>
+    E(
+      "button",
+      { type: "button", "data-btn": String(p.type ?? "default") },
+      p.icon ?? null,
+      p.children,
+    ),
+  Modal: Object.assign(
+    (p: Record<string, unknown>) =>
+      p.open
+        ? E(
+            "div",
+            { "data-modal": "1" },
+            E("div", { "data-modal-title": "1" }, p.title),
+            p.footer ?? null,
+            p.children,
+          )
+        : null,
+    { confirm: () => undefined },
+  ),
+  Spin: () => E("span", { "data-spin": "1" }, "…"),
+  Table: () => E("table", { "data-table": "1" }),
+  Tooltip: (p: Record<string, unknown>) => E("span", null, p.children),
+  Alert: (p: Record<string, unknown>) => E("div", { "data-alert": "1" }, p.message),
+  Progress: () => E("span"),
+  Input: (p: Record<string, unknown>) => E("input", { value: p.value ?? "" }),
+  Select: () => E("div"),
+  message: { success() {}, error() {}, warning() {}, info() {} },
+};
+
 (globalThis as Record<string, unknown>).window = {
   QwenPaw: {
     host: {
       React,
-      antd: {},
+      antd: antdShim,
       antdIcons: {},
       useLocale: () => "zh",
       useTheme: () => "light",
+      getApiUrl: (p: string) => p,
+      getApiToken: () => "",
     },
   },
 };
 (globalThis as Record<string, unknown>).document = { hidden: false };
 
 let FileThumbSurface: typeof import("../src/manage/files/FileThumbSurface").FileThumbSurface;
+let FilePreview: typeof import("../src/components/FilePreview").FilePreview;
+let previewable: (nameOrExt: string) => boolean;
 
 beforeAll(async () => {
   FileThumbSurface = (await import("../src/manage/files/FileThumbSurface")).FileThumbSurface;
+  FilePreview = (await import("../src/components/FilePreview")).FilePreview;
+  previewable = (await import("../src/manage/FilesSection")).previewable;
 });
 
 describe("mediaKinds 纯逻辑", () => {
@@ -222,5 +261,85 @@ describe("FileThumbSurface SSR（缩略图渲染 / 回退 / 视频首帧）", ()
     expect(html).toContain('data-thumb-state="fallback"');
     // 视频未取数也保留播放角标（与 Dashboard 缩略图一致）。
     expect(html).toContain('data-thumb-badge="1"');
+  });
+});
+
+describe("FilePreview 视频分支（SSR）", () => {
+  it("直链视频 → 原生 <video controls preload=metadata>，不落图片/未知二进制分支", () => {
+    const html = renderToStaticMarkup(
+      E(FilePreview as never, {
+        file: {
+          name: "demo.mp4",
+          url: "https://cdn.example/demo.mp4",
+          size: 5 * 1024 * 1024,
+        },
+        onClose: () => undefined,
+      }),
+    );
+    expect(html).toContain("<video");
+    expect(html).toContain("controls");
+    expect(html).toContain('preload="metadata"');
+    expect(html).toContain('src="https://cdn.example/demo.mp4"');
+    expect(html).toContain('data-modal="1"');
+    expect(html).not.toContain("<img");
+  });
+
+  it("mimeType 兜底识别视频（无扩展名）", () => {
+    const html = renderToStaticMarkup(
+      E(FilePreview as never, {
+        file: { name: "download", url: "https://cdn.example/dl", mimeType: "video/webm" },
+        onClose: () => undefined,
+      }),
+    );
+    expect(html).toContain("<video");
+    expect(html).toContain('src="https://cdn.example/dl"');
+  });
+});
+
+describe("接线（源码断言）", () => {
+  const files = read("src/manage/FilesSection.tsx");
+  const preview = read("src/components/FilePreview.tsx");
+
+  it("FilesSection：网格/列表/树/详情共享 MediaThumb（IO + useMediaObjectUrl + 16MiB 门控）", () => {
+    expect(files).toContain("function MediaThumb(");
+    expect(files).toContain("FileThumbSurface");
+    expect(files).toContain("thumbnailBudget(");
+    expect(files).toContain("thumbnailEligible(name, size)");
+    expect(files).toContain("useMediaObjectUrl(");
+    expect(files).toContain("IntersectionObserver");
+    expect(files).toContain("allowThumb");
+    expect(files).toContain("<MediaThumb");
+    // 网格 / 列表 / 树 / 详情 4 处接入。
+    expect(files.split("<MediaThumb").length - 1).toBeGreaterThanOrEqual(4);
+    expect(files).toContain("fileMediaKind(name)");
+  });
+
+  it("previewable：视频扩展集并入（mp4/webm/mov/m4v），既有类型不回归", () => {
+    expect(previewable("mp4")).toBe(true);
+    expect(previewable("clip.MP4")).toBe(true);
+    expect(previewable("screen.webm")).toBe(true);
+    expect(previewable("take.mov")).toBe(true);
+    expect(previewable("clip.m4v")).toBe(true);
+    for (const ext of ["md", "png", "csv", "xlsx", "pdf", "ppt", "pptx"]) {
+      expect(previewable(ext)).toBe(true);
+    }
+    expect(previewable("bin")).toBe(false);
+    expect(previewable("archive.bin")).toBe(false);
+    expect(previewable(".xlsx")).toBe(true);
+    expect(previewable("README.md")).toBe(true);
+    expect(files).toContain("isVideoExt(ext)");
+  });
+
+  it("FilePreview：视频分支在图片/文档之前 + 128MiB 守卫 + 失败下载兜底", () => {
+    expect(preview).toContain("VIDEO_PREVIEW_MAX_BYTES");
+    expect(preview).toContain("previewKindFor");
+    expect(preview).toContain("isVideo && (state.url || directVideoSrc)");
+    expect(preview).toContain("controls");
+    expect(preview).toContain('preload="metadata"');
+    expect(preview).toContain("视频超过 128MB，请直接下载");
+    expect(preview).toContain("视频加载失败，请下载查看");
+    // 视频分支位于 PDF/PPT 预览之前（视频不会被文档/未知嗅探吞掉）。
+    expect(preview.indexOf("if (isVideo)")).toBeGreaterThan(0);
+    expect(preview.indexOf("if (isVideo)")).toBeLessThan(preview.indexOf("if (docKind)"));
   });
 });

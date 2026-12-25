@@ -938,4 +938,9 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
   "暂无 Agent 导出文件": { en: "No Agent exports yet" },
   "无权限查看 Agent 文件": { en: "No permission to view Agent files" },
   "Agent 文件加载失败": { en: "Failed to load Agent files" },
+  // ── #424 文件预览对齐：视频内播（与 Dashboard TaskFilePreview / FileVideo 对齐）──
+  "视频超过 128MB，请直接下载": { en: "Video is larger than 128MB — download it to watch" },
+  "视频加载失败，请下载查看": { en: "Video failed to load — download it to watch" },
+  // ── #424/#438 任务文件审稿媒体入口（完整审稿工作台待 AT preview/ producer）──
+  "审稿预览": { en: "Review preview" },
 };

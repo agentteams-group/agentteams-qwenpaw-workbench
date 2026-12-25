@@ -159,6 +159,7 @@ import {
   GridIcon,
   ListIcon,
   PageIcon,
+  PlayIcon,
   PictureIcon,
   SearchIcon,
   TrashIcon,
@@ -167,6 +168,16 @@ import {
 import { ReloadIcon } from "../components/WorkerManageShared";
 import { FilePreview, type PreviewFile } from "../components/FilePreview";
 import { useMediaObjectUrl } from "../useMediaObjectUrl";
+import { FileThumbSurface } from "./files/FileThumbSurface";
+import {
+  THUMB_BUDGET,
+  fileMediaKind,
+  isImageExt,
+  isTextExt,
+  isVideoExt,
+  thumbnailBudget,
+  thumbnailEligible,
+} from "./files/mediaKinds";
 import type { ManageNav } from "./useManageNav";
 import type { ManageSectionProps } from "./types";
 import {
@@ -1831,6 +1842,21 @@ export function FileDetailDrawer({
     </div>
   ) : (
     <div style={{ display: "grid", gap: 12 }}>
+      {/* #424：媒体文件（图片/视频首帧）在详情栏顶部展示缩略图；非媒体不出。
+       * 仅一张 → 直接给缩略图预算（仍受 ≤16 MiB 约束 + IO 懒加载）。 */}
+      {!targetIsDir && fileMediaKind(name) !== "none" ? (
+        <MediaThumb
+          name={name}
+          size={entry.size}
+          apiPath={apiPath}
+          t={t}
+          allowThumb
+          box={120}
+          radius={8}
+          fill
+          iconSize={32}
+        />
+      ) : null}
       <div style={{ display: "grid", gap: 6 }}>
         {field(
           tr("路径"),
@@ -2340,6 +2366,21 @@ function ListArea({
     [files, fs.dirPath],
   );
   const selState = selectAllState(fs.selected, viewPaths);
+  // #424 缩略图预算：当前列表顺序前 THUMB_BUDGET 个图片/视频条目（行内出图）。
+  const thumbPaths = React.useMemo(
+    () =>
+      new Set(
+        thumbnailBudget(
+          files.map((e) => ({
+            path: rowPath(e, fs.dirPath),
+            name: entryDisplayName(e),
+            size: e.size,
+            isDir: isEntryDir(e),
+          })),
+        ),
+      ),
+    [files, fs.dirPath],
+  );
   return (
     <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
       {!compact && fs.status !== "err" ? (
@@ -2472,19 +2513,23 @@ function ListArea({
           })}
         </div>
       ) : null}
-      {files.map((e) => (
-        <FileRow
-          key={rowPath(e, fs.dirPath) || entryDisplayName(e)}
-          entry={e}
-          t={t}
-          tr={tr}
-          nav={nav}
-          fs={fs}
-          compact={compact}
-          paths={viewPaths}
-          cols={cols}
-        />
-      ))}
+      {files.map((e) => {
+        const p = rowPath(e, fs.dirPath);
+        return (
+          <FileRow
+            key={p || entryDisplayName(e)}
+            entry={e}
+            t={t}
+            tr={tr}
+            nav={nav}
+            fs={fs}
+            compact={compact}
+            paths={viewPaths}
+            cols={cols}
+            allowThumb={thumbPaths.has(p)}
+          />
+        );
+      })}
       {/* #1518：仅 nextKey 为 string（满页还有下一页）时显「加载更多」；
        * null = 到底、undefined = 老控制器无分页。 */}
       {!compact && typeof fs.nextKey === "string" ? (
@@ -2510,6 +2555,7 @@ function FileRow({
   compact = false,
   paths,
   cols = columnsFor(900, false),
+  allowThumb = false,
 }: SubProps & {
   entry: HumanFileEntry;
   compact?: boolean;
@@ -2517,10 +2563,16 @@ function FileRow({
   paths: readonly string[];
   /** 列决策（列集合 + 轨道 + 门控，来自 columnsFor）。 */
   cols?: FilesColumns;
+  /** #424：本行是否在缩略图预算内（图片/视频才真的取首帧）。 */
+  allowThumb?: boolean;
 }) {
   const isDir = isEntryDir(entry);
   const name = entryDisplayName(entry);
   const path = rowPath(entry, fs.dirPath);
+  const hasThumb = !isDir && fileMediaKind(name) !== "none";
+  // 媒体缩略图：行内取 host.fetch blob（仅图片/视频 + 预算内 + ≤16 MiB）。
+  const thumbApiPath =
+    hasThumb && path !== "" ? humanFileApiPath(fs.humanName, path) : "";
   // 焦点行与批量选择都高亮（目录也可选，B2 选择模型）。
   const sel = nav.selectedFile === path || fs.selected.has(path);
   // 递归平铺模式下目录行不导航（避免模式切换丢游标）——非交互行。
@@ -2567,6 +2619,17 @@ function FileRow({
     <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden" }}>
       {isDir ? (
         <FolderIcon size={16} style={{ color: t.textSecondary, flexShrink: 0 }} />
+      ) : hasThumb ? (
+        <MediaThumb
+          name={name}
+          size={entry.size}
+          apiPath={thumbApiPath}
+          t={t}
+          allowThumb={allowThumb}
+          box={32}
+          radius={5}
+          iconSize={16}
+        />
       ) : (
         <PageIcon size={16} style={{ color: t.textSecondary, flexShrink: 0 }} />
       )}
@@ -3087,6 +3150,7 @@ function TreeRowView({
   onToggleSelect,
   selected,
   cols = columnsFor(900, false),
+  allowThumb = false,
 }: SubProps & {
   row: TreeRow;
   focused: boolean;
@@ -3106,12 +3170,18 @@ function TreeRowView({
   selected?: boolean;
   /** 列决策（列集合 + 轨道 + 门控，来自 columnsFor；与列表/网格同源）。 */
   cols?: FilesColumns;
+  /** #424：本行是否在缩略图预算内（图片/视频才真的取首帧）。 */
+  allowThumb?: boolean;
 }) {
   // flattenTree 恒透传 entry；?? 兜底仅防 name-only 老形态条目。
   const entry = row.entry ?? { name: row.name };
   const isDir = row.isDir;
   const name = row.name;
   const path = rowPath(entry, fs.dirPath);
+  const hasThumb = !isDir && fileMediaKind(name) !== "none";
+  // 媒体缩略图：仅图片/视频 + 预算内 + ≤16 MiB 才取 host.fetch blob。
+  const thumbApiPath =
+    hasThumb && path !== "" ? humanFileApiPath(fs.humanName, path) : "";
   const sel =
     fs.selected.has(path) ||
     (isDir ? !!selected : nav.selectedFile === path);
@@ -3314,6 +3384,17 @@ function TreeRowView({
                 ) : (
                   <FolderIcon size={16} style={{ color: t.textSecondary, flexShrink: 0 }} />
                 )
+              ) : hasThumb ? (
+                <MediaThumb
+                  name={name}
+                  size={entry.size}
+                  apiPath={thumbApiPath}
+                  t={t}
+                  allowThumb={allowThumb}
+                  box={32}
+                  radius={5}
+                  iconSize={16}
+                />
               ) : (
                 <PageIcon size={16} style={{ color: t.textSecondary, flexShrink: 0 }} />
               )}
@@ -3525,6 +3606,24 @@ function TreeArea({
     }
     return out;
   }, [rows, fs.dirPath]);
+  // #424 缩略图预算：可见树行顺序前 THUMB_BUDGET 个图片/视频条目。
+  const thumbPaths = React.useMemo(
+    () =>
+      new Set(
+        thumbnailBudget(
+          rows.map((r) => {
+            const e = r.entry ?? { name: r.name };
+            return {
+              path: rowPath(e, fs.dirPath),
+              name: r.name,
+              size: e.size,
+              isDir: r.isDir,
+            };
+          }),
+        ),
+      ),
+    [rows, fs.dirPath],
+  );
   // 已知条目（根 + 已加载子层，含折叠缓存中的子项；文件 + 目录）——批量
   // 汇总 / 下载 / 删除 / 选择剔除基准：折叠只收窄可见行，已选子项不丢。
   const knownEntries = React.useMemo(() => {
@@ -3839,6 +3938,9 @@ function TreeArea({
               }
               selected={selectedDir === r.path}
               cols={cols}
+              allowThumb={thumbPaths.has(
+                rowPath(r.entry ?? { name: r.name }, fs.dirPath),
+              )}
             />
           ))}
         </div>
@@ -3853,33 +3955,48 @@ function TreeArea({
 const GRID_TEMPLATE = "repeat(auto-fill, minmax(180px, 1fr))";
 const GRID_CELL_MIN = 180;
 const GRID_GAP = 10;
-/** 缩略图懒加载配额（任务书：最多前 60 个）——递归平铺下 fs.files 可达
- * 数百条，objectURL 取数只给前 60 个图片条目，其余出图标。 */
-const GRID_THUMB_CAP = 60;
+/** 缩略图懒加载配额（任务书：最多前 60 个；媒体类型 = 图片 + 视频）——
+ * 递归平铺下 fs.files 可达数百条，objectURL 取数只给预算内条目，其余出图标。 */
+const GRID_THUMB_CAP = THUMB_BUDGET;
 
-/** 网格卡片缩略区（高 120px）：图片文件 = useMediaObjectUrl 懒加载
- *（卡片经 IntersectionObserver 进入视口才取 blob；IO 不可用 → 不出图
- * 只出图标）；目录 = 文件夹图标；其它文件（含图片取数前/失败）= 图标。 */
-function GridThumb({
-  entry,
+/** 通用媒体缩略图（#424 对齐）：图片 / 视频首帧经 useMediaObjectUrl 懒加载
+ *（IntersectionObserver 进入视口才取 blob；IO 不可用 → 不取图只出图标）。
+ * 仅当 `allowThumb`（预算内）+ 大小已知且 ≤16 MiB 才取数；失败/超限/未取数
+ * → 图标回退（视频仍保留播放角标）。目录与缩略图无关，由调用方自行渲染。 */
+function MediaThumb({
+  name,
+  size,
   apiPath,
   t,
   allowThumb,
+  box,
+  radius = 6,
+  fill = false,
+  iconSize = 16,
 }: {
-  entry: HumanFileEntry;
+  name: string;
+  size?: number;
   apiPath: string;
   t: ThemeColors;
-  /** 本卡是否有缩略图配额（前 GRID_THUMB_CAP 个图片文件）。 */
+  /** 是否在本次缩略图预算内（见 thumbnailBudget / GRID_THUMB_CAP）。 */
   allowThumb: boolean;
+  /** 缩略区高度（行 = 32 / 网格 = 120 / 详情 = 120）。 */
+  box: number;
+  radius?: number;
+  /** true = 宽度铺满容器（网格/详情）；false = 方形（列表/树行）。 */
+  fill?: boolean;
+  iconSize?: number;
 }) {
-  const isDir = isEntryDir(entry);
-  const isImg = !isDir && isImageName(entryDisplayName(entry));
+  const kind = fileMediaKind(name);
+  const eligible = allowThumb && thumbnailEligible(name, size) && apiPath !== "";
+  const video = kind === "video";
   const ref = React.useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
   // IntersectionObserver 不可用（旧 webview 兜底）→ 不取图只出图标。
   const ioOk = typeof IntersectionObserver !== "undefined";
   React.useEffect(() => {
-    if (!isImg || !allowThumb || !ioOk) return;
+    if (!eligible || !ioOk) return;
     const el = ref.current;
     if (!el) return;
     const io = new IntersectionObserver((es) => {
@@ -3892,37 +4009,93 @@ function GridThumb({
     });
     io.observe(el);
     return () => io.disconnect();
-  }, [isImg, allowThumb, ioOk]);
+  }, [eligible, ioOk]);
   const src = useMediaObjectUrl(
-    isImg && allowThumb && ioOk && visible ? apiPath : undefined,
+    eligible && ioOk && visible && !failed ? apiPath : undefined,
     "",
   );
-  const icon = isDir ? (
-    <FolderIcon size={40} style={{ color: t.textSecondary }} />
-  ) : isImg ? (
-    <PictureIcon size={40} style={{ color: t.textSecondary }} />
-  ) : (
-    <PageIcon size={40} style={{ color: t.textSecondary }} />
-  );
+  const icon =
+    video || kind === "image" ? (
+      <PictureIcon size={iconSize} style={{ color: t.textSecondary }} />
+    ) : (
+      <PageIcon size={iconSize} style={{ color: t.textSecondary }} />
+    );
   return (
     <div
       ref={ref}
       style={{
-        height: 120,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        overflow: "hidden",
-        borderRadius: 6,
-        background: t.hoverBg,
+        display: "inline-flex",
+        flexShrink: 0,
+        width: fill ? "100%" : box,
+        height: box,
       }}
     >
-      {src !== "" ? (
-        <img src={src} alt="" style={{ width: "100%", height: 120, objectFit: "cover" }} />
-      ) : (
-        icon
-      )}
+      <FileThumbSurface
+        name={name}
+        src={src}
+        failed={failed}
+        height={box}
+        width={fill ? "100%" : box}
+        radius={radius}
+        background={t.hoverBg}
+        fallback={icon}
+        playIcon={
+          <PlayIcon
+            size={Math.max(12, Math.round(box * 0.3))}
+            style={{ color: "#fff" }}
+          />
+        }
+        onError={() => setFailed(true)}
+      />
     </div>
+  );
+}
+
+/** 网格卡片缩略区（高 120px）：图片/视频 = MediaThumb（懒加载首帧）；
+ * 目录 = 文件夹图标；其它文件（含取数前/失败/超 16 MiB）= 图标。 */
+function GridThumb({
+  entry,
+  apiPath,
+  t,
+  allowThumb,
+}: {
+  entry: HumanFileEntry;
+  apiPath: string;
+  t: ThemeColors;
+  /** 本卡是否有缩略图配额（前 GRID_THUMB_CAP 个图片/视频文件）。 */
+  allowThumb: boolean;
+}) {
+  const isDir = isEntryDir(entry);
+  const name = entryDisplayName(entry);
+  if (isDir) {
+    return (
+      <div
+        style={{
+          height: 120,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden",
+          borderRadius: 6,
+          background: t.hoverBg,
+        }}
+      >
+        <FolderIcon size={40} style={{ color: t.textSecondary }} />
+      </div>
+    );
+  }
+  return (
+    <MediaThumb
+      name={name}
+      size={entry.size}
+      apiPath={apiPath}
+      t={t}
+      allowThumb={allowThumb}
+      box={120}
+      radius={6}
+      fill
+      iconSize={40}
+    />
   );
 }
 
@@ -4191,17 +4364,23 @@ function GridArea({
       ? GRID_TEMPLATE
       : `repeat(auto-fill, minmax(${minCell}px, 1fr)`;
   }, [gridW]);
-  // 缩略图配额：fs.files 顺序前 GRID_THUMB_CAP 个图片文件（任务书：最多前 60）。
-  const thumbPaths = React.useMemo(() => {
-    const s = new Set<string>();
-    for (const e of files) {
-      if (s.size >= GRID_THUMB_CAP) break;
-      if (!isEntryDir(e) && isImageName(entryDisplayName(e))) {
-        s.add(rowPath(e, fs.dirPath));
-      }
-    }
-    return s;
-  }, [files, fs.dirPath]);
+  // 缩略图配额（#424）：fs.files 顺序前 GRID_THUMB_CAP 个图片/视频条目
+  //（与列表/树/详情同一判定 thumbnailBudget：图片+视频、≤16 MiB）。
+  const thumbPaths = React.useMemo(
+    () =>
+      new Set(
+        thumbnailBudget(
+          files.map((e) => ({
+            path: rowPath(e, fs.dirPath),
+            name: entryDisplayName(e),
+            size: e.size,
+            isDir: isEntryDir(e),
+          })),
+          GRID_THUMB_CAP,
+        ),
+      ),
+    [files, fs.dirPath],
+  );
 
   return (
     <div ref={gridRef} style={{ display: "grid", gap: 8 }}>
@@ -5108,13 +5287,10 @@ function FilesToolbar({
   );
 }
 
-/** 图片扩展集（与 components/FilePreview 的 IMAGE_EXT 同源——网格缩略图
- * 与详情预览用同一判定，不各写一套）。 */
-const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp"]);
-
 /** #1669：是否可预览（与 components/FilePreview 支持的类型集一致：
- * 图片 / 文本类（含 md / csv / tsv / json）/ xlsx / PDF / PPT / PPTX）。
- * 入参可为扩展名或文件名；其余类型详情面板只给「下载」。纯函数（测试断言）。 */
+ * 图片 / 视频 / 文本类（含 md / csv / tsv / json）/ xlsx / PDF / PPT / PPTX）。
+ * 入参可为扩展名或文件名；其余类型详情面板只给「下载」。纯函数（测试断言）。
+ * 扩展集统一由 files/mediaKinds 提供（与 FilePreview / 任务文件预览同源）。 */
 export function previewable(nameOrExt: string): boolean {
   const s = nameOrExt.trim().toLowerCase();
   const i = s.lastIndexOf(".");
@@ -5124,22 +5300,10 @@ export function previewable(nameOrExt: string): boolean {
     ext === "pdf" ||
     ext === "ppt" ||
     ext === "pptx" ||
-    IMAGE_EXT.has(ext) ||
-    new Set([
-      // TEXT_PREVIEW_EXT（与 FilePreview 保持同步）。
-      "md", "markdown", "txt", "log", "json", "csv", "tsv",
-      "yaml", "yml", "xml", "sql", "html", "htm",
-      "py", "ts", "js", "tsx", "jsx", "go", "rs", "sh",
-    ]).has(ext)
+    isImageExt(ext) ||
+    isVideoExt(ext) ||
+    isTextExt(ext)
   );
-}
-
-/** F-V3-4 网格缩略图：按文件名判图片（HumanFileEntry 无 MIME 字段，
- * 扩展集与 previewable 的 IMAGE_EXT 同源；无扩展 → 非图片）。 */
-function isImageName(name: string): boolean {
-  const s = name.trim().toLowerCase();
-  const i = s.lastIndexOf(".");
-  return i >= 0 && IMAGE_EXT.has(s.slice(i + 1));
 }
 
 /** 详情卡外壳（FileDetail / TrashDetail / 详情栏空态共用，避免三份内联样式）：
