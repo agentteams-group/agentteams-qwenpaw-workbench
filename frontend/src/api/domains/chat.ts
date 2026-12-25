@@ -18,6 +18,11 @@ import {
   type RuntimeConfirmationOption,
   type RuntimeConfirmationQuestion,
 } from "../../lib/runtimeHitl";
+import {
+  TASK_ARTIFACT_CONTENT_KEY,
+  parseTaskArtifactNotice,
+  type TaskArtifactRef,
+} from "../../lib/taskArtifact";
 
 export interface RoomMessage {
   event_id: string;
@@ -92,6 +97,10 @@ export interface RoomMessage {
  * 时携带）。MdText 渲染源优先（htmlToPlainText 剥 HTML 后走纯文本块解析）；
  * 无该字段 → 沿用 body。 */
   formatted_body?: string;
+  /** 任务产物通知（content['org.agentteams.task_artifact']，仅 m.notice）——
+   * 大文件/敏感产物下载卡（Dashboard #414 / AT 1.3.1）。不合规/缺字段不设
+   * → 渲染层回退普通 notice 纯文本。 */
+  taskArtifact?: TaskArtifactRef;
 }
 
 // ── 运行时块协议（org.agentteams.run）──────────────────────────────
@@ -823,6 +832,17 @@ export async function fetchRoomMessages(
       const answerContent = redacted
         ? undefined
         : parseAnswerContent(content[ANSWER_CONTENT_KEY]);
+      // 任务产物通知（m.notice + org.agentteams.task_artifact）——只认
+      // notice；不合规/缺字段 → undefined（回退普通 notice 纯文本）。
+      const effectiveMsgtype = redacted
+        ? "m.text"
+        : editedBy
+          ? editedBy.msgtype
+          : String(content.msgtype || "m.text");
+      const taskArtifact =
+        effectiveMsgtype === "m.notice"
+          ? parseTaskArtifactNotice(content[TASK_ARTIFACT_CONTENT_KEY])
+          : undefined;
       // 团队共享文件引用（#87）——容错解析（信封/裸数组/畸形丢弃）。
       const refs = parseFileRefs(content[FILE_REFS_CONTENT_KEY]);
       return {
@@ -863,6 +883,7 @@ export async function fetchRoomMessages(
         ...(execution ? { execution } : {}),
         ...(runtimeApproval ? { runtimeApproval } : {}),
         ...(answerContent ? { answerContent } : {}),
+        ...(taskArtifact ? { taskArtifact } : {}),
         ...(editedBy
           ? {
               edited: true as const,

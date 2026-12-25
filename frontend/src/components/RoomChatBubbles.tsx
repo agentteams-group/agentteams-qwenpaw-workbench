@@ -41,6 +41,7 @@ import { type WorkerSessionState } from "../workerSessionState";
 import { WbTooltip } from "./WbTooltip";
 import { RuntimeApprovalCard } from "./RuntimeApprovalCard";
 import { SecureInputCard } from "./SecureInputCard";
+import { TaskArtifactCard } from "./TaskArtifactCard";
 import {
   secureInputMessage,
   type AddressedSend,
@@ -1379,6 +1380,13 @@ function MessageBody({
     );
   }
   if (msg.msgtype !== "m.text") {
+    // 任务产物通知（org.agentteams.task_artifact，m.notice）：大文件/敏感
+    // 产物渲染下载卡；通知里的任意 url 不参与（下载地址由校验过的
+    // team/taskId/artifactId/version 构造）。解析失败时 msg.taskArtifact
+    // 不设 → 落到下方普通 notice 纯文本（兜底不丢消息）。
+    if (msg.msgtype === "m.notice" && msg.taskArtifact) {
+      return <TaskArtifactCard artifact={msg.taskArtifact} t={t} tr={tr} />;
+    }
     // m.notice: silent notification — render as muted italic (no protocol type name).
     // 思考过程 notice（Thinking 前缀 / worker 长推理）已由 RoomChatMessages
     // 吸收进过程折叠条（isThinkingNotice），不再在这里判死——漏网（有回复 /

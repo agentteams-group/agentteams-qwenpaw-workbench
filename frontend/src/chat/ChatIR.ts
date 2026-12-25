@@ -49,6 +49,9 @@ export interface ChatMessage {
   runBlocks?: RunBlock[];
   /** 乐观回显未确认（流式/发送中）。 */
   pending?: boolean;
+  /** 任务产物通知（org.agentteams.task_artifact）：交给下载卡渲染，不当
+   * 思考/过程 notice 吸收（RoomMessage 同名字段透传）。 */
+  taskArtifact?: unknown;
 }
 
 export type TurnStatus = "active" | "done" | "failed";
@@ -444,6 +447,8 @@ export interface ThinkingNoticeLike {
   msgtype?: string;
   /** ChatMessage 侧的 msgtype 别名（roomMessagesToIR 写入）。 */
   type?: string;
+  /** 任务产物通知（org.agentteams.task_artifact）：绝不吸收进过程条。 */
+  taskArtifact?: unknown;
 }
 
 /**
@@ -462,6 +467,9 @@ export function isThinkingNotice(
   if (mine) return false;
   const msgtype = msg.msgtype ?? msg.type ?? "";
   if (msgtype !== "m.notice") return false;
+  // 任务产物通知（m.notice + org.agentteams.task_artifact）必须渲染为下载卡，
+  // 即便文件名很长（body ≥ 阈值）也不得被当作思考过程吸收掉。
+  if (msg.taskArtifact) return false;
   const body = msg.body ?? "";
   if (THINKING_PREFIX_RE.test(body)) return true;
   const sender = msg.sender ?? "";

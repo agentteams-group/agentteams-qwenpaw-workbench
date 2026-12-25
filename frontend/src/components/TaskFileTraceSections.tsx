@@ -2,6 +2,7 @@
 // 失败 / 旧 Controller / 非主任务 → 诚实降级（null → 不可用提示）。
 import type * as ReactNS from "react";
 import {
+  downloadViaHost,
   fetchTaskFiles,
   fetchTaskTraces,
   type TaskFileEntry,
@@ -9,9 +10,11 @@ import {
 } from "../api";
 import { useT } from "../i18n";
 import { useThemeColors } from "../theme";
+import { DownloadIcon } from "./icons";
 
 const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;
+const antd = host.antd;
 
 export default function TaskFileTraceSections({ taskId }: { taskId: string }) {
   const t = useThemeColors();
@@ -41,6 +44,19 @@ export default function TaskFileTraceSections({ taskId }: { taskId: string }) {
       alive = false;
     };
   }, [taskId]);
+  // 已发布产物（artifactId + version 齐全）→ 既有 Controller 鉴权下载
+  // （GET /tasks/{id}/files?artifactId=&version=，经 host.fetch 带鉴权；
+  // 与聊天内任务产物下载卡同一条链路）。缺字段 → 仅列名（不伪造下载）。
+  const download = async (f: TaskFileEntry) => {
+    if (!f.artifactId || !f.version) return;
+    const query = new URLSearchParams({
+      artifactId: f.artifactId,
+      version: f.version,
+    });
+    const apiPath = `/agentteams-proxy/controller/api/v1/tasks/${encodeURIComponent(taskId)}/files?${query.toString()}`;
+    const ok = await downloadViaHost(apiPath, f.name);
+    if (!ok) antd.message.error(tr("下载失败，请稍后重试"));
+  };
   return (
     <>
       <div style={{ margin: "10px 0" }}>
@@ -59,11 +75,35 @@ export default function TaskFileTraceSections({ taskId }: { taskId: string }) {
           </div>
         ) : (
           files.map((f, i) => (
-            <div key={i} style={{ fontSize: 12, padding: "2px 0" }}>
-              {f.name}
-              {f.kind ? ` · ${f.kind}` : ""}
-              {typeof f.size === "number" ? ` · ${f.size} B` : ""}
-              {f.sensitive ? ` · ${tr("敏感")}` : ""}
+            <div
+              key={i}
+              style={{
+                fontSize: 12,
+                padding: "2px 0",
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                flexWrap: "wrap",
+              }}
+            >
+              <span>
+                {f.name}
+                {f.kind ? ` · ${f.kind}` : ""}
+                {typeof f.size === "number" ? ` · ${f.size} B` : ""}
+                {f.sensitive ? ` · ${tr("敏感")}` : ""}
+              </span>
+              {f.artifactId && f.version ? (
+                <antd.Button
+                  size="small"
+                  type="link"
+                  style={{ padding: "0 2px", fontSize: 12 }}
+                  aria-label={`${tr("下载")} ${f.name}`}
+                  title={tr("下载")}
+                  onClick={() => void download(f)}
+                >
+                  <DownloadIcon size={12} /> {tr("下载")}
+                </antd.Button>
+              ) : null}
             </div>
           ))
         )}
