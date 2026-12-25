@@ -34,6 +34,7 @@ import { useCallerLevel } from "../hooks/useCallerLevel";
 import { canControlResources, resourceControlDeniedHint } from "../lib/resourceControl";
 import { teamAdminMatrixUserId, teamAdminName } from "../crdmanage/teamAdmin";
 import type { ManageData } from "./types";
+import AdminDataGate from "./AdminDataGate";
 
 const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;
@@ -60,7 +61,22 @@ export default function TeamSettingsPane({
     return (
       <div style={{ display: "grid", gap: 10, padding: 4 }}>
         <PaneHeader tr={tr} t={t} onBack={onBack} title={teamName || tr("团队设置")} />
-        <antd.Alert type="warning" showIcon message={tr("管理数据未就绪")} />
+        {data.hasToken ? (
+          // L1 鉴权已过、admin 数据还在路上 / 首探失败：加载中或失败可重试
+          // （不再显示「管理数据未就绪」这种无操作指引的提示）。
+          <AdminDataGate data={data} tr={tr} t={t} />
+        ) : (
+          // 非 L1（L2/L3）：团队设置是 L1 配置面（Controller PUT /teams 需
+          // 管理员）——直接给权限引导。
+          <antd.Alert
+            type="info"
+            showIcon
+            message={tr("团队设置需要管理员权限（L1）")}
+            description={tr(
+              "团队配置（成员 / 模型 / Team Admin）仅 L1 管理员可修改；请先完成 L1 登录或配置 Controller 管理员 token。",
+            )}
+          />
+        )}
       </div>
     );
   }

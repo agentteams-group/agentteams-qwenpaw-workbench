@@ -329,6 +329,7 @@ export default function WorkbenchPage() {
     controllerAuth,
     refreshControllerAuth,
     isAdmin,
+    authReady,
     refreshAdmin,
     attention,
     refreshAttention,
@@ -1752,6 +1753,7 @@ export default function WorkbenchPage() {
                 /* L1 只读 Alert「去设置」跳配置页 */
                 onOpenSettings={gotoSettings}
                 hasToken={isAdmin}
+                authReady={authReady}
                 canManage={canManage}
                 activeRef={teamActiveRef}
                 treeSource={treeSource}

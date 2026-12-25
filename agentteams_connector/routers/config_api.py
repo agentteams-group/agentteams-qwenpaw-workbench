@@ -243,14 +243,32 @@ def build_config_router() -> APIRouter:
  可能执行一次出站 ``GET /api/v1/me`` 探测（30s 缓存）——与零外发的
  /auth-status 分开：前者给认证门/登录态决策用，后者只读进程内状态。
  返回 tokenRequired/admin 等派生字段（token 值永不出现）。
+
+ D41 单入口自动登录只在「没有可用 Matrix 身份」时才需要：先探测
+ （缓存 + 单飞），仅 state ∈ {none, matrix_invalid} 且配置了入口地址 +
+ 管理员账密时调 ``ensure_admin_session``；matrix_l1/matrix_scoped（以及
+ legacy/unreachable）绝不调——``ensure_admin_session`` 内部会再
+ ``GET /api/v1/me``，此前每次 /controller-auth 都先做它 → 实测 4.9s
+ vs 直连 /me 1.2s。登录成功（logged_in）→ 失效缓存 + 重探拿新能力。
  """
         cfg = config_mod.load_config()
-        # D41 单入口：若还没有 Matrix token 但有管理员账密 → 自动登录
-        # （保存后/重装后首次进入认证页也能直接拿到 L1 能力，用户零手工）。
-        if (
+        payload = await controller_auth.probe_controller_auth(cfg)
+        # 已有有效 Matrix 身份（matrix_l1 / matrix_scoped）→ 直接用探测结果；
+        # legacy（旧 Controller）与 unreachable 也不触发自动登录（避免为
+        # 不可达/不需要登录的会话多打一轮 /me + 登录）。
+        _state = str(payload.get("state") or "")
+        _has_entry = bool(
             str(cfg.get("entry_url") or "").strip()
             or str(cfg.get("entry_url_wan") or "").strip()
-        ):
+        )
+        _has_admin_creds = bool(
+            str(cfg.get("admin_username") or "").strip()
+            and str(cfg.get("admin_password") or "").strip()
+        )
+        if _has_entry and _has_admin_creds and _state in ("none", "matrix_invalid"):
+            # D41 单入口：无 Matrix token（none）或 token 被拒（matrix_invalid）
+            # 且有管理员账密 → 自动登录（保存后/重装后首次进入也能直接拿到
+            # L1 能力，用户零手工）。
             try:
                 from .. import entry_auth  # noqa: PLC0415 - 避免循环导入
 
@@ -258,9 +276,10 @@ def build_config_router() -> APIRouter:
                 if _session.get("logged_in"):
                     cfg = config_mod.load_config()
                     controller_auth.invalidate_controller_auth_cache()
+                    payload = await controller_auth.probe_controller_auth(cfg)
             except Exception:  # noqa: BLE001 - 自动登录失败按原探测口径报
                 pass
-        return await controller_auth.probe_controller_auth(cfg)
+        return payload
 
     @router.put("/config")
     async def put_config(patch: ConfigPatch) -> Dict[str, Any]:

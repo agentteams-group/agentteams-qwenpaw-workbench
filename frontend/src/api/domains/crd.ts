@@ -14,7 +14,7 @@ import {
   NOT_MODIFIED,
   conditionalValue,
 } from "../../requestCache";
-import { lruReadThrough, lruInvalidate } from "../../cache/memoryLru";
+import { lruReadThrough, lruInvalidate, lruSet } from "../../cache/memoryLru";
 import {
   mergeWorkerRows,
   missingSpecNames,
@@ -511,9 +511,13 @@ function normalizeRows(payload: unknown): WorkerInfo[] {
  * TTL + consistency=strong，是否真强一致由 X-Consistency 判定记入 tracker。
  * 导出供复用（组件层走 fetchAdminData/fetchL2AdminData，零改动）。 */
 export async function listWorkerSummaries(
-  opts?: { strong?: boolean },
+  opts?: { strong?: boolean; fresh?: boolean },
 ): Promise<WorkerInfo[]> {
   const strong = !!opts?.strong;
+  // fresh：管理面「现在就要」的刷新——spec 条件复验也强制回源（force 不带
+  // If-None-Match），否则 SPEC_KEY 60s 缓存会让 fresh 的 workers 仍是旧值。
+  const fresh = !!opts?.fresh;
+  const forceSpec = strong || fresh;
   const strongOpts = strong ? { strong: true } : undefined;
   const specPath = strong ? `${SPEC_PATH}&consistency=strong` : SPEC_PATH;
   // spec 条件复验 fetcher（requestJsonConditional 同源 requestJsonFull：
@@ -540,7 +544,7 @@ export async function listWorkerSummaries(
       SPEC_KEY,
       SPEC_TTL,
       specFetcher,
-      { force: strong, tags: ["admin"] },
+      { force: forceSpec, tags: ["admin"] },
     );
     // ② status 恒新鲜（不缓存）；契约恒 200——异常 304 显式失败（不产空列表）
     const statusPayload = await fetchControllerJson<unknown>(
@@ -596,11 +600,21 @@ export async function listWorkerSummaries(
  * `lru`（批次 4）：外层 LRU（crd:admin，120s）先读后台刷——CRD 管理
  * 面板打开即有数据；strong 读绕过 LRU（写后读必须新鲜）。4 腿
  * composite 不条件化（多上游聚合，ETag 无单一来源）——新鲜度由
- * 30s TTL/SWR 承担。 */
+ * 30s TTL/SWR 承担。
+ *
+ * `fresh`（管理页刷新提速）：绕过 LRU 120s 旧值与 cachedFetch 的 30s
+ * TTL/SWR 旧值，force 回源四腿（workers spec 的 60s 条件缓存也强制
+ * 回源），写回 requestCache 并同步 LRU——保证 humans/teams/workers 等
+ * 下拉选项在轮询/手动刷新后立即拿到最新值。
+ */
 export async function fetchAdminData(
-  opts?: { strong?: boolean; lru?: boolean },
+  opts?: { strong?: boolean; lru?: boolean; fresh?: boolean },
 ): Promise<AdminData> {
   const strong = opts?.strong ? { strong: true } : undefined;
+  // fresh（管理页轮询/手动刷新）：绕过 LRU 120s 的「先回旧值」与
+  // cachedFetch 的 30s TTL/SWR 旧值，force 回源并覆盖写缓存（含 L1 选项：
+  // humans/teams/workers/managers）。strong（写后强读）语义不变。
+  const fresh = opts?.fresh === true;
   const base = (): Promise<AdminData> =>
     cachedFetch(
       "admin/data",
@@ -613,7 +627,9 @@ export async function fetchAdminData(
           // 400（拒绝 fields）→ 回退不带 fields 的完整列表；strong（写后
           // 立即读）带 consistency=strong 且读后记 consistency tracker，
           // P1 同源。
-          listWorkerSummaries(strong ? { strong: true } : undefined),
+          listWorkerSummaries(
+            strong ? { strong: true } : fresh ? { fresh: true } : undefined,
+          ),
           fetchControllerJson<unknown>("/teams", strong).then(normalizeList),
           // humans/managers
           // 失败不再拖垮 workers/teams（fetchL2AdminData 同款语义）——旧版
@@ -629,8 +645,19 @@ export async function fetchAdminData(
           managers: managers as ManagerInfo[],
         };
       },
-      { tags: ["admin"], swrMs: 30000, ...(strong ? { force: true } : {}) },
+      {
+        tags: ["admin"],
+        swrMs: 30000,
+        ...(strong || fresh ? { force: true } : {}),
+      },
     );
+  if (fresh) {
+    // 回源后同步 LRU（保持「fresh 之后 lruReadThrough 不再回旧值」）。
+    return base().then((data) => {
+      lruSet("crd:admin", data, 120_000);
+      return data;
+    });
+  }
   if (!opts?.lru || opts?.strong) return base();
   return lruReadThrough("crd:admin", 120_000, base) as Promise<AdminData>;
 }

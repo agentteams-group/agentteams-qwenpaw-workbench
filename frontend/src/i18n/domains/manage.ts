@@ -205,6 +205,17 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
     en: "Fill in the Controller address + admin token on the Settings page to create/configure Human / Team / Worker CRDs.",
   },
   "管理数据加载中…": { en: "Loading admin data…" },
+  // 鉴权与 admin 数据解耦后的占位文案（L1 已过鉴权、admin 数据未到/失败）。
+  "管理数据加载失败": { en: "Failed to load admin data" },
+  "管理数据加载失败，正在自动重试；也可点「重试」立即再试。": {
+    en: "Failed to load admin data. Retrying automatically — or click “Retry” to try again now.",
+  },
+  "团队设置需要管理员权限（L1）": {
+    en: "Team settings require administrator permission (L1)",
+  },
+  "团队配置（成员 / 模型 / Team Admin）仅 L1 管理员可修改；请先完成 L1 登录或配置 Controller 管理员 token。": {
+    en: "Team configuration (members / models / Team Admin) can only be changed by an L1 administrator. Complete an L1 login or configure the Controller admin token first.",
+  },
   "Human CRD 入职（名字 / 团队 / 权限档位）；初始密码只显示一次": {
     en: "Human CRD onboarding (name / team / permission level); the initial password is shown once",
   },

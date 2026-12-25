@@ -72,6 +72,13 @@ const DEFAULT_FILES = [
   // 提示与未设 Team Admin 行标记。
   "tests/team-admin-cfg.vitest.test.ts",
   "tests/newtask-team-admin-hint.vitest.test.ts",
+  // beta2 管理页鉴权/选项刷新提速：controller-auth 乐观 SWR（键/白名单/
+  // unreachable 保留旧值/2s→4s→8s→15s 重试/60s 刷新）、admin fresh 刷新
+  // （绕过 LRU 120s + cachedFetch 旧值）、L1 门控与 adminData 解耦
+  // （rail 在 admin=null 可见 / Crd·People·TeamSettings 加载·重试态）。
+  "tests/auth-fast-swr.vitest.test.ts",
+  "tests/auth-fast-admin-fresh.vitest.test.ts",
+  "tests/auth-fast-manage-gate.vitest.test.ts",
   // process-bar-ux.vitest.test.ts 需要 jsdom（@vitest-environment jsdom +
   // react-dom/client createRoot）——容器无 jsdom/happy-dom，本地 shim
   // 通道无法覆盖，如实记为门局限（可 CLI 显式指定文件试跑）。

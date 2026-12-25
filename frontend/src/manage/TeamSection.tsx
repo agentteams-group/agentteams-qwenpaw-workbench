@@ -67,6 +67,7 @@ import WorkerAvatarEditor from "./WorkerAvatarEditor";
 import WorkerDetailPane from "./WorkerDetailPane";
 import TeamSettingsPane from "./TeamSettingsPane";
 import { countSpawnNodes } from "./spawnModel";
+import { TeamAdminDataBanner } from "./AdminDataGate";
 import type { ManageSectionProps } from "./types";
 
 const host = window.QwenPaw.host;
@@ -554,7 +555,9 @@ function TeamTopologyPane({
   const mfDisabledReason = !data.hasToken
     ? tr("千锻注入需 L1 管理 token")
     : !data.admin
-      ? tr("管理数据未就绪")
+      ? (data.adminFailCount ?? 0) > 0
+        ? tr("管理数据加载失败")
+        : tr("管理数据加载中…")
       : !adminTeam
         ? tr("该团队不是 Team CR（如「未分组」），千锻注入需要团队目标")
         : "";
@@ -975,6 +978,10 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
 
   const listPane = (
     <>
+      {/* L1 已过鉴权、admin 数据未到（或首探失败）：列表/拓扑仍可用，只提示
+          Manager / 独立 Worker / 团队成员等 admin 侧数据稍后补上；L2 不显
+          （L2 无 admin 数据是常态，行为不变）。 */}
+      <TeamAdminDataBanner data={data} tr={tr} t={t} />
       {managerRows.length > 0 && (
         <div style={{ padding: "4px 8px" }}>
           <div style={{ fontSize: 11, fontWeight: 600, color: t.textSecondary, padding: "2px 4px" }}>

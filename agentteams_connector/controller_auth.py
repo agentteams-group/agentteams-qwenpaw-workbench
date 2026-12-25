@@ -43,6 +43,10 @@ from .config_entries import is_single_entry
 from .router_models import TokenValidationError, _sanitize_token
 
 _CACHE_TTL_SECONDS = 30.0
+# 瞬时不可达（连接失败/超时/未知 5xx）不是稳定能力结论：不缓存 30s，只做
+# 极短窗口（2s）合并同一瞬间的并发探测；前端 2s 退避重试即可重新探测，
+# 不再「一次 /me 抖动 → 30s 内 L1 项全隐藏」。
+_UNREACHABLE_TTL_SECONDS = 2.0
 # 键 = "<controller 地址列表>|<matrix token 哈希>|<是否配置管理员 token>|
 #       <显式 token 哈希>|<显式 token 是否非法>"
 # 值 = (expiry_monotonic, payload)。并发首探由 _probe_lock 单飞合并。
@@ -53,6 +57,10 @@ _probe_lock_loop: Optional[asyncio.AbstractEventLoop] = None
 
 # 短超时：能力探测只是页面加载时的轻探针，不是业务请求。
 _PROBE_TIMEOUT = httpx.Timeout(connect=2.0, read=4.0, write=4.0, pool=2.0)
+# /me 瞬时失败后的一次轻量重试：更短超时（最多多等 2.5s），换瞬断自愈而
+# 不把最坏等待翻倍。
+_PROBE_RETRY_TIMEOUT = httpx.Timeout(connect=1.0, read=2.5, write=2.5, pool=1.0)
+_PROBE_RETRY_DELAY = 0.1
 
 _LEGACY_STATUSES = (404, 405, 501)
 _DENIED_STATUSES = (401, 403)
@@ -280,18 +288,29 @@ async def _probe_uncached(cfg: Dict[str, Any]) -> Dict[str, Any]:
         return payload
 
     for base in urls:
-        try:
-            async with GatedAsyncClient(
-                timeout=_PROBE_TIMEOUT, verify=False
-            ) as client:
-                resp = await client.get(
-                    f"{base}/api/v1/me",
-                    # 与所有 Controller 拨号点同一凭据策略：该地址的覆盖
-                    # 凭据（Basic/Bearer）替换原生 Authorization。
-                    headers=_controller_headers(cfg, base, matrix_token),
-                )
-        except Exception as exc:  # noqa: BLE001 - 逐地址降级
-            payload["detail"] = exc.__class__.__name__
+        resp = None
+        for attempt in range(2):
+            try:
+                async with GatedAsyncClient(
+                    timeout=_PROBE_TIMEOUT if attempt == 0 else _PROBE_RETRY_TIMEOUT,
+                    verify=False,
+                ) as client:
+                    resp = await client.get(
+                        f"{base}/api/v1/me",
+                        # 与所有 Controller 拨号点同一凭据策略：该地址的覆盖
+                        # 凭据（Basic/Bearer）替换原生 Authorization。
+                        headers=_controller_headers(cfg, base, matrix_token),
+                    )
+            except Exception as exc:  # noqa: BLE001 - 逐地址降级
+                payload["detail"] = exc.__class__.__name__
+                resp = None
+                if attempt == 0:
+                    # /me 瞬时失败（read timeout / 连接错误）→ 等 0.1s 用更短
+                    # 超时重试一次；仍失败再换下一地址（全败 = unreachable）。
+                    await asyncio.sleep(_PROBE_RETRY_DELAY)
+                    continue
+            break
+        if resp is None:
             continue
 
         if resp.status_code == 200:
@@ -362,7 +381,8 @@ async def _probe_uncached(cfg: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def probe_controller_auth(cfg: Dict[str, Any]) -> Dict[str, Any]:
-    """探测/返回 Controller 认证能力（30s 缓存 + 并发单飞）。"""
+    """探测/返回 Controller 认证能力（真实状态 30s 缓存 + 并发单飞；
+    unreachable 仅 2s 短缓存，避免一次瞬时抖动把能力锁死 30s）。"""
     key = _cache_key(cfg)
     with _cache_lock:
         hit = _controller_auth_cache.get(key)
@@ -375,11 +395,13 @@ async def probe_controller_auth(cfg: Dict[str, Any]) -> Dict[str, Any]:
             if hit and hit[0] > time.monotonic():
                 return dict(hit[1])
         payload = await _probe_uncached(cfg)
+        ttl = (
+            _UNREACHABLE_TTL_SECONDS
+            if payload.get("state") == "unreachable"
+            else _CACHE_TTL_SECONDS
+        )
         with _cache_lock:
-            _controller_auth_cache[key] = (
-                time.monotonic() + _CACHE_TTL_SECONDS,
-                payload,
-            )
+            _controller_auth_cache[key] = (time.monotonic() + ttl, payload)
         return dict(payload)
 
 

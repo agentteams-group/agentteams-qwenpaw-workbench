@@ -37,6 +37,10 @@ export interface ManageData {
   attentionPendingByRoom?: Record<string, number>;
   /** 是否已配置 Controller 管理员 token（决定 L1 管理面可用性）。 */
   hasToken?: boolean;
+  /** 鉴权是否已有结论（config ready 且 controller-auth 能力已到，或显式
+   * Controller token 已配置）。ManagePage 的 L1 重定向等它——config 加载/
+   * 首探窗口内既不误踢深链、也不误判非 L1。 */
+  authReady?: boolean;
   /** L1 admin 或 L2 human（管理面写权限门控；Controller 侧仍按团队归属校验）。 */
   canManage?: boolean;
   /** 顶层 tab 激活标记（human files 30s 轮询门控；稳定 ref，tick 时读——

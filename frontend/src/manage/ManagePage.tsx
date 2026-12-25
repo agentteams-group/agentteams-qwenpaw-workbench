@@ -116,6 +116,7 @@ function ManagePage(props: ManagePageProps) {
     onRefreshAdmin,
     onDm,
     hasToken,
+    authReady,
     canManage,
     activeRef,
     treeSource = "",
@@ -140,6 +141,7 @@ function ManagePage(props: ManagePageProps) {
     onRefreshAdmin,
     onDm,
     hasToken,
+    authReady,
     canManage,
     treeSource,
     myUserId,
@@ -152,14 +154,20 @@ function ManagePage(props: ManagePageProps) {
     activeRef,
   };
 
-  // L1 管理员门：L2/L3（Matrix scoped / 未知）不展示 CRD/人员/集群（日志）等
-  // L1 专属域——直接隐藏入口；深链落到这些域时退回团队管理。
-  const isAdmin = !!(data.hasToken && data.admin);
+  // L1 管理员门 = Controller 鉴权能力（data.hasToken ← WorkbenchPage 的
+  // isAdmin：Matrix L1 或管理员 token 实测有效），**不再绑定 adminData**：
+  // 鉴权先到 → L1 导航/深链立即成立，admin 四端点数据随后填充；数据未到/
+  // 失败由各 L1 section 自己显示加载/重试（AdminDataGate），不误判非 L1。
+  // L2/L3（无 L1 能力）仍隐藏这些域；深链仍退回团队管理。
+  const isAdmin = !!data.hasToken;
   const adminOnlySection =
     nav.section === "crd" || nav.section === "people" || nav.section === "cluster";
   React.useEffect(() => {
+    // 鉴权未定（config 未就绪 / 首探未回）：不重定向——否则 reload 时缓存
+    // 能力还没恢复，持久化的 L1 深链会被误踢回团队管理。
+    if (!data.authReady) return;
     if (!isAdmin && adminOnlySection) nav.setSection("team");
-  }, [isAdmin, adminOnlySection, nav.setSection]);
+  }, [data.authReady, isAdmin, adminOnlySection, nav.setSection]);
 
   // ── 30s 静默刷新（旧 WorkerManage 同款：activeRef 门控 + refreshRef）──
   const refreshRef = React.useRef({ tree: onRefreshTree, admin: onRefreshAdmin });

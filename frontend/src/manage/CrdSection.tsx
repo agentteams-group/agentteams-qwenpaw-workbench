@@ -40,6 +40,7 @@ import { WbTooltip } from "../components/WbTooltip";
 import { useCallerLevel } from "../hooks/useCallerLevel";
 import { canControlResources, resourceControlDeniedHint } from "../lib/resourceControl";
 import type { ManageSectionProps } from "./types";
+import AdminDataGate from "./AdminDataGate";
 
 const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;
@@ -48,8 +49,8 @@ const antd = host.antd;
 export default function CrdSection({ nav, cols, data, variant }: ManageSectionProps) {
   const t = useThemeColors();
   const tr = useT();
-  // L1 门控（与旧 CrdManage 渲染条件一致）。
-  if (!(data.hasToken && data.admin)) {
+  // 非 L1（L2/L3/未登录）：L1 专属域 → 引导（文案保持原样）。
+  if (!data.hasToken) {
     return (
       <div style={{ display: "grid", gap: 8, padding: 12 }}>
         <antd.Alert
@@ -60,6 +61,11 @@ export default function CrdSection({ nav, cols, data, variant }: ManageSectionPr
         />
       </div>
     );
+  }
+  // 已通过 L1 鉴权（hasToken=true）但 admin 数据尚未到/首探失败：显示
+  // 加载中 / 失败可重试，不再把「数据还在路上」误报成「需要管理员 token」。
+  if (!data.admin) {
+    return <AdminDataGate data={data} tr={tr} t={t} />;
   }
   return (
     <CrdDomain nav={nav} cols={cols} data={data} variant={variant} t={t} tr={tr} />
