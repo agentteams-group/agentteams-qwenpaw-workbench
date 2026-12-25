@@ -51,6 +51,10 @@ const DEFAULT_FILES = [
   "tests/agent-exports.vitest.test.ts",
   // beta2 Dashboard #421：助手独立会话目录（新建/重命名/归档/恢复/删除确认/降级）。
   "tests/assistant-topics-ui.vitest.test.ts",
+  // beta2 P2 语音导航（#425）：响应校验/映射/API 降级 + 语音识别 mock 流程/接线
+  // （不自动发送、失败回落草稿）。
+  "tests/voice-navigation.vitest.test.ts",
+  "tests/voice-navigation-ui.vitest.test.ts",
   // process-bar-ux.vitest.test.ts 需要 jsdom（@vitest-environment jsdom +
   // react-dom/client createRoot）——容器无 jsdom/happy-dom，本地 shim
   // 通道无法覆盖，如实记为门局限（可 CLI 显式指定文件试跑）。
