@@ -247,6 +247,9 @@ function HomePage(props: HomePageProps) {
   // 本卡同批漏修，14.33 补平）。指纹=ranks JSON。
   const SG_FAST_MS = 1000;
   const SG_SLOW_MS = 5000;
+  // 连续失败（如 Node1 sglang 未启用 → 502）退到慢档：1s 快档会在失败时
+  // 持续每 ~2.5s 重打一次，白占一条浏览器连接（与鉴权/admin 抢连接）。
+  const SG_FAIL_MS = 15000;
   const sgCadenceRef = React.useRef(SG_FAST_MS);
   const sgStableRef = React.useRef(0);
   const sgRanksRef = React.useRef<SglangRank[] | null>(null);
@@ -273,7 +276,9 @@ function HomePage(props: HomePageProps) {
         if (sgStableRef.current >= 2) sgCadenceRef.current = SG_SLOW_MS;
       }
     } catch {
-      /* 404/网络失败 → 保持未加载 */
+      /* 404/网络失败 → 保持未加载；连续失败退到慢档，别持续重打。 */
+      sgStableRef.current += 1;
+      if (sgStableRef.current >= 2) sgCadenceRef.current = SG_FAIL_MS;
     }
   }, []);
   // 首拉（enabled 门走 ref 不进 deps——假→真切换由 usePoller 的 poke 覆盖，

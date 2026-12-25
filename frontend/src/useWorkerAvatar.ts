@@ -21,6 +21,33 @@ const cache = new Map<string, string | null>();
 const inflight = new Map<string, Promise<string | null>>();
 const generations = new Map<string, number>();
 
+// 头像 GET 限并发：管理页刷新时 12 个 team/worker 头像（未设置 = 404）同时
+// 发出，而浏览器同源 HTTP/1.1 只有 ~6 条连接——会和鉴权/admin/workers 抢
+// 连接（实测把 workers?fields=status 从 0.9s 拖到 4–8s）。头像只是装饰，
+// 限 3 路（结果仍进 cache；未设置/失败照旧回退首字母），释放连接给关键路径。
+const AVATAR_FETCH_CONCURRENCY = 3;
+let avatarActive = 0;
+const avatarWaiters: Array<() => void> = [];
+
+function acquireAvatarSlot(): Promise<void> {
+  if (avatarActive < AVATAR_FETCH_CONCURRENCY) {
+    avatarActive += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    avatarWaiters.push(() => {
+      avatarActive += 1;
+      resolve();
+    });
+  });
+}
+
+function releaseAvatarSlot(): void {
+  avatarActive -= 1;
+  const next = avatarWaiters.shift();
+  if (next) next();
+}
+
 const keyOf = (kind: SharedAvatarKind, name: string): string => kind + ":" + name;
 
 function generationOf(key: string): number {
@@ -49,6 +76,7 @@ async function fetchShared(
   key: string,
   at: number,
 ): Promise<string | null> {
+  await acquireAvatarSlot();
   try {
     const blob =
       kind === "team"
@@ -72,6 +100,8 @@ async function fetchShared(
   } catch {
     /* endpoint missing/network failure → fallback at call site */
     return null;
+  } finally {
+    releaseAvatarSlot();
   }
 }
 

@@ -540,17 +540,18 @@ export async function listWorkerSummaries(
   try {
     // ① spec 条件复验（304 → cachedRequest 返回缓存旧值，不重解析；
     // force 不发 If-None-Match → 写后立即读必新鲜）
-    const specRows = await cachedRequest<WorkerInfo[]>(
-      SPEC_KEY,
-      SPEC_TTL,
-      specFetcher,
-      { force: forceSpec, tags: ["admin"] },
-    );
     // ② status 恒新鲜（不缓存）；契约恒 200——异常 304 显式失败（不产空列表）
-    const statusPayload = await fetchControllerJson<unknown>(
-      STATUS_PATH,
-      strongOpts,
-    );
+    // ①② 并行：status 与 spec 无依赖，原先串行会在页面刷新时把 status 挤到
+    // 结构/头像/spawns 并发风暴里（实测 0.9s → 4–8s，adminData 被拖到
+    // 12s）；并行后 workers 汇总 ≈ max(spec, status)，管理数据/选项不再
+    // 等 status 的排队时间。
+    const [specRows, statusPayload] = await Promise.all([
+      cachedRequest<WorkerInfo[]>(SPEC_KEY, SPEC_TTL, specFetcher, {
+        force: forceSpec,
+        tags: ["admin"],
+      }),
+      fetchControllerJson<unknown>(STATUS_PATH, strongOpts),
+    ]);
     if (statusPayload === NOT_MODIFIED) {
       throw new Error("status 视图返回 304（契约恒 200）——请重新读取");
     }

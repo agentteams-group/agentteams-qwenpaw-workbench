@@ -174,32 +174,52 @@ async function loadWorkerSpawnsRaw(): Promise<{
     let okCount = 0;
     let notFound = 0;
     let otherFail = 0;
-    await Promise.all(
-      projects.slice(0, 20).map(async (proj) => {
-        const pid = String(proj.project_id || "");
-        if (!pid) return;
-        // project_id 跨团队歧义时控制器返回 409
-        // 「retry with ?team=」（project_handler.go）——带上 team_id 消歧。
-        const team = String(proj.team_id || "");
-        try {
-          const resp = (await requestJson(
-            `/agentteams-proxy/controller/api/v1/projects/${encodeURIComponent(pid)}/spawns` +
-              (team ? `?team=${encodeURIComponent(team)}` : ""),
-          )) as { workers?: { worker?: string; spawns?: Record<string, unknown>[] }[] };
-          okCount += 1;
-          for (const w of resp.workers || []) {
-            const name = String(w.worker || "");
-            if (!name) continue;
-            const nodes = (w.spawns || []).map((s) => mapSpawnInfo(s, pid));
-            if (!byWorker[name]) byWorker[name] = [];
-            byWorker[name].push(...nodes);
-          }
-        } catch (e) {
-          // 单项目失败跳过；404 计数用于「端点整体缺失」判定（老控制器）。
-          if (httpErrorStatus(e) === 404) notFound += 1;
-          else otherFail += 1;
+    // spawns 是后台装饰数据（结构树先渲染，本函数经 fetchWorkerSpawns 异步
+    // 合并）——不能 20 路并发：浏览器同源 HTTP/1.1 只有 ~6 条连接，刷新时
+    // 20 个 spawns + 头像 404 + sglang 轮询会把连接占满，鉴权/admin/workers
+    // 等关键请求被排队（实测 workers?fields=status 0.9s → 4–8s，管理数据
+    // 拖到 ~12s）。限并发 2：释放连接给关键路径，spawns 线性完成（无正确性
+    // 变化，只影响 spawn 树出现的先后）。
+    const SPAWN_FETCH_CONCURRENCY = 2;
+    const targets = projects.slice(0, 20);
+    let nextIndex = 0;
+    const fetchOne = async (proj: (typeof targets)[number]) => {
+      const pid = String(proj.project_id || "");
+      if (!pid) return;
+      // project_id 跨团队歧义时控制器返回 409
+      // 「retry with ?team=」（project_handler.go）——带上 team_id 消歧。
+      const team = String(proj.team_id || "");
+      try {
+        const resp = (await requestJson(
+          `/agentteams-proxy/controller/api/v1/projects/${encodeURIComponent(pid)}/spawns` +
+            (team ? `?team=${encodeURIComponent(team)}` : ""),
+        )) as { workers?: { worker?: string; spawns?: Record<string, unknown>[] }[] };
+        okCount += 1;
+        for (const w of resp.workers || []) {
+          const name = String(w.worker || "");
+          if (!name) continue;
+          const nodes = (w.spawns || []).map((s) => mapSpawnInfo(s, pid));
+          if (!byWorker[name]) byWorker[name] = [];
+          byWorker[name].push(...nodes);
         }
-      }),
+      } catch (e) {
+        // 单项目失败跳过；404 计数用于「端点整体缺失」判定（老控制器）。
+        if (httpErrorStatus(e) === 404) notFound += 1;
+        else otherFail += 1;
+      }
+    };
+    const lane = async () => {
+      for (;;) {
+        const i = nextIndex++;
+        if (i >= targets.length) return;
+        await fetchOne(targets[i]);
+      }
+    };
+    await Promise.all(
+      Array.from(
+        { length: Math.min(SPAWN_FETCH_CONCURRENCY, targets.length) },
+        () => lane(),
+      ),
     );
     // root_session_id 链 → 树：root 指向另一个 spawn session 的挂为子节点；
     // 指向房间（matrix:）或空的为顶层。
