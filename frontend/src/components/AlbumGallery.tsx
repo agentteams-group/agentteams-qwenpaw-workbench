@@ -25,12 +25,10 @@ function AlbumImage({
   item,
   alt,
   style,
-  onClick,
 }: {
   item: ImageAlbumItem;
   alt: string;
   style?: ReactNS.CSSProperties;
-  onClick?: () => void;
 }) {
   const target = React.useMemo(() => resolveFileTarget(item.url), [item.url]);
   const src = useMediaObjectUrl(target.apiPath, target.url);
@@ -41,7 +39,6 @@ function AlbumImage({
       loading="lazy"
       decoding="async"
       draggable={false}
-      onClick={onClick}
       style={style}
     />
   );
@@ -105,19 +102,51 @@ export function AlbumGallery({ items, eventId, mine, onOpenMedia }: AlbumGallery
             : `1px solid ${t.border}`,
         }}
       >
-        <AlbumImage
-          item={item}
-          alt={item.filename}
-          onClick={() => onOpenMedia?.(eventId, safeActive)}
-          style={{
-            display: "block",
-            width: "100%",
-            maxHeight: 260,
-            minHeight: 96,
-            objectFit: "contain",
-            cursor: onOpenMedia ? "zoom-in" : "default",
-          }}
-        />
+        {/* UI-13：主图是原生 button（Enter/Space 由浏览器转成 click），读屏报
+            「预览 文件名」；图片本身 alt="" 避免重复朗读。保留 cursor/尺寸。 */}
+        {onOpenMedia ? (
+          <button
+            type="button"
+            data-album-preview=""
+            aria-label={tr("预览 {name}", { name: item.filename })}
+            onClick={() => onOpenMedia?.(eventId, safeActive)}
+            style={{
+              display: "block",
+              width: "100%",
+              minHeight: 44,
+              padding: 0,
+              border: 0,
+              background: "transparent",
+              cursor: "zoom-in",
+              font: "inherit",
+            }}
+          >
+            <AlbumImage
+              item={item}
+              alt=""
+              style={{
+                display: "block",
+                width: "100%",
+                maxHeight: 260,
+                minHeight: 96,
+                objectFit: "contain",
+              }}
+            />
+          </button>
+        ) : (
+          <AlbumImage
+            item={item}
+            alt={item.filename}
+            style={{
+              display: "block",
+              width: "100%",
+              maxHeight: 260,
+              minHeight: 96,
+              objectFit: "contain",
+              cursor: "default",
+            }}
+          />
+        )}
       </div>
       {item.caption ? (
         <div
@@ -170,8 +199,9 @@ export function AlbumGallery({ items, eventId, mine, onOpenMedia }: AlbumGallery
             display: "inline-flex",
             alignItems: "center",
             gap: 4,
-            height: 24,
-            padding: "0 6px",
+            minHeight: 44,
+            minWidth: 44,
+            padding: "0 8px",
             fontSize: 12,
             color: t.textSecondary,
           }}
@@ -201,6 +231,8 @@ export function AlbumGallery({ items, eventId, mine, onOpenMedia }: AlbumGallery
                 flex: "0 0 auto",
                 width: 52,
                 height: 52,
+                minWidth: 44,
+                minHeight: 44,
                 padding: 2,
                 borderRadius: 8,
                 border: `2px solid ${

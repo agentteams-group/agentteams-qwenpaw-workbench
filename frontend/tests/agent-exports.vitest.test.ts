@@ -317,11 +317,16 @@ describe("UI：Agent 文件只读面板（SSR）", () => {
   const render = (overrides: Record<string, unknown> = {}) =>
     renderToStaticMarkup(E(AgentExportsPanel, { ...baseProps, ...overrides } as never));
 
-  it("只读提示可见、可预览/下载；无上传/新建/移动/删除/重命名按钮", () => {
+  it("只读说明可见、可预览/下载；无上传/新建/移动/删除/重命名按钮；UI-09 不重复标题/只读", () => {
     const html = render();
-    expect(html).toContain("Agent 文件");
-    expect(html).toContain("只读");
+    // 弹窗主标题「Agent 文件」/副标题「只读」由 DialogShell 承担；面板只保留 aria-label，
+    // 不再重复标题行与「只读」Tag（UI-09）。
+    expect(html).toContain('aria-label="Agent 文件"');
+    expect(html.match(/Agent 文件/g)?.length).toBe(1);
+    expect(html).not.toContain("只读");
     expect(html).toContain("Agent 导出的文件仅供查看，不能上传、移动或删除。");
+    // 根面包屑改「全部文件」，不再与弹窗标题「Agent 文件」重复。
+    expect(html).toContain(">全部文件</button>");
     expect(html).toContain("report.md");
     expect(html).toContain("sub");
     expect(html).toContain(">预览</button>");

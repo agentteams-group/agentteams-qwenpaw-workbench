@@ -227,6 +227,7 @@ export function SecureInputCardView({
                 <antd.Input
                   type="password"
                   value={secret}
+                  aria-label={label}
                   placeholder={display?.placeholder || tr("请输入凭证")}
                   autoComplete="off"
                   maxLength={4096}

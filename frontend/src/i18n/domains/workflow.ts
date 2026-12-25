@@ -559,6 +559,9 @@ export const workflowDict: Record<string, { en: string }> = {
   "无法确认对应的 Worker，请检查任务分配和 Controller 版本。": {
     en: "Could not confirm the matching Worker; check the task assignee and Controller version.",
   },
+  "无法确认对应的 Worker：任务分配不唯一，或当前 Controller 不支持 Worker 运行诊断；请检查任务分配和 Controller 版本。": {
+    en: "Could not confirm the matching Worker: the task assignee may be ambiguous, or this Controller does not support Worker runtime diagnostics; check the task assignee and Controller version.",
+  },
   "以下记录来自 Worker {name}，可能与本次任务无关。": {
     en: "The following records come from Worker {name} and may be unrelated to this task.",
   },
@@ -583,6 +586,13 @@ export const workflowDict: Record<string, { en: string }> = {
   "当前身份无权查看 Worker 运行诊断（需要管理员）。": {
     en: "This identity cannot view Worker runtime diagnostics (admin required).",
   },
+  "当前 Controller 不支持 Worker 运行诊断。": {
+    en: "This Controller does not support Worker runtime diagnostics.",
+  },
+  // UI-14：Worker 运行态枚举映射（未知值回退原文）。
+  "已退出": { en: "Exited" },
+  "已终止": { en: "Terminated" },
+  "移除中": { en: "Removing" },
 
   // ── 任务产物下载卡（org.agentteams.task_artifact，#414 / AT P1-3）──
   "任务产物": { en: "Task artifact" },
@@ -592,6 +602,7 @@ export const workflowDict: Record<string, { en: string }> = {
     en: "May contain sensitive information; confirm before downloading.",
   },
   "确认下载": { en: "Confirm download" },
+  "下载中…": { en: "Downloading…" },
 
   // ── 任务验收卡补充（Dashboard #422）──
   "提交详情": { en: "Submission details" },
@@ -608,6 +619,12 @@ export const workflowDict: Record<string, { en: string }> = {
   },
   "确认批准": { en: "Confirm approval" },
   "确认拒绝": { en: "Confirm rejection" },
+  // ── UI-14：人工验收 review.status 枚举映射（未知值回退原文）──
+  "评审结果": { en: "Review result" },
+  "评审中": { en: "In review" },
+  "需修订": { en: "Revision requested" },
+  "已阻塞": { en: "Blocked" },
+  "已失败": { en: "Failed" },
 
   // ── beta2 P2-8（AT 1.3.1 /tasks/{id}/meta 写保护 403 hints）──
   "以下字段由服务端维护（只读），请在对应专用动作中修改：": {

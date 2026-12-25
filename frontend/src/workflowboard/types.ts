@@ -2,7 +2,7 @@
 // 逐字自 components/WorkflowBoard.tsx 搬移（仅加 `export`）。
 
 import type { WorkflowEvent } from "../api";
-import type { TaskBoardFilter } from "../lib/voiceNavigation";
+import type { TaskBoardFilter } from "./filter";
 
 export interface WorkflowBoardProps {
   events: WorkflowEvent[]; // 由父组件通过 api.ts fetchWorkflowEvents 获取

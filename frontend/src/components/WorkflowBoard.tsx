@@ -21,7 +21,7 @@ import {
   TASK_FILTER_LABELS,
   filterBoardEvents,
   type TaskBoardFilter,
-} from "../lib/voiceNavigation";
+} from "../workflowboard/filter";
 import { DagTopo } from "../workflowboard/DagTopo";
 import { BoardColumnsView } from "../workflowboard/BoardView";
 import { TaskInspectionDrawer } from "../workflowboard/panels";

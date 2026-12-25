@@ -555,3 +555,80 @@ describe("#421 入口可见性", () => {
     expect(isAssistantTopicsVisible(down.store.getState())).toBe(true);
   });
 });
+
+describe("UI-04/09/12 独立会话触控、头部去重与删除确认语义", () => {
+  const buttonsIn = (markup: string): string[] =>
+    markup.match(/<button\b[^>]*>/g) ?? [];
+
+  it("UI-09 面板头只保留助手名，不再重复 Drawer 标题「独立会话」", async () => {
+    resetBackend();
+    const { store } = makeStore();
+    await store.load(SCOPE);
+    const html = render(store);
+    expect(html).toContain("助手：Manager: default");
+    // 旧的重复标题节点消失；根 aria-label 仍保留读屏名称。
+    expect(html).not.toContain(">独立会话<");
+    expect(html).toContain('aria-label="独立会话"');
+    // 「新建独立会话」等动作文案不受影响。
+    expect(html).toContain("新建独立会话");
+  });
+
+  it("UI-04 自绘按钮命中区 ≥44×44（活跃/新建/重命名/归档确认）", async () => {
+    resetBackend();
+    const { store } = makeStore();
+    await store.load(SCOPE);
+    store.openCreate();
+    expect(buttonsIn(render(store)).length).toBeGreaterThan(0);
+    expect(
+      buttonsIn(render(store)).every(
+        (tag) => tag.includes("min-height:44px") && tag.includes("min-width:44px"),
+      ),
+    ).toBe(true);
+
+    store.beginRename(ACTIVE_A.id);
+    const renameButtons = buttonsIn(render(store));
+    expect(renameButtons.length).toBeGreaterThan(0);
+    expect(
+      renameButtons.every(
+        (tag) => tag.includes("min-height:44px") && tag.includes("min-width:44px"),
+      ),
+    ).toBe(true);
+
+    store.setView("archived");
+    store.requestDelete(ARCHIVED.id);
+    const confirmButtons = buttonsIn(render(store));
+    expect(confirmButtons.length).toBeGreaterThan(0);
+    expect(
+      confirmButtons.every(
+        (tag) => tag.includes("min-height:44px") && tag.includes("min-width:44px"),
+      ),
+    ).toBe(true);
+  });
+
+  it("UI-12 确认区缺省焦点语义：aria-modal/aria-describedby + 确认期间同行操作禁用", async () => {
+    resetBackend();
+    const { store } = makeStore();
+    await store.load(SCOPE);
+    store.setView("archived");
+    // 确认前：归档行的「恢复」可用。
+    expect(render(store)).toMatch(/<button[^>]*>恢复<\/button>/);
+
+    store.requestDelete(ARCHIVED.id);
+    const html = render(store);
+    expect(html).toContain('role="alertdialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('aria-label="确认永久删除"');
+    expect(html).toContain('aria-describedby="assistant-topic-delete-confirm-desc"');
+    expect(html).toContain('id="assistant-topic-delete-confirm-desc"');
+    // 确认期间同行「恢复」「永久删除」都禁用（避免状态交错/重复触发）。
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>恢复<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>永久删除<\/button>/);
+
+    // 取消后行操作恢复可用。
+    store.cancelDelete();
+    const after = render(store);
+    expect(after).not.toContain('data-assistant-topic-confirm="archived-topic-001"');
+    expect(after).not.toMatch(/<button[^>]*disabled[^>]*>恢复<\/button>/);
+    expect(after).toMatch(/<button[^>]*>恢复<\/button>/);
+  });
+});

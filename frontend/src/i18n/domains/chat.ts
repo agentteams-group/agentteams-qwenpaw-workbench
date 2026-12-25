@@ -521,6 +521,8 @@ export const chatDict: Record<string, { en: string }> = {
   "图片相册，共 {n} 张": { en: "Image album, {n} images" },
   "第 {n} 张 {name}": { en: "Image {n}: {name}" },
   "下载 {name}": { en: "Download {name}" },
+  // UI-13：相册主图按钮的可访问名称（Enter/Space 打开灯箱）。
+  "预览 {name}": { en: "Preview {name}" },
   // ── beta2 P2-7（Dashboard #420）：targeted secure inputs + linked receipts ──
   "目标已变化，请重新发起。": {
     en: "The target changed; start a new request.",

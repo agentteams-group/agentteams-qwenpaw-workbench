@@ -22,6 +22,7 @@ import {
   type TaskRoomArchiveAction,
   type TaskRoomArchiveStatus,
 } from "../api/domains/taskRoomArchive";
+import { runTaskRoomArchiveMutation } from "../lib/taskRoomArchiveAction";
 import { useT } from "../i18n";
 import { useThemeColors } from "../theme";
 
@@ -94,17 +95,29 @@ export function ArchivedTaskRoomsDialog(props: {
     setActionError("");
     setNotice("");
     try {
-      const receipt = await mutateTaskRoom(room.roomId, action);
-      if (!receipt.confirmed) {
-        setNotice(tr("操作已提交，但未能确认状态，请刷新后查看。"));
-      } else if (action === "unarchive") {
-        setNotice(tr("已恢复任务房「{name}」", { name: roomLabel(room) }));
+      const result = await runTaskRoomArchiveMutation({
+        action,
+        target: room,
+        tr,
+        mutate: (act, target) => mutateTaskRoom(target.roomId, act),
+        noticeFor: (act, confirmed, target) => {
+          if (!confirmed) {
+            return tr("操作已提交，但未能确认状态，请刷新后查看。");
+          }
+          return act === "unarchive"
+            ? tr("已恢复任务房「{name}」", { name: roomLabel(target) })
+            : tr("已永久删除任务房「{name}」", { name: roomLabel(target) });
+        },
+      });
+      if (result.ok) {
+        setNotice(result.notice);
+        setConfirmRoom(null);
+        onChanged?.();
+        await load();
       } else {
-        setNotice(tr("已永久删除任务房「{name}」", { name: roomLabel(room) }));
+        setActionError(result.error);
+        setConfirmRoom(null);
       }
-      setConfirmRoom(null);
-      onChanged?.();
-      await load();
     } catch (e) {
       setActionError(taskRoomArchiveError(e, tr));
       setConfirmRoom(null);
@@ -323,16 +336,25 @@ export function TaskRoomArchiveSection(props: {
     setNotice("");
     setConfirm(null);
     try {
-      const receipt = await mutateTaskRoom(roomId, action);
-      if (!receipt.confirmed) {
-        setNotice(tr("操作已提交，但未能确认状态，请刷新后查看。"));
-      } else if (action === "archive") {
-        setNotice(tr("已提交归档，房间将不再同步"));
-      } else if (action === "unarchive") {
-        setNotice(tr("已取消归档，房间将重新出现"));
-      } else {
-        setNotice(tr("已提交删除，任务房及其文件将永久移除"));
+      const result = await runTaskRoomArchiveMutation({
+        action,
+        target: undefined,
+        tr,
+        mutate: (act) => mutateTaskRoom(roomId, act),
+        noticeFor: (act, confirmed) => {
+          if (!confirmed) {
+            return tr("操作已提交，但未能确认状态，请刷新后查看。");
+          }
+          if (act === "archive") return tr("已提交归档，房间将不再同步");
+          if (act === "unarchive") return tr("已取消归档，房间将重新出现");
+          return tr("已提交删除，任务房及其文件将永久移除");
+        },
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
       }
+      setNotice(result.notice);
       await load();
       onChanged?.(action);
     } catch (e) {

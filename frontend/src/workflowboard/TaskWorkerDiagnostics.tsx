@@ -8,7 +8,10 @@
 // incluster 路径从 LastTerminationState 保留）；`memoryLimitBytes` 在
 // metrics 顶层（当前限制），lastExit 上无该字段 → UI 优先用 lastExit 的值
 // （前向兼容），缺失时回落当前上限并明确标注。旧 Controller（无该路由）
-// 404 → 「无法确认 Worker」提示，不猜、不假装有数据。
+// 注意：`fetchWorkerMonitoring` 把 404/405 归为 null（无唯一匹配 Worker 或
+// 旧 Controller 无该路由），因此 null → 合并提示「任务分配不唯一，或当前
+// Controller 不支持 Worker 运行诊断」且不显示刷新；diagnosticsError 里的
+// 404/405 分支是域名层改为抛错时的兜底。不猜、不假装有数据。
 import { fetchControllerAuth } from "../api/domains/settings";
 import {
   fetchWorkerMonitoring,
@@ -46,18 +49,51 @@ export function formatMemory(bytes: number | undefined): string | null {
   return `${Math.trunc(bytes)} B`;
 }
 
+/** Worker 运行态枚举 → 可读文案（未知值回退原文，走 tr 以支持中英文）。 */
+const WORKER_STATE_LABELS: Record<string, string> = {
+  running: "运行中",
+  exited: "已退出",
+  dead: "已终止",
+  terminated: "已终止",
+  created: "已创建",
+  restarting: "重启中",
+  paused: "已暂停",
+  removing: "移除中",
+  waiting: "等待中",
+  unknown: "未知",
+};
+
+export function workerStateLabel(state: string, tr: Tr): string {
+  const label = WORKER_STATE_LABELS[state.trim().toLowerCase()];
+  return label ? tr(label) : state;
+}
+
 function diagnosticsError(
   error: unknown,
   tr: Tr,
-): string {
+): { message: string; retryable: boolean } {
   const status = httpErrorStatus(error);
   if (status === 403) {
-    return tr("当前身份无权查看 Worker 运行诊断（需要管理员）。");
+    return {
+      message: tr("当前身份无权查看 Worker 运行诊断（需要管理员）。"),
+      retryable: true,
+    };
   }
   if (status === 401) {
-    return tr("Controller 认证失败，请重新登录后再试。");
+    return {
+      message: tr("Controller 认证失败，请重新登录后再试。"),
+      retryable: true,
+    };
   }
-  return tr("诊断暂不可用，请刷新重试。");
+  if (status === 404 || status === 405) {
+    // 旧 Controller 未提供该路由（或 404 无唯一匹配 Worker）：非瞬时故障，
+    // 刷新不会自愈，因此不提示「刷新重试」也不显示刷新按钮。
+    return {
+      message: tr("当前 Controller 不支持 Worker 运行诊断。"),
+      retryable: false,
+    };
+  }
+  return { message: tr("诊断暂不可用，请刷新重试。"), retryable: true };
 }
 
 /** Worker 实时状态与退出记录（数据来自 monitoringTarget；缺数据如实说明）。 */
@@ -146,7 +182,7 @@ function WorkerStatus({
       >
         <div style={{ fontSize: 12.5, fontWeight: 600 }}>
           {tr("当前状态 · {state} · 重启 {n} 次", {
-            state: metrics.state,
+            state: workerStateLabel(metrics.state, tr),
             n: String(metrics.restartCount),
           })}
         </div>
@@ -180,7 +216,7 @@ type DiagnosticState =
   | { phase: "loading" }
   | { phase: "ready"; target: WorkerMonitoringTarget }
   | { phase: "unmatched" }
-  | { phase: "error"; message: string };
+  | { phase: "error"; message: string; retryable: boolean };
 
 /** 诊断内容（仅在管理员门通过后挂载；按需单次拉取，不轮询）。 */
 function Diagnostics({ worker }: { worker: string }) {
@@ -208,11 +244,21 @@ function Diagnostics({ worker }: { worker: string }) {
       }
     } catch (e) {
       if (seq !== seqRef.current) return;
-      setState({ phase: "error", message: diagnosticsError(e, tr) });
+      const info = diagnosticsError(e, tr);
+      setState({
+        phase: "error",
+        message: info.message,
+        retryable: info.retryable,
+      });
     }
   }, [worker, tr]);
   const loading = state?.phase === "loading";
   const open = state !== null;
+  // 404/405 归入 null → unmatched：不是瞬时故障，不提供刷新重试；真实失败
+  // （401/403/5xx/网络）仍保留刷新按钮。
+  const retryable =
+    !state ||
+    (state.phase === "error" ? state.retryable : state.phase !== "unmatched");
   return (
     <section
       aria-label={tr("Worker 运行诊断")}
@@ -227,7 +273,7 @@ function Diagnostics({ worker }: { worker: string }) {
         >
           {tr("Worker 运行诊断")}
         </antd.Button>
-        {open && !loading ? (
+        {open && !loading && retryable ? (
           <antd.Button
             size="small"
             type="text"
@@ -258,7 +304,9 @@ function Diagnostics({ worker }: { worker: string }) {
             </div>
           ) : state.phase === "unmatched" ? (
             <div>
-              {tr("无法确认对应的 Worker，请检查任务分配和 Controller 版本。")}
+              {tr(
+                "无法确认对应的 Worker：任务分配不唯一，或当前 Controller 不支持 Worker 运行诊断；请检查任务分配和 Controller 版本。",
+              )}
             </div>
           ) : (
             <WorkerStatus target={state.target} tr={tr} />

@@ -24,7 +24,7 @@ import { DownloadIcon, FolderIcon } from "./icons";
 import { taskFileReadPath } from "../lib/taskArtifact";
 import { reviewWorkspacePlan } from "../lib/reviewWorkspace";
 import { taskFileGroups } from "../lib/taskFileFolders";
-import { previewKindFor } from "../manage/files/mediaKinds";
+import { previewKindFor } from "../lib/mediaKinds";
 
 const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;

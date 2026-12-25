@@ -6,6 +6,13 @@
  * 组件（MediaViewer）只做渲染与指针/键盘事件，规则全部从这里取。
  */
 
+import {
+  AUDIO_EXT,
+  GALLERY_VIDEO_EXT,
+  IMAGE_EXT,
+  extOfName,
+} from "./mediaKinds.ts";
+
 /** 分组只看这几个字段——RoomMessage 的超集即可直接传入。 */
 export interface GallerySourceMessage {
   event_id: string;
@@ -247,19 +254,10 @@ export function clampPan(
 
 export type MediaKind = "image" | "video" | "audio" | "file";
 
-const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "avif"]);
-const VIDEO_EXT = new Set(["mp4", "webm", "mov", "m4v", "ogv", "mkv"]);
-const AUDIO_EXT = new Set(["mp3", "wav", "ogg", "m4a", "aac", "flac", "opus"]);
-
-function extOf(name: string): string {
-  const base = name.split(/[?#]/)[0];
-  const i = base.lastIndexOf(".");
-  return i >= 0 ? base.slice(i + 1).toLowerCase() : "";
-}
-
 /**
  * 媒体大类判定（消息渲染分派 + 附件卡图标共用）：
  * mimetype 优先，缺 mimetype 时看 msgtype，再看文件名扩展名。
+ * 扩展集来自 lib/mediaKinds（灯箱视频集额外含 ogv/mkv，见 GALLERY_VIDEO_EXT）。
  */
 export function mediaKindOf(msg: {
   msgtype?: string;
@@ -274,9 +272,9 @@ export function mediaKindOf(msg: {
   if (msg.msgtype === "m.image") return "image";
   if (msg.msgtype === "m.video") return "video";
   if (msg.msgtype === "m.audio") return "audio";
-  const ext = extOf(msg.filename || msg.body || "");
+  const ext = extOfName(msg.filename || msg.body || "");
   if (IMAGE_EXT.has(ext)) return "image";
-  if (VIDEO_EXT.has(ext)) return "video";
+  if (GALLERY_VIDEO_EXT.has(ext)) return "video";
   if (AUDIO_EXT.has(ext)) return "audio";
   return "file";
 }

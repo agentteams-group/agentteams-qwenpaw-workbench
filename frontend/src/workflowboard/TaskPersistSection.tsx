@@ -4,12 +4,8 @@
 //   POST /tasks/{id}/persist?team=  {mode:"follow_up"|"off", goal}
 //   → 200 {ok:true, task}（setTaskPersist 已校验 task.id / mode / goal）。
 import type * as ReactNS from "react";
-import {
-  TASK_RECEIPT_INVALID,
-  setTaskPersist,
-  type TaskResource,
-} from "../api/domains/taskResource";
-import { httpErrorDetail, httpErrorStatus } from "../api/shared";
+import { setTaskPersist, type TaskResource } from "../api/domains/taskResource";
+import { taskActionError } from "../lib/taskActionError";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
 import { fmtTime } from "./helpers";
@@ -22,22 +18,19 @@ function persistError(
   error: unknown,
   tr: (text: string, vars?: Record<string, string | number>) => string,
 ): string {
-  if (error instanceof Error && error.message === TASK_RECEIPT_INVALID) {
-    return tr("未收到有效回执，请刷新任务后重试。");
-  }
-  const status = httpErrorStatus(error);
-  const detail = httpErrorDetail(error);
-  if (status === 400) return tr("持续模式配置无效（目标过长或模式不受支持）。");
-  if (status === 403) return tr("当前身份无法设置持续模式。");
-  if (status === 404 || status === 405) {
-    return tr("当前 Controller 不支持持续模式。");
-  }
-  if (status === 409) {
-    return detail
-      ? tr("持续模式设置失败：{d}", { d: detail })
-      : tr("任务状态已变化，请刷新后重试。");
-  }
-  return detail || tr("持续模式设置失败，请稍后重试。");
+  return taskActionError(error, tr, {
+    byStatus: {
+      400: "持续模式配置无效（目标过长或模式不受支持）。",
+      403: "当前身份无法设置持续模式。",
+      404: "当前 Controller 不支持持续模式。",
+      405: "当前 Controller 不支持持续模式。",
+    },
+    conflict: (detail, tr) =>
+      detail
+        ? tr("持续模式设置失败：{d}", { d: detail })
+        : tr("任务状态已变化，请刷新后重试。"),
+    fallback: "持续模式设置失败，请稍后重试。",
+  });
 }
 
 export function TaskPersistSection(props: {

@@ -61,6 +61,7 @@ export function TaskArtifactCard(props: {
         download={artifact.name}
         onClick={(e: ReactNS.MouseEvent) => void download(e)}
         aria-busy={busy || undefined}
+        aria-disabled={busy || undefined}
         aria-label={`${tr("下载任务文件")} ${artifact.name}`}
         title={tr("下载任务文件")}
         style={{
@@ -69,6 +70,7 @@ export function TaskArtifactCard(props: {
           gap: 10,
           maxWidth: 420,
           minWidth: 0,
+          minHeight: 44,
           padding: "10px 12px",
           border: `1px solid ${t.border}`,
           borderRadius: 10,
@@ -76,6 +78,7 @@ export function TaskArtifactCard(props: {
           color: t.text,
           textDecoration: "none",
           cursor: "pointer",
+          pointerEvents: busy ? "none" : undefined,
         }}
       >
         <DocIcon size={20} style={{ color: t.textSecondary, flexShrink: 0 }} />
@@ -97,10 +100,19 @@ export function TaskArtifactCard(props: {
             {meta ? ` · ${meta}` : ""}
           </span>
         </span>
-        <DownloadIcon
-          size={16}
-          style={{ color: t.textSecondary, flexShrink: 0 }}
-        />
+        {busy ? (
+          <span
+            role="status"
+            style={{ fontSize: 11.5, color: t.textSecondary, flexShrink: 0 }}
+          >
+            {tr("下载中…")}
+          </span>
+        ) : (
+          <DownloadIcon
+            size={16}
+            style={{ color: t.textSecondary, flexShrink: 0 }}
+          />
+        )}
       </a>
     );
   }
@@ -148,11 +160,15 @@ export function TaskArtifactCard(props: {
         download={artifact.name}
         onClick={(e: ReactNS.MouseEvent) => void download(e)}
         aria-busy={busy || undefined}
+        aria-disabled={busy || undefined}
         style={{
           display: "inline-flex",
           alignItems: "center",
+          justifyContent: "center",
           gap: 4,
-          padding: "4px 10px",
+          minHeight: 44,
+          minWidth: 44,
+          padding: "0 12px",
           border: `1px solid ${t.border}`,
           borderRadius: 8,
           background: t.bg,
@@ -160,10 +176,11 @@ export function TaskArtifactCard(props: {
           fontSize: 12,
           textDecoration: "none",
           cursor: "pointer",
+          pointerEvents: busy ? "none" : undefined,
         }}
       >
         <DownloadIcon size={13} />
-        {tr("确认下载")}
+        {busy ? tr("下载中…") : tr("确认下载")}
       </a>
     </div>
   );

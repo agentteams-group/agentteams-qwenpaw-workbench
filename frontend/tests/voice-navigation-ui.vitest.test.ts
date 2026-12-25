@@ -348,6 +348,8 @@ describe("WorkbenchPage / RoomChat / 看板 / 搜索 / 管理 接线", () => {
   const manage = read("manage/ManagePage.tsx");
   const files = read("manage/FilesSection.tsx");
   const lib = read("lib/voiceNavigation.ts");
+  const filterLib = read("workflowboard/filter.ts");
+  const wfTypes = read("workflowboard/types.ts");
 
   it("WorkbenchPage 执行器：页签/房间/筛选/搜索/归档信号/文件搜索；无发送调用", () => {
     expect(page).toContain("const handleVoiceNavigation = React.useCallback(");
@@ -391,6 +393,26 @@ describe("WorkbenchPage / RoomChat / 看板 / 搜索 / 管理 接线", () => {
     expect(board).toContain('tr("清除筛选")');
     expect(board).toContain('tr("没有符合筛选条件的任务")');
     expect(board).toContain("onTaskFilterChange");
+  });
+
+  it("P2-5 看板筛选领域归属：workflowboard 不再反向依赖 voiceNavigation", () => {
+    // 消费方改从新领域模块导入。
+    expect(board).toContain('from "../workflowboard/filter"');
+    expect(board).not.toContain("lib/voiceNavigation");
+    expect(wfTypes).toContain('from "./filter"');
+    expect(wfTypes).not.toContain("voiceNavigation");
+    expect(page).toContain('from "./workflowboard/filter"');
+    // 新模块承载实现；voiceNavigation 仅兼容 re-export，不保留第二份实现。
+    expect(filterLib).toContain("export function filterBoardEvents");
+    expect(filterLib).toContain("export const TASK_FILTER_LABELS");
+    expect(filterLib).toContain("export const NODE_STATUS_GROUPS");
+    expect(filterLib).not.toContain('from "../lib/voiceNavigation"');
+    expect(lib).toContain(
+      'export { TASK_FILTER_LABELS, filterBoardEvents } from "../workflowboard/filter";',
+    );
+    expect(lib).not.toContain("function filterBoardEvents");
+    expect(lib).not.toContain("const NODE_STATUS_GROUPS");
+    expect(lib).not.toContain("const DATE_STATUSES");
   });
 
   it("搜索/管理预填：MessageSearch initialQuery；ManagePage→FilesSection voiceSearch", () => {

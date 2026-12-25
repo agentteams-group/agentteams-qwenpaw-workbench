@@ -51,12 +51,15 @@ describe("chat-parity-finish", () => {
     );
   });
 
-  it("R1 接线：主气泡/ATTENTION 分支/线程面板均传 formatted_body 给 MdText", () => {
+  it("R1 接线：主气泡/ATTENTION 分支/secure-input 前文/线程面板均传 formatted_body 给 MdText", () => {
     const b = read("src/components/RoomChatBubbles.tsx");
+    // beta2 P2-7 新增第三条接线：secure-input 分支只把 marker 之前的正文
+    // （secure.before）交给 MdText 渲染，SecureInputCard 本体不渲染消息正文。
+    // 因此 3 处 = ATTENTION 分支 + 主气泡 + secure.before 前文，均属合法接线。
     assert.equal(
       (b.match(/formattedBody=\{msg\.formatted_body\}/g) ?? []).length,
-      2,
-      "RoomChatBubbles 应 2 处（ATTENTION 分支 + 主气泡）",
+      3,
+      "RoomChatBubbles 应 3 处（ATTENTION 分支 + 主气泡 + secure-input 的 secure.before 前文）",
     );
     const th = read("src/components/RoomChatThread.tsx");
     assert.ok(

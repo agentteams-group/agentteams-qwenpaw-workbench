@@ -1,11 +1,7 @@
 import type { ThemeColors } from "../theme";
 import { ShieldIcon } from "./icons";
-import { httpErrorStatus } from "../api/shared";
-import {
-  submitTaskReviewDecision,
-  taskReviewErrorDetail,
-} from "../api/domains/taskReview";
-import { TASK_RECEIPT_INVALID } from "../api/domains/taskResource";
+import { submitTaskReviewDecision } from "../api/domains/taskReview";
+import { taskActionError } from "../lib/taskActionError";
 import {
   buildAnswerContent,
   isTaskReviewApproval,
@@ -45,9 +41,6 @@ function reviewDecisionError(
   error: unknown,
   tr: (text: string, vars?: Record<string, string | number>) => string,
 ): string {
-  if (error instanceof Error && error.message === TASK_RECEIPT_INVALID) {
-    return tr("未收到有效回执，请刷新任务后重试。");
-  }
   if (
     error instanceof Error &&
     (error.message === "invalid review decision binding" ||
@@ -55,21 +48,19 @@ function reviewDecisionError(
   ) {
     return tr("审批卡信息不完整或已失效。");
   }
-  const status = httpErrorStatus(error);
-  const detail = taskReviewErrorDetail(error);
-  if (status === 400) return tr("审批卡信息不完整或已失效。");
-  if (status === 403) {
-    return tr("当前身份无法审批，请确认已用任务请求人的账号登录。");
-  }
-  if (status === 404 || status === 405) {
-    return tr("任务不存在，或当前 Controller 不支持任务验收决策。");
-  }
-  if (status === 409) {
-    return detail.includes("different decision")
-      ? tr("该提交已有不同的验收决定，请刷新任务后查看。")
-      : tr("提交状态或审批卡已变化，请刷新任务后查看。");
-  }
-  return detail || tr("提交审批失败，请稍后重试。");
+  return taskActionError(error, tr, {
+    byStatus: {
+      400: "审批卡信息不完整或已失效。",
+      403: "当前身份无法审批，请确认已用任务请求人的账号登录。",
+      404: "任务不存在，或当前 Controller 不支持任务验收决策。",
+      405: "任务不存在，或当前 Controller 不支持任务验收决策。",
+    },
+    conflict: (detail, tr) =>
+      detail.includes("different decision")
+        ? tr("该提交已有不同的验收决定，请刷新任务后查看。")
+        : tr("提交状态或审批卡已变化，请刷新任务后查看。"),
+    fallback: "提交审批失败，请稍后重试。",
+  });
 }
 
 /** Matrix 结构化工具审批（org.agentteams.approval）。 */

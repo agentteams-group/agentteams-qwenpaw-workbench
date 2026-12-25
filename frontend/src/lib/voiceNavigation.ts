@@ -1,7 +1,8 @@
 // 语音导航（Dashboard #425 / AT 1.3.1 `POST /api/v1/navigation/resolve`）——纯逻辑层。
 //
 // 为什么单独抽 lib：resolver 是普通 HTTP（api/domains/navigation.ts），而 action →
-// 工作台意图的映射、响应校验、任务筛选/草稿指令全是纯函数，node 可直测；组件只做
+// 工作台意图的映射、响应校验、草稿指令全是纯函数，node 可直测；任务看板筛选已按
+// P2-5 迁至 workflowboard/filter.ts（本模块保留兼容 re-export）。组件只做
 // 浏览器/React 副作用绑定（麦克风、toast、页签/房间/筛选状态）。与 speechInput.ts
 // 同一分层纪律。
 //
@@ -16,6 +17,7 @@
 
 import { isRecord } from "./parse.ts";
 import { appendTranscript } from "./speechInput";
+import { compactText, type VoiceTaskFilter } from "../workflowboard/filter";
 
 /** localStorage 偏好键：语音导航开关（默认开；"0" = 关）。 */
 export const VOICE_NAVIGATION_STORAGE_KEY =
@@ -127,34 +129,10 @@ export type WorkbenchTab =
 
 export type VoiceManageSection = "team" | "crd" | "people" | "cluster" | "files";
 
-export type VoiceTaskFilter =
-  | "active"
-  | "blocked"
-  | "review"
-  | "assignee"
-  | "completed"
-  | "pending"
-  | "failed"
-  | "cancelled"
-  | "today"
-  | "yesterday"
-  | "recent_task"
-  | "reset";
-
-export type VoiceTaskStatusFilter = Exclude<
-  VoiceTaskFilter,
-  "assignee" | "reset"
->;
-
-/** 任务看板筛选（WorkflowBoard 消费；也可单独由看板清除按钮写回）。 */
-export interface TaskBoardFilter {
-  status?: VoiceTaskStatusFilter;
-  assignee?: string;
-  query?: string;
-}
-
+// 任务看板筛选类型（VoiceTaskFilter / VoiceTaskStatusFilter / TaskBoardFilter /
+// VoiceTaskFilterChip）已迁至 workflowboard/filter.ts（P2-5）；本模块在下方兼容
+// re-export，意图/映射仍用其中的 VoiceTaskFilter。
 export type VoiceTaskView = "overview" | "topology" | "events";
-export type VoiceTaskFilterChip = VoiceTaskStatusFilter;
 
 export type VoiceLocateScope =
   | "back"
@@ -314,14 +292,8 @@ export interface VoiceRoomLike {
   last_ts?: number;
 }
 
-function compactText(value: unknown): string {
-  if (typeof value !== "string") return "";
-  return value
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]/gu, "");
-}
-
+// compactText（NFKC/小写/去符号）随看板筛选迁至 workflowboard/filter.ts，
+// 本模块的会话名匹配复用其导出（单一实现，避免两份归一化漂移）。
 /** 名称比较用（NFKC + 小写 + 去空白）。导出供 WorkbenchPage 任务/项目名匹配复用。 */
 export function normalizeVoiceText(value: unknown): string {
   if (typeof value !== "string") return "";
@@ -384,157 +356,16 @@ export function previousRoomId(
   return undefined;
 }
 
-// ── 任务看板筛选（WorkflowBoard / voice-locations 的 workbench 子集）────
-
-interface BoardEventLike {
-  runId: string;
-  title?: string;
-  ts?: number;
-  nodes?: readonly unknown[];
-}
-
-const DATE_STATUSES = new Set<VoiceTaskStatusFilter>([
-  "today",
-  "yesterday",
-  "recent_task",
-]);
-
-const NODE_STATUS_GROUPS: Record<
-  Exclude<VoiceTaskStatusFilter, "today" | "yesterday" | "recent_task">,
-  readonly string[]
-> = {
-  // 进行中：已派发/执行中（含待验收前的 submitted，与 AT/Dashboard 口径接近）。
-  active: [
-    "active",
-    "running",
-    "assigned",
-    "acknowledged",
-    "delegated",
-    "in_progress",
-    "in-progress",
-  ],
-  // 卡住 = 阻塞列（失败单列，由 failed 筛选负责；与 Dashboard blocked 略收窄）。
-  blocked: ["blocked"],
-  review: ["submitted", "review", "revision"],
-  completed: ["completed", "done", "success", "succeeded"],
-  pending: ["pending", "planned", "planning", "prepared", "waiting"],
-  failed: ["failed", "error"],
-  cancelled: ["cancelled", "canceled"],
-};
-
-/** 看板筛选 chip 文案（中文源串；调用方 tr() 转英；键均在 i18n DICT）。 */
-export const TASK_FILTER_LABELS: Record<VoiceTaskStatusFilter, string> = {
-  active: "进行中",
-  blocked: "阻塞",
-  review: "待验收",
-  completed: "已完成",
-  pending: "待开始",
-  failed: "失败",
-  cancelled: "已取消",
-  today: "今天",
-  yesterday: "昨天",
-  recent_task: "最近任务",
-};
-
-function nodeRecord(node: unknown): Record<string, unknown> {
-  return isRecord(node) ? node : {};
-}
-
-function nodeTextList(node: Record<string, unknown>, event: BoardEventLike): string[] {
-  const out: string[] = [];
-  for (const key of ["task", "name", "id", "subagent", "assignee", "title"]) {
-    const value = node[key];
-    if (typeof value === "string" && value.trim()) out.push(value);
-  }
-  if (typeof event.title === "string" && event.title) out.push(event.title);
-  out.push(event.runId);
-  return out;
-}
-
-function nodeMatchesStatus(
-  node: Record<string, unknown>,
-  status: VoiceTaskStatusFilter | undefined,
-): boolean {
-  if (!status || DATE_STATUSES.has(status)) return true;
-  const raw = typeof node.status === "string" ? node.status.trim().toLowerCase() : "";
-  const group =
-    NODE_STATUS_GROUPS[status as keyof typeof NODE_STATUS_GROUPS] || [];
-  return group.includes(raw);
-}
-
-function nodeMatchesAssignee(
-  node: Record<string, unknown>,
-  assignee: string | undefined,
-): boolean {
-  const wanted = compactText(assignee);
-  if (!wanted) return true;
-  for (const key of ["subagent", "assignee", "assigned_to"]) {
-    const value = node[key];
-    if (typeof value === "string" && compactText(value).includes(wanted)) return true;
-  }
-  return false;
-}
-
-function nodeMatchesQuery(
-  node: Record<string, unknown>,
-  event: BoardEventLike,
-  query: string | undefined,
-): boolean {
-  const wanted = compactText(query);
-  if (!wanted) return true;
-  return nodeTextList(node, event).some((text) => compactText(text).includes(wanted));
-}
-
-/**
- * 看板事件筛选：按节点状态 / 负责人 / 关键词裁剪；日期类（今天/昨天/最近任务）
- * 按项目活动 ts 事件级过滤（节点无可靠完成时间，today_completed 映射为不支持）。
- * 事件保留原形状，只替换 nodes 为命中节点（BoardColumnsView 复用同一卡片逻辑）。
- */
-export function filterBoardEvents<T extends BoardEventLike>(
-  events: readonly T[],
-  filter: TaskBoardFilter | null | undefined,
-  now: Date = new Date(),
-): T[] {
-  if (!filter) return [...events];
-  const status = filter.status;
-  const assignee = filter.assignee;
-  const query = filter.query;
-  if (!status && !assignee && !query) return [...events];
-  const dayStart = (d: Date) =>
-    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const todayStart = dayStart(now);
-  const todayEnd = todayStart + 24 * 60 * 60 * 1000;
-  const yesterdayStart = todayStart - 24 * 60 * 60 * 1000;
-  const newestTs = events.reduce((max, event) => {
-    const ts = typeof event.ts === "number" && Number.isFinite(event.ts) ? event.ts : 0;
-    return Math.max(max, ts);
-  }, 0);
-  const out: T[] = [];
-  for (const event of events) {
-    const ts = typeof event.ts === "number" && Number.isFinite(event.ts) ? event.ts : 0;
-    if (status === "today" && !(ts >= todayStart && ts < todayEnd)) continue;
-    if (status === "yesterday" && !(ts >= yesterdayStart && ts < todayStart)) continue;
-    if (status === "recent_task" && !(newestTs > 0 && ts === newestTs)) continue;
-    const nodes = Array.isArray(event.nodes) ? event.nodes : [];
-    if (nodes.length === 0) {
-      // 无 DAG 节点的项目：只有关键词能命中项目名（状态/负责人无节点可裁）。
-      if (!status && !assignee && nodeMatchesQuery({}, event, query)) out.push(event);
-      continue;
-    }
-    const matched = nodes.filter((raw) => {
-      const node = nodeRecord(raw);
-      return (
-        nodeMatchesStatus(node, status) &&
-        nodeMatchesAssignee(node, assignee) &&
-        nodeMatchesQuery(node, event, query)
-      );
-    });
-    if (matched.length === 0) continue;
-    if (matched.length === nodes.length) out.push(event);
-    else out.push({ ...event, nodes: matched });
-  }
-  return out;
-}
+// ── 任务看板筛选（P2-5 已迁至 workflowboard/filter.ts；此处仅兼容 re-export）──
+// 既有调用/测试（含 tests/voice-navigation*.ts）仍可从本模块导入；看板/工作台
+// 新代码直接从 workflowboard/filter.ts 导入，workflowboard 不再反向依赖本模块。
+export { TASK_FILTER_LABELS, filterBoardEvents } from "../workflowboard/filter";
+export type {
+  TaskBoardFilter,
+  VoiceTaskFilter,
+  VoiceTaskStatusFilter,
+  VoiceTaskFilterChip,
+} from "../workflowboard/filter";
 
 // ── AT action → 工作台意图映射（白名单；不产生发送意图）────────────────
 

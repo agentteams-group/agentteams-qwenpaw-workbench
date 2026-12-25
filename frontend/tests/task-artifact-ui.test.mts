@@ -300,3 +300,174 @@ test("敏感产物卡：先警示、确认后下载（role=note），同样不�
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("UI-15 大文件卡：下载期间有可见 loading / aria-busy，双点只发一次，完成后恢复", async () => {
+  const { messages } = installDom();
+  const downloads: unknown[][] = [];
+  let resolveDownload: ((ok: boolean) => void) | undefined;
+  const pending = new Promise<boolean>((resolve) => {
+    resolveDownload = resolve;
+  });
+  (globalThis as Record<string, unknown>).__taskArtifactCardUiTest = {
+    download: async (...args: unknown[]) => {
+      downloads.push(args);
+      return pending;
+    },
+  };
+  const artifact = parseTaskArtifactNotice(marker());
+  assert.ok(artifact);
+  const tmp = mkdtempSync(path.join(tmpdir(), "task-artifact-card-loading-"));
+  try {
+    const { TaskArtifactCard } = await loadUi(tmp);
+    const { createRoot } = await import("react-dom/client");
+    const act = React.act as (cb: () => Promise<void> | void) => Promise<void>;
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(E(TaskArtifactCard, { artifact, t: colors, tr }) as never);
+    });
+    const anchor = container.querySelector("a") as HTMLAnchorElement;
+    assert.equal(anchor.style.minHeight, "44px", "触控命中区 ≥44px");
+    assert.equal(anchor.getAttribute("aria-busy"), null, "空闲时无 aria-busy");
+
+    const click = async () => {
+      await act(async () => {
+        anchor.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, cancelable: true }),
+        );
+      });
+    };
+    await click();
+    assert.equal(downloads.length, 1);
+    // 请求未完成：可见 loading 文案 + aria-busy/aria-disabled + 阻断重复点击。
+    assert.match(container.textContent || "", /下载中…/);
+    assert.equal(anchor.getAttribute("aria-busy"), "true");
+    assert.equal(anchor.getAttribute("aria-disabled"), "true");
+    assert.equal(anchor.style.pointerEvents, "none");
+    const during = container.querySelector('[role="status"]');
+    assert.ok(during, "loading 文案有 status 语义");
+    assert.equal(during!.textContent, "下载中…");
+    assert.equal(messages.length, 0, "请求未完成不提前 toast");
+    // 双点（含绕过 pointer-events 的程序化点击）只发一次。
+    await click();
+    assert.equal(downloads.length, 1, "busy 期间重复点击被忽略");
+
+    // 完成：loading 消失、aria 状态复位、无失败 toast。
+    await act(async () => {
+      resolveDownload?.(true);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.doesNotMatch(container.textContent || "", /下载中…/);
+    assert.equal(anchor.getAttribute("aria-busy"), null);
+    assert.equal(anchor.getAttribute("aria-disabled"), null);
+    assert.equal(anchor.style.pointerEvents, "");
+    assert.equal(messages.length, 0);
+    root.unmount();
+
+    // 失败：loading 同样复位，原有失败 toast 不变。
+    // 注意：组件模块加载时已绑定首次 installDom 的 host（antd.message），
+    // 这里复用同一 DOM/host，只替换下载 stub，避免 toast 落到旧数组。
+    const downloads2: unknown[][] = [];
+    let resolve2: ((ok: boolean) => void) | undefined;
+    const pending2 = new Promise<boolean>((resolve) => {
+      resolve2 = resolve;
+    });
+    (globalThis as Record<string, unknown>).__taskArtifactCardUiTest = {
+      download: async (...args: unknown[]) => {
+        downloads2.push(args);
+        return pending2;
+      },
+    };
+    const container2 = document.createElement("div");
+    document.body.appendChild(container2);
+    const root2 = createRoot(container2);
+    await act(async () => {
+      root2.render(E(TaskArtifactCard, { artifact, t: colors, tr }) as never);
+    });
+    const anchor2 = container2.querySelector("a") as HTMLAnchorElement;
+    await act(async () => {
+      anchor2.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true }),
+      );
+    });
+    assert.match(container2.textContent || "", /下载中…/);
+    await act(async () => {
+      resolve2?.(false);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.doesNotMatch(container2.textContent || "", /下载中…/);
+    assert.deepEqual(messages, ["下载失败，请稍后重试"]);
+    assert.equal(anchor2.getAttribute("aria-busy"), null);
+    root2.unmount();
+    assert.equal(downloads2.length, 1);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("UI-15/UI-04 敏感卡：确认下载期间 loading，按钮 ≥44×44，完成后恢复", async () => {
+  const { messages } = installDom();
+  const downloads: unknown[][] = [];
+  let resolveDownload: ((ok: boolean) => void) | undefined;
+  const pending = new Promise<boolean>((resolve) => {
+    resolveDownload = resolve;
+  });
+  (globalThis as Record<string, unknown>).__taskArtifactCardUiTest = {
+    download: async (...args: unknown[]) => {
+      downloads.push(args);
+      return pending;
+    },
+  };
+  const artifact = parseTaskArtifactNotice(
+    marker({
+      name: "secret.txt",
+      kind: "intermediate",
+      sha256: A64,
+      sensitive: true,
+      referenceOnly: false,
+      size: 512,
+    }),
+  );
+  assert.ok(artifact);
+  const tmp = mkdtempSync(path.join(tmpdir(), "task-artifact-card-warn-loading-"));
+  try {
+    const { TaskArtifactCard } = await loadUi(tmp);
+    const { createRoot } = await import("react-dom/client");
+    const act = React.act as (cb: () => Promise<void> | void) => Promise<void>;
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(E(TaskArtifactCard, { artifact, t: colors, tr }) as never);
+    });
+    const anchor = container.querySelector("a") as HTMLAnchorElement;
+    assert.equal(anchor.style.minHeight, "44px", "触控命中区 ≥44px");
+    assert.equal(anchor.style.minWidth, "44px", "触控命中区 ≥44px");
+    assert.match(container.textContent || "", /确认下载/);
+
+    await act(async () => {
+      anchor.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true }),
+      );
+    });
+    assert.equal(downloads.length, 1);
+    assert.doesNotMatch(container.textContent || "", /确认下载/);
+    assert.match(container.textContent || "", /下载中…/);
+    assert.equal(anchor.getAttribute("aria-busy"), "true");
+    assert.equal(anchor.getAttribute("aria-disabled"), "true");
+    assert.equal(anchor.style.pointerEvents, "none");
+
+    await act(async () => {
+      resolveDownload?.(true);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.match(container.textContent || "", /确认下载/);
+    assert.doesNotMatch(container.textContent || "", /下载中…/);
+    assert.equal(anchor.getAttribute("aria-busy"), null);
+    assert.equal(messages.length, 0);
+    root.unmount();
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

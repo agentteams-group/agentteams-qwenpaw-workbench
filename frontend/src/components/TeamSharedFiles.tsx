@@ -10,6 +10,12 @@
  * 权限：`controller-auth.admin === true` 才显示上传/新建文件夹/复制/移动/
  * 删除；非管理员仅只读浏览。列表读取失败（如 QwenPaw 的 Docker 网关 403）
  * 时保留提示并停用写入口，绝不崩。
+ *
+ * P2-11：面包屑 / 列表行 / 加载-错误-空态壳复用 components/FileBrowserShared
+ * （只读 AgentExports 面板同一套）；写操作按钮仍由本面板按权限传入。
+ * UI-10：切换目录/加载期间清空旧条目并禁用全部操作（loading 纳入
+ * actionsDisabled），避免把父目录条目当当前目录可点。
+ * UI-11：删除确认 danger；多文件上传显示「上传中…（n/m）」并锁行操作。
  */
 import type * as ReactNS from "react";
 import { useT } from "../i18n";
@@ -18,7 +24,6 @@ import { fetchControllerAuth } from "../api/domains/settings";
 import { fetchTeamFilesFresh, type TeamFileEntry } from "../api/domains/teams";
 import { downloadViaHost, resolvePluginUrl } from "../api/domains/chat";
 import { invalidateTags } from "../requestCache";
-import { fmtBytes } from "../manage/files/format";
 import {
   changeTeamFile,
   isProtectedTeamPath,
@@ -28,13 +33,24 @@ import {
   teamFileErrorText,
 } from "../lib/teamFileActions";
 import { FilePreview, type PreviewFile } from "./FilePreview";
+import {
+  FileBreadcrumb,
+  FileListStatus,
+  FileRow,
+  TOUCH_MIN,
+} from "./FileBrowserShared";
 
 const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;
 const antd = host.antd;
 
+/** 多文件上传进度（n/m）；null/缺省 = 当前没有上传任务。 */
+export interface TeamSharedUploadProgress {
+  done: number;
+  total: number;
+}
+
 export interface TeamSharedFilesViewProps {
-  team: string;
   prefix: string;
   entries: TeamFileEntry[];
   loading: boolean;
@@ -43,6 +59,8 @@ export interface TeamSharedFilesViewProps {
   canManage: boolean;
   authKnown: boolean;
   busy: boolean;
+  /** 多文件上传进度：显示「上传中…（n/m）」并对上传按钮 loading。 */
+  uploadProgress?: TeamSharedUploadProgress | null;
   onRefresh: () => void;
   onNavigate: (prefix: string) => void;
   onUp: () => void;
@@ -62,7 +80,6 @@ function entryName(entry: TeamFileEntry): string {
 /** 共享文件区展示层（纯 props；SSR 测试直接渲染本组件）。 */
 export function TeamSharedFilesView(props: TeamSharedFilesViewProps) {
   const {
-    team,
     prefix,
     entries,
     loading,
@@ -71,6 +88,7 @@ export function TeamSharedFilesView(props: TeamSharedFilesViewProps) {
     canManage,
     authKnown,
     busy,
+    uploadProgress,
     onRefresh,
     onNavigate,
     onUp,
@@ -85,15 +103,15 @@ export function TeamSharedFilesView(props: TeamSharedFilesViewProps) {
   const t = useThemeColors();
   const tr = useT();
   const protectedHere = isProtectedTeamPath(prefix);
-  const actionsDisabled = busy || !!error;
-  const segments = prefix.split("/").filter(Boolean);
-  const listUnavailable = errorStatus === 403;
-  const errorTitle = listUnavailable
-    ? tr("团队共享文件读取通道不可用")
-    : tr("团队共享文件加载失败");
-  const errorDesc = listUnavailable
-    ? `${error} · ${tr("写操作已停用")}`
-    : error;
+  // UI-10：loading 期间同样停用写入口/行操作（旧条目在容器侧已清空，
+  // 这里再兜一层，避免任何调用方把旧列表当当前目录操作）。
+  const actionsDisabled = busy || !!error || loading;
+  const rowDisabled = busy || !!error || loading;
+  const uploading = uploadProgress != null;
+  const segments = prefix
+    .split("/")
+    .filter(Boolean)
+    .map((seg, i, all) => ({ label: seg, target: all.slice(0, i + 1).join("/") }));
 
   return (
     <section
@@ -107,19 +125,15 @@ export function TeamSharedFilesView(props: TeamSharedFilesViewProps) {
         gap: 8,
       }}
     >
+      {/* UI-09：团队名由外层 ProjectFiles 的房间标签承载，区块头只留
+          「团队共享文件」+ 刷新（明确作用域：刷新共享文件），不重复 team Tag。 */}
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
         <span style={{ fontSize: 12.5, fontWeight: 600, color: t.text }}>
           {tr("团队共享文件")}
         </span>
-        <antd.Tag style={{ margin: 0, fontSize: 10 }}>{team}</antd.Tag>
         <div style={{ flex: 1 }} />
-        {prefix ? (
-          <antd.Button size="small" onClick={onUp}>
-            {tr("返回上级")}
-          </antd.Button>
-        ) : null}
-        <antd.Button size="small" loading={loading} onClick={onRefresh}>
-          {tr("刷新")}
+        <antd.Button size="small" loading={loading} style={TOUCH_MIN} onClick={onRefresh}>
+          {tr("刷新共享文件")}
         </antd.Button>
       </div>
 
@@ -134,36 +148,35 @@ export function TeamSharedFilesView(props: TeamSharedFilesViewProps) {
         </div>
       ) : null}
 
-      <div style={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap" }}>
-        <antd.Button type="text" size="small" onClick={() => onNavigate("")}>
-          {tr("团队共享根目录")}
-        </antd.Button>
-        {segments.map((seg, i) => {
-          const target = segments.slice(0, i + 1).join("/");
-          return (
-            <React.Fragment key={target}>
-              <span style={{ color: t.textSecondary }}>/</span>
-              <antd.Button type="text" size="small" onClick={() => onNavigate(target)}>
-                {seg}
-              </antd.Button>
-            </React.Fragment>
-          );
-        })}
-      </div>
+      <FileBreadcrumb
+        rootLabel={tr("团队共享根目录")}
+        rootTarget=""
+        segments={segments}
+        onNavigate={onNavigate}
+        onBack={prefix ? onUp : undefined}
+      />
 
       {canManage ? (
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           <antd.Button
             size="small"
+            loading={uploading}
             disabled={actionsDisabled || protectedHere}
+            style={TOUCH_MIN}
             title={protectedHere ? tr("受保护目录，不可修改") : undefined}
             onClick={onUpload}
           >
-            {tr("上传")}
+            {uploading && uploadProgress
+              ? tr("上传中…（{n}/{m}）", {
+                  n: uploadProgress.done,
+                  m: uploadProgress.total,
+                })
+              : tr("上传")}
           </antd.Button>
           <antd.Button
             size="small"
             disabled={actionsDisabled || protectedHere}
+            style={TOUCH_MIN}
             title={protectedHere ? tr("受保护目录，不可修改") : undefined}
             onClick={onMkdir}
           >
@@ -182,96 +195,70 @@ export function TeamSharedFilesView(props: TeamSharedFilesViewProps) {
         </div>
       ) : null}
 
-      {error ? (
-        <antd.Alert
-          type="warning"
-          showIcon
-          message={errorTitle}
-          description={<span style={{ fontSize: 11.5 }}>{errorDesc}</span>}
-          action={
-            <antd.Button size="small" onClick={onRefresh}>
-              {tr("重试")}
-            </antd.Button>
-          }
-        />
-      ) : null}
+      <FileListStatus
+        loading={loading}
+        error={error}
+        errorStatus={errorStatus}
+        errorTitle={tr("团队共享文件加载失败")}
+        forbiddenTitle={tr("团队共享文件读取通道不可用")}
+        forbiddenHint={tr("写操作已停用")}
+        onRetry={onRefresh}
+        emptyText={entries.length === 0 ? tr("此目录暂无文件") : undefined}
+      />
 
-      {loading && entries.length === 0 ? <antd.Spin size="small" /> : null}
-      {!loading && !error && entries.length === 0 ? (
-        <antd.Empty description={tr("此目录暂无文件")} />
-      ) : null}
-
-      {entries.length > 0 ? (
+      {!loading && !error && entries.length > 0 ? (
         <div style={{ display: "grid", gap: 4 }}>
           {entries.map((entry) => {
             const name = entryName(entry);
             const protectedEntry = isProtectedTeamPath(entry.key);
-            const rowDisabled = busy || !!error || protectedEntry;
+            const actionDisabled = rowDisabled || protectedEntry;
             return (
-              <div
+              <FileRow
                 key={entry.key}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  flexWrap: "wrap",
-                  fontSize: 11.5,
-                  padding: "3px 6px",
-                  borderRadius: 6,
-                  background: t.hoverBg,
-                }}
-              >
-                <antd.Button
-                  type="text"
-                  size="small"
-                  onClick={() => (entry.isPrefix ? onNavigate(entry.key) : onPreview(entry))}
-                  title={entry.key}
-                >
-                  {name}
-                </antd.Button>
-                <span style={{ color: t.textSecondary }}>
-                  {entry.isPrefix ? tr("目录") : fmtBytes(entry.size)}
-                </span>
-                <div style={{ flex: 1 }} />
-                {!entry.isPrefix ? (
-                  <antd.Button size="small" onClick={() => onPreview(entry)}>
-                    {tr("预览")}
-                  </antd.Button>
-                ) : null}
-                {!entry.isPrefix ? (
-                  <antd.Button size="small" onClick={() => onDownload(entry)}>
-                    {tr("下载")}
-                  </antd.Button>
-                ) : null}
-                {canManage ? (
-                  <>
-                    <antd.Button
-                      size="small"
-                      disabled={rowDisabled}
-                      title={protectedEntry ? tr("受保护目录，不可修改") : undefined}
-                      onClick={() => onCopy(entry)}
-                    >
-                      {tr("复制")}
-                    </antd.Button>
-                    <antd.Button
-                      size="small"
-                      disabled={rowDisabled}
-                      title={protectedEntry ? tr("受保护目录，不可修改") : undefined}
-                      onClick={() => onMove(entry)}
-                    >
-                      {tr("移动")}
-                    </antd.Button>
-                    <antd.Button
-                      size="small"
-                      disabled={rowDisabled}
-                      title={protectedEntry ? tr("受保护目录，不可修改") : undefined}
-                      onClick={() => onDelete(entry)}
-                    >
-                      {tr("删除")}
-                    </antd.Button>
-                  </>
-                ) : null}
-              </div>
+                name={name}
+                path={entry.key}
+                isDir={entry.isPrefix}
+                size={entry.size}
+                disabled={rowDisabled}
+                onOpen={() =>
+                  entry.isPrefix ? onNavigate(entry.key) : onPreview(entry)
+                }
+                onPreview={entry.isPrefix ? undefined : () => onPreview(entry)}
+                onDownload={entry.isPrefix ? undefined : () => onDownload(entry)}
+                actions={
+                  canManage ? (
+                    <>
+                      <antd.Button
+                        size="small"
+                        style={TOUCH_MIN}
+                        disabled={actionDisabled}
+                        title={protectedEntry ? tr("受保护目录，不可修改") : undefined}
+                        onClick={() => onCopy(entry)}
+                      >
+                        {tr("复制")}
+                      </antd.Button>
+                      <antd.Button
+                        size="small"
+                        style={TOUCH_MIN}
+                        disabled={actionDisabled}
+                        title={protectedEntry ? tr("受保护目录，不可修改") : undefined}
+                        onClick={() => onMove(entry)}
+                      >
+                        {tr("移动")}
+                      </antd.Button>
+                      <antd.Button
+                        size="small"
+                        style={TOUCH_MIN}
+                        disabled={actionDisabled}
+                        title={protectedEntry ? tr("受保护目录，不可修改") : undefined}
+                        onClick={() => onDelete(entry)}
+                      >
+                        {tr("删除")}
+                      </antd.Button>
+                    </>
+                  ) : undefined
+                }
+              />
             );
           })}
         </div>
@@ -296,6 +283,9 @@ export default function TeamSharedFiles({ team }: { team: string }) {
   const [error, setError] = React.useState("");
   const [errorStatus, setErrorStatus] = React.useState<number | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [uploadProgress, setUploadProgress] = React.useState<TeamSharedUploadProgress | null>(
+    null,
+  );
   const [preview, setPreview] = React.useState<PreviewFile | null>(null);
   const [op, setOp] = React.useState<OpState | null>(null);
   const [opValue, setOpValue] = React.useState("");
@@ -306,6 +296,9 @@ export default function TeamSharedFiles({ team }: { team: string }) {
     async (dir: string) => {
       const seq = ++seqRef.current;
       setLoading(true);
+      // UI-10：先清空旧目录条目（即使某次渲染漏掉 loading，旧条目也不会
+      // 被当成新目录的内容展示/点击）。
+      setEntries([]);
       setError("");
       setErrorStatus(null);
       try {
@@ -340,10 +333,13 @@ export default function TeamSharedFiles({ team }: { team: string }) {
   }, [team]);
 
   React.useEffect(() => {
+    // 切换团队：作废在途请求，避免旧团队结果晚到污染新团队列表。
+    seqRef.current += 1;
     setPrefix("");
     setEntries([]);
     setError("");
     setErrorStatus(null);
+    setUploadProgress(null);
   }, [team]);
 
   React.useEffect(() => {
@@ -351,6 +347,20 @@ export default function TeamSharedFiles({ team }: { team: string }) {
   }, [load, prefix]);
 
   const canManage = auth?.admin === true;
+
+  /** 切换目录：立即清空旧条目并进入 loading，避免「新面包屑 + 旧条目」一帧。 */
+  const navigate = React.useCallback(
+    (next: string) => {
+      if (next === prefix) return;
+      // UI-10：作废在途的旧目录请求（晚到结果不得把旧条目写回新目录），
+      // 同步清空旧条目并进入 loading。
+      seqRef.current += 1;
+      setEntries([]);
+      setLoading(true);
+      setPrefix(next);
+    },
+    [prefix],
+  );
 
   const refresh = React.useCallback(() => {
     invalidateTags(["team-files"]);
@@ -375,15 +385,19 @@ export default function TeamSharedFiles({ team }: { team: string }) {
     e.target.value = "";
     if (files.length === 0 || !canManage || busy) return;
     setBusy(true);
+    setUploadProgress({ done: 0, total: files.length });
     let failed: unknown = null;
-    for (const f of files) {
+    for (let i = 0; i < files.length; i += 1) {
+      const f = files[i];
       try {
         await changeTeamFile(team, "upload", prefix, joinTeamPath(prefix, f.name), f);
+        setUploadProgress({ done: i + 1, total: files.length });
       } catch (err) {
         failed = err;
         break;
       }
     }
+    setUploadProgress(null);
     setBusy(false);
     if (failed) {
       report(failed);
@@ -433,6 +447,9 @@ export default function TeamSharedFiles({ team }: { team: string }) {
         : tr("删除后不可恢复，请确认。"),
       okText: tr("删除"),
       cancelText: tr("取消"),
+      // UI-11：删除确认标危险色；UI-04：确认/取消按钮触控 ≥44px。
+      okButtonProps: { danger: true, style: TOUCH_MIN },
+      cancelButtonProps: { style: TOUCH_MIN },
       onOk: async () => {
         if (busy) return;
         setBusy(true);
@@ -477,7 +494,6 @@ export default function TeamSharedFiles({ team }: { team: string }) {
   return (
     <div>
       <TeamSharedFilesView
-        team={team}
         prefix={prefix}
         entries={entries}
         loading={loading}
@@ -486,9 +502,10 @@ export default function TeamSharedFiles({ team }: { team: string }) {
         canManage={canManage}
         authKnown={auth !== null}
         busy={busy}
+        uploadProgress={uploadProgress}
         onRefresh={refresh}
-        onNavigate={(p) => setPrefix(p)}
-        onUp={() => setPrefix(parentTeamPath(prefix))}
+        onNavigate={navigate}
+        onUp={() => navigate(parentTeamPath(prefix))}
         onUpload={() => fileInputRef.current?.click()}
         onMkdir={() => openOp({ kind: "mkdir" }, "")}
         onCopy={(entry) => openOp({ kind: "copy", entry }, prefix)}
@@ -512,6 +529,8 @@ export default function TeamSharedFiles({ team }: { team: string }) {
         okText={op?.kind === "mkdir" ? tr("保存") : op?.kind === "copy" ? tr("复制") : tr("移动")}
         cancelText={tr("取消")}
         confirmLoading={busy}
+        okButtonProps={{ style: TOUCH_MIN }}
+        cancelButtonProps={{ style: TOUCH_MIN }}
         onOk={() => void submitOp()}
         onCancel={() => {
           if (!busy) setOp(null);

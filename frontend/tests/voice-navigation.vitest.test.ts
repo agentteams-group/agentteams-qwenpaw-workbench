@@ -35,6 +35,11 @@ import {
   classifyNavigationStatus,
   resolveNavigation,
 } from "../src/api/domains/navigation";
+import {
+  NODE_STATUS_GROUPS,
+  TASK_FILTER_LABELS as DOMAIN_TASK_FILTER_LABELS,
+  filterBoardEvents as domainFilterBoardEvents,
+} from "../src/workflowboard/filter";
 
 // ── 宿主 fetch 桩（resolveNavigation 经 requestJson → host.fetch）──────────
 interface FetchCall {
@@ -579,6 +584,71 @@ describe("filterBoardEvents（任务看板筛选）", () => {
     for (const label of Object.values(TASK_FILTER_LABELS)) {
       expect(label.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("P2-5：看板筛选迁至 workflowboard/filter（领域归属与兼容 re-export）", () => {
+  it("voiceNavigation 的兼容导出与新模块是同一实现（单一来源）", () => {
+    expect(filterBoardEvents).toBe(domainFilterBoardEvents);
+    expect(TASK_FILTER_LABELS).toBe(DOMAIN_TASK_FILTER_LABELS);
+  });
+
+  it("新模块可直接消费：筛选结果与 chip 文案与迁出前一致", () => {
+    const now = new Date(2026, 11, 25, 12, 0, 0);
+    const events = [
+      {
+        runId: "a",
+        title: "发布",
+        ts: new Date(2026, 11, 25, 9, 0).getTime(),
+        nodes: [{ status: "submitted", subagent: "alice" }],
+      },
+      {
+        runId: "b",
+        title: "修订",
+        ts: new Date(2026, 11, 24, 9, 0).getTime(),
+        nodes: [{ status: "revision", subagent: "bob" }],
+      },
+    ];
+    expect(
+      domainFilterBoardEvents(events, { status: "review" }, now).map((e) => e.runId),
+    ).toEqual(["a", "b"]);
+    expect(
+      domainFilterBoardEvents(events, { assignee: "ALICE!" }, now).map((e) => e.runId),
+    ).toEqual(["a"]);
+    expect(domainFilterBoardEvents(events, null, now)).toEqual(events);
+    expect(DOMAIN_TASK_FILTER_LABELS).toEqual({
+      active: "进行中",
+      blocked: "阻塞",
+      review: "待验收",
+      completed: "已完成",
+      pending: "待开始",
+      failed: "失败",
+      cancelled: "已取消",
+      today: "今天",
+      yesterday: "昨天",
+      recent_task: "最近任务",
+    });
+  });
+
+  it("NODE_STATUS_GROUPS 仍是筛选口径，不等同于展示列归一（差异保留）", () => {
+    // 筛选口径：submitted/revision 均归「待验收」；blocked 仅 block，不含 revision。
+    expect(NODE_STATUS_GROUPS.review).toEqual(["submitted", "review", "revision"]);
+    expect(NODE_STATUS_GROUPS.blocked).toEqual(["blocked"]);
+    // 展示列 workflowStatusToTaskStatus 为 submitted→in_progress、revision→blocked；
+    // 若误用展示口径，以下过滤结果会与上述筛选口径不符。
+    const now = new Date(2026, 11, 25, 12, 0, 0);
+    const events = [
+      { runId: "submitted", ts: now.getTime(), nodes: [{ status: "submitted" }] },
+      { runId: "revision", ts: now.getTime(), nodes: [{ status: "revision" }] },
+      { runId: "in_progress", ts: now.getTime(), nodes: [{ status: "in_progress" }] },
+    ];
+    expect(
+      domainFilterBoardEvents(events, { status: "review" }, now).map((e) => e.runId),
+    ).toEqual(["submitted", "revision"]);
+    expect(domainFilterBoardEvents(events, { status: "blocked" }, now)).toEqual([]);
+    expect(
+      domainFilterBoardEvents(events, { status: "active" }, now).map((e) => e.runId),
+    ).toEqual(["in_progress"]);
   });
 });
 

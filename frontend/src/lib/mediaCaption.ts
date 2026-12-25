@@ -15,24 +15,12 @@
  * 纯函数、无 React/DOM 依赖，node 可直测。
  */
 
+import { KNOWN_CAPTION_EXTENSIONS, extOfBaseName } from "./mediaKinds.ts";
+
 export interface MediaCaptionSource {
   body?: string;
   filename?: string;
 }
-
-/** 常见附件扩展名（无 filename 时仅凭 body 判断「纯扩展名」白名单）。 */
-const KNOWN_EXTENSIONS = new Set([
-  // image
-  "png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "avif", "heic", "ico",
-  // video / audio
-  "mp4", "webm", "mov", "m4v", "ogv", "mkv",
-  "mp3", "wav", "ogg", "m4a", "aac", "flac", "opus",
-  // document / data
-  "pdf", "ppt", "pptx", "doc", "docx", "xls", "xlsx", "txt", "md", "markdown",
-  "html", "htm", "json", "csv", "tsv", "xml", "yaml", "yml",
-  // archive
-  "zip", "tar", "gz", "tgz", "rar", "7z", "bz2", "xz",
-]);
 
 /** `\.?[A-Za-z0-9]{1,12}` —— 形如 `png` / `.png` 的纯扩展名 token。 */
 const EXTENSION_ONLY_RE = /^\.?[A-Za-z0-9]{1,12}$/;
@@ -43,24 +31,19 @@ function basenameOf(name: string): string {
   return i >= 0 ? clean.slice(i + 1) : clean;
 }
 
-function extOf(name: string): string {
-  const base = basenameOf(name);
-  const i = base.lastIndexOf(".");
-  return i > 0 ? base.slice(i + 1).toLowerCase() : "";
-}
-
 /**
  * body 是否只是扩展名（旧客户端把 `body` 写成 `png` / `.png` 时不能当正文）。
  * 有 filename 时优先看它是否与 filename 扩展名一致；无 filename 时用常见
  * 附件扩展名白名单兜底（避免把单词 `hello` 误判成扩展名）。
+ * 白名单来自 lib/mediaKinds.KNOWN_CAPTION_EXTENSIONS（含文档/压缩包/heic/ico）。
  */
 export function isExtensionOnlyBody(body: string, filename?: string): boolean {
   const text = body.trim();
   if (!EXTENSION_ONLY_RE.test(text)) return false;
   const ext = text.replace(/^\./, "").toLowerCase();
   const name = (filename || "").trim();
-  if (name && extOf(name) === ext) return true;
-  return KNOWN_EXTENSIONS.has(ext);
+  if (name && extOfBaseName(name) === ext) return true;
+  return KNOWN_CAPTION_EXTENSIONS.has(ext);
 }
 
 /**
@@ -71,7 +54,7 @@ export function isExtensionOnlyBody(body: string, filename?: string): boolean {
 function looksLikeFilenameToken(text: string): boolean {
   if (/\s/.test(text) || /[/\\]/.test(text)) return false;
   const m = /^[^.]{1,200}\.([A-Za-z0-9]{1,12})$/.exec(text);
-  return Boolean(m && KNOWN_EXTENSIONS.has(m[1].toLowerCase()));
+  return Boolean(m && KNOWN_CAPTION_EXTENSIONS.has(m[1].toLowerCase()));
 }
 
 /** body 是否只是文件名（空 / 等于 filename / 纯扩展名）→ 不应作为正文。 */

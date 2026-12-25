@@ -10,7 +10,7 @@
  * （名称文本始终在卡片/行里，读屏不重复）。
  */
 import type * as ReactNS from "react";
-import { isVideoName } from "./mediaKinds";
+import { isVideoName } from "../../lib/mediaKinds";
 
 const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;

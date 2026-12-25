@@ -24,10 +24,15 @@ import {
 } from "../../api";
 import { resolvePluginUrl } from "../../api/domains/chat";
 import { AGENT_EXPORTS_DIR } from "../../lib/agentExports";
-import { fmtBytes } from "./format";
 import DialogShell from "./DialogShell";
 import { hfErrorText } from "./hfError";
 import { FilePreview, type PreviewFile } from "../../components/FilePreview";
+import {
+  FileBreadcrumb,
+  FileListStatus,
+  FileRow,
+  TOUCH_MIN,
+} from "../../components/FileBrowserShared";
 
 const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;
@@ -79,75 +84,38 @@ export function AgentExportsPanel(props: AgentExportsPanelProps) {
   const segments = relSegments(dir);
   const notFound = errorStatus === 404;
   const forbidden = errorStatus === 403;
+  const breadcrumb = segments.map((seg, i) => ({
+    label: seg,
+    target: `${ROOT}/${segments.slice(0, i + 1).join("/")}`,
+  }));
 
   return (
     <section aria-label={tr("Agent 文件")} style={{ display: "grid", gap: 10 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-        <span style={{ fontSize: 12.5, fontWeight: 600, color: t.text }}>
-          {tr("Agent 文件")}
-        </span>
-        <antd.Tag style={{ margin: 0, fontSize: 10 }}>{tr("只读")}</antd.Tag>
-        <div style={{ flex: 1 }} />
-        {dir !== ROOT ? (
-          <antd.Button size="small" onClick={onBack}>
-            {tr("返回上级")}
-          </antd.Button>
-        ) : null}
-      </div>
+      {/* UI-09：主标题与「只读」已由 DialogShell 标题/副标题承担，面板内不再
+          重复标题行；只保留只读说明 + 面包屑（根改为「全部文件」）。 */}
       <div style={{ fontSize: 11.5, color: t.textSecondary }}>
         {tr("Agent 导出的文件仅供查看，不能上传、移动或删除。")}
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap" }}>
-        <antd.Button type="text" size="small" onClick={() => onNavigate(ROOT)}>
-          {tr("Agent 文件")}
-        </antd.Button>
-        {segments.map((seg, i) => {
-          const target = `${ROOT}/${segments.slice(0, i + 1).join("/")}`;
-          return (
-            <React.Fragment key={target}>
-              <span style={{ color: t.textSecondary }}>/</span>
-              <antd.Button type="text" size="small" onClick={() => onNavigate(target)}>
-                {seg}
-              </antd.Button>
-            </React.Fragment>
-          );
-        })}
-      </div>
+      <FileBreadcrumb
+        rootLabel={tr("全部文件")}
+        rootTarget={ROOT}
+        segments={breadcrumb}
+        onNavigate={onNavigate}
+        onBack={dir !== ROOT ? onBack : undefined}
+      />
 
-      {loading ? <antd.Spin size="small" /> : null}
-
-      {!loading && forbidden ? (
-        <antd.Alert
-          type="warning"
-          showIcon
-          message={tr("无权限查看 Agent 文件")}
-          description={<span style={{ fontSize: 11.5 }}>{error}</span>}
-          action={
-            <antd.Button size="small" onClick={onRetry}>
-              {tr("重试")}
-            </antd.Button>
-          }
-        />
-      ) : null}
-
-      {!loading && !forbidden && !notFound && error ? (
-        <antd.Alert
-          type="warning"
-          showIcon
-          message={tr("Agent 文件加载失败")}
-          description={<span style={{ fontSize: 11.5 }}>{error}</span>}
-          action={
-            <antd.Button size="small" onClick={onRetry}>
-              {tr("重试")}
-            </antd.Button>
-          }
-        />
-      ) : null}
-
-      {!loading && !forbidden && !error && entries.length === 0 ? (
-        <antd.Empty description={tr("暂无 Agent 导出文件")} />
-      ) : null}
+      <FileListStatus
+        loading={loading}
+        error={notFound ? "" : error}
+        errorStatus={errorStatus}
+        errorTitle={tr("Agent 文件加载失败")}
+        forbiddenTitle={tr("无权限查看 Agent 文件")}
+        onRetry={onRetry}
+        emptyText={
+          !forbidden && entries.length === 0 ? tr("暂无 Agent 导出文件") : undefined
+        }
+      />
 
       {!loading && !forbidden && entries.length > 0 ? (
         <div style={{ display: "grid", gap: 4 }}>
@@ -156,42 +124,18 @@ export function AgentExportsPanel(props: AgentExportsPanelProps) {
             const path = childPath(entry, dir);
             const isDir = isEntryDir(entry);
             return (
-              <div
+              <FileRow
                 key={path}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  flexWrap: "wrap",
-                  fontSize: 11.5,
-                  padding: "3px 6px",
-                  borderRadius: 6,
-                  background: t.hoverBg,
-                }}
-              >
-                <antd.Button
-                  type="text"
-                  size="small"
-                  title={path}
-                  onClick={() => (isDir ? onNavigate(path) : onPreview(path, name, entry.size))}
-                >
-                  {name}
-                </antd.Button>
-                <span style={{ color: t.textSecondary }}>
-                  {isDir ? tr("目录") : fmtBytes(entry.size)}
-                </span>
-                <div style={{ flex: 1 }} />
-                {!isDir ? (
-                  <>
-                    <antd.Button size="small" onClick={() => onPreview(path, name, entry.size)}>
-                      {tr("预览")}
-                    </antd.Button>
-                    <antd.Button size="small" onClick={() => onDownload(path, name)}>
-                      {tr("下载")}
-                    </antd.Button>
-                  </>
-                ) : null}
-              </div>
+                name={name}
+                path={path}
+                isDir={isDir}
+                size={entry.size}
+                onOpen={() => (isDir ? onNavigate(path) : onPreview(path, name, entry.size))}
+                onPreview={
+                  isDir ? undefined : () => onPreview(path, name, entry.size)
+                }
+                onDownload={isDir ? undefined : () => onDownload(path, name)}
+              />
             );
           })}
         </div>
@@ -293,7 +237,7 @@ export default function AgentExportsDialog({
         width={720}
         onClose={onClose}
         footer={
-          <antd.Button style={{ minHeight: "var(--hf-btn-min, 44px)" }} onClick={onClose}>
+          <antd.Button style={TOUCH_MIN} onClick={onClose}>
             {tr("关闭")}
           </antd.Button>
         }

@@ -3,7 +3,9 @@
   "private": true,
   "version": "0.5.2-beta2",
   "scripts": {
-    "build": "vite build"
+    "build": "vite build",
+    "test": "node scripts/test-all.mjs",
+    "test:gate": "node scripts/vitest-gate.mjs"
   },
   "devDependencies": {
     "@types/react": "^18.3.31",

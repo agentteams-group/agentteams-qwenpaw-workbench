@@ -136,6 +136,8 @@ const antdStub = {
         disabled: p.disabled ? true : undefined,
         title: p.title,
         "data-type": p.type,
+        style: p.style,
+        "data-loading": p.loading ? "1" : undefined,
       },
       p.children as React.ReactNode,
     ),
@@ -510,6 +512,65 @@ describe("UI 可见性 / 降级（SSR）", () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>新建文件夹<\/button>/);
   });
 
+  it("UI-10：切目录 loading 期间不显示旧目录条目，写入口/行操作全部禁用", () => {
+    const html = render({
+      prefix: "docs",
+      loading: true,
+      entries: [{ name: "stale.md", key: "docs/stale.md", isPrefix: false, size: 9 }],
+    });
+    // 旧条目不再作为当前目录可点内容展示（容器侧 load 已先清空 + 视图侧 loading 门控）。
+    expect(html).not.toContain("stale.md");
+    expect(html).not.toContain('data-file-row="docs/stale.md"');
+    expect(html).toContain('data-spin="1"');
+    // actionsDisabled 纳入 loading → 上传/新建文件夹禁用。
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>上传<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>新建文件夹<\/button>/);
+    const src = readFileSync(
+      join(process.cwd(), "src", "components", "TeamSharedFiles.tsx"),
+      "utf8",
+    );
+    expect(src).toContain("const actionsDisabled = busy || !!error || loading;");
+    expect(src).toContain("const rowDisabled = busy || !!error || loading;");
+    // load 开始先清空旧条目；切目录（navigate）同步清空并进 loading，
+    // 并作废在途旧请求（晚到结果不得写回旧条目）。
+    expect(src).toContain("setEntries([]);");
+    expect(src).toContain("setLoading(true);");
+    expect(src).toContain("seqRef.current += 1;");
+  });
+
+  it("UI-11：多文件上传显示「上传中…（n/m）」+ loading；删除确认 danger", () => {
+    const html = render({ uploadProgress: { done: 1, total: 3 } });
+    expect(html).toContain("上传中…（1/3）");
+    expect(html).toMatch(/<button[^>]*data-loading="1"[^>]*>上传中…（1\/3）<\/button>/);
+    const src = readFileSync(
+      join(process.cwd(), "src", "components", "TeamSharedFiles.tsx"),
+      "utf8",
+    );
+    // 删除确认：危险色（okButtonProps danger）+ 确认/取消触控 44。
+    expect(src).toContain("okButtonProps: { danger: true, style: TOUCH_MIN }");
+    expect(src).toContain("cancelButtonProps: { style: TOUCH_MIN }");
+    // 上传进度：开始 0/m，每成功一个 +1，结束后清空。
+    expect(src).toContain("setUploadProgress({ done: 0, total: files.length })");
+    expect(src).toContain("setUploadProgress({ done: i + 1, total: files.length })");
+    expect(src).toContain("setUploadProgress(null)");
+  });
+
+  it("UI-04：刷新/上传/新建/行操作按钮触控 minHeight ≥44（共享 TOUCH_MIN）", () => {
+    const html = render();
+    for (const label of ["刷新共享文件", "上传", "新建文件夹", "预览", "下载", "复制", "移动", "删除"]) {
+      expect(html).toMatch(
+        new RegExp(`<button[^>]*style="[^"]*min-height:44px[^"]*"[^>]*>${label}</button>`),
+      );
+    }
+    // 共享壳（面包屑/行/状态）是唯一 44px 口径来源。
+    const shared = readFileSync(
+      join(process.cwd(), "src", "components", "FileBrowserShared.tsx"),
+      "utf8",
+    );
+    expect(shared).toContain("export const TOUCH_MIN");
+    expect(shared).toContain("minHeight: 44, minWidth: 44");
+  });
+
   it("ProjectFiles 挂载团队共享空间（仅 Team: 房间）", () => {
     const src = readFileSync(join(process.cwd(), "src", "components", "ProjectFiles.tsx"), "utf8");
     expect(src).toContain('from "./TeamSharedFiles"');
@@ -538,7 +599,7 @@ describe("UI 可见性 / 降级（SSR）", () => {
     expect(comp).toContain("fetchControllerAuth()");
     expect(comp).toContain("const canManage = auth?.admin === true");
     expect(comp).toContain("fetchTeamFilesFresh(team, dir)");
-    expect(comp).toContain("actionsDisabled = busy || !!error");
+    expect(comp).toContain("actionsDisabled = busy || !!error || loading");
     const lib = readFileSync(join(process.cwd(), "src", "lib", "teamFileActions.ts"), "utf8");
     expect(lib).toContain("auth.admin !== true");
     expect(lib).toContain('"If-None-Match": "*"');

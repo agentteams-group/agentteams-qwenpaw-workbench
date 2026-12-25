@@ -2,7 +2,9 @@
 // - 仅 L1 管理员可见（auth.admin===true；未知/失败/非管理员 → 隐藏）；
 // - 按需拉取：未点击不请求、点击后 loading → 展示 lastExit（OOM/退出码/
 //   时间/内存上限）+ 当前状态/重启/实时 CPU·内存采样；不轮询；可刷新/收起；
-// - 无退出记录、unsupported/reason、404（无唯一 Worker）、403/401/502 可读；
+// - 无退出记录、unsupported/reason、状态枚举中文映射与未知回退；
+// - 无唯一 Worker/旧 Controller（404/405→null）→ 不支持/不唯一合并提示、不显示刷新；
+//   403/401/502 可读并保留重试；
 // - utcStamp/formatMemory 纯函数。
 // 运行：node --experimental-strip-types --test tests/worker-diagnostics-ui.test.mts
 import assert from "node:assert/strict";
@@ -14,6 +16,10 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { JSDOM } from "jsdom";
 import React from "react";
+import { workflowDict } from "../src/i18n/domains/workflow.ts";
+import { chatDict } from "../src/i18n/domains/chat.ts";
+import { workerDict } from "../src/i18n/domains/worker.ts";
+import { manageDict } from "../src/i18n/domains/manage.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const E = React.createElement;
@@ -154,6 +160,10 @@ async function loadUi(tmp: string) {
     TaskWorkerDiagnostics: (props: Record<string, unknown>) => unknown;
     utcStamp: (v: string | undefined) => string | null;
     formatMemory: (v: number | undefined) => string | null;
+    workerStateLabel: (
+      state: string,
+      tr: (text: string, vars?: Record<string, string | number>) => string,
+    ) => string;
   };
 }
 
@@ -191,7 +201,7 @@ test("纯函数：utcStamp / formatMemory", async () => {
   installDom();
   const tmp = mkdtempSync(path.join(tmpdir(), "worker-diag-ui-pure-"));
   try {
-    const { utcStamp, formatMemory } = await loadUi(tmp);
+    const { utcStamp, formatMemory, workerStateLabel } = await loadUi(tmp);
     assert.equal(utcStamp("2026-12-25T10:00:00Z"), "2026-12-25 10:00:00 UTC");
     assert.equal(utcStamp("not-a-date"), null);
     assert.equal(utcStamp(undefined), null);
@@ -201,6 +211,51 @@ test("纯函数：utcStamp / formatMemory", async () => {
     assert.equal(formatMemory(1073741824), "1.0 GiB");
     assert.equal(formatMemory(undefined), null);
     assert.equal(formatMemory(-1), null);
+    // UI-14：Worker 运行态中文映射；大小写归一；未知值回退原文。
+    assert.equal(workerStateLabel("running", (s) => s), "运行中");
+    assert.equal(workerStateLabel("Running", (s) => s), "运行中");
+    assert.equal(workerStateLabel("exited", (s) => s), "已退出");
+    assert.equal(workerStateLabel("terminated", (s) => s), "已终止");
+    assert.equal(workerStateLabel("dead", (s) => s), "已终止");
+    assert.equal(workerStateLabel("waiting", (s) => s), "等待中");
+    assert.equal(workerStateLabel("paused", (s) => s), "已暂停");
+    assert.equal(workerStateLabel("unknown", (s) => s), "未知");
+    assert.equal(workerStateLabel("weird-state", (s) => s), "weird-state");
+    // 映射经过 tr（英文模式可翻译）。
+    assert.equal(
+      workerStateLabel("running", () => "Running"),
+      "Running",
+    );
+
+    // 映射值经 tr(label) 动态查字典 → i18n-gate 不扫这些键；此处直接校验
+    // 每个映射键都有英文（不裸留中文）。「运行中」复用 chat.ts 的 Active。
+    const merged: Record<string, { en: string }> = {
+      ...workflowDict,
+      ...chatDict,
+      ...workerDict,
+      ...manageDict,
+    };
+    for (const status of [
+      "running",
+      "exited",
+      "dead",
+      "terminated",
+      "created",
+      "restarting",
+      "paused",
+      "removing",
+      "waiting",
+      "unknown",
+    ]) {
+      const label = workerStateLabel(status, (s) => s);
+      const entry = merged[label];
+      assert.ok(entry, `字典缺少 Worker 状态映射键「${label}」（${status}）`);
+      assert.ok(entry.en && entry.en !== label, `「${label}」缺英文翻译`);
+    }
+    assert.equal(merged["已退出"]?.en, "Exited");
+    assert.equal(merged["已终止"]?.en, "Terminated");
+    assert.equal(merged["移除中"]?.en, "Removing");
+    assert.equal(merged["运行中"]?.en, "Active");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -316,7 +371,7 @@ test("管理员：按需拉取、loading→结果、不轮询、可刷新/收起
     assert.match(text(), /退出码 137/);
     assert.match(text(), /2026-12-25 10:00:00 UTC/);
     assert.match(text(), /退出时内存上限 64.0 MiB/);
-    assert.match(text(), /当前状态 · running · 重启 2 次/);
+    assert.match(text(), /当前状态 · 运行中 · 重启 2 次/);
     assert.match(text(), /当前内存上限 64.0 MiB/);
     assert.match(text(), /CPU 12.5% · 内存 100.0 MiB/);
     assert.match(text(), /采样于 2026-12-25 10:01:00 UTC/);
@@ -387,6 +442,7 @@ test("无退出记录 / unsupported reason / 内存上限缺失 / OOM 标记", a
     });
     await flush(act);
     assert.match(text(), /运行环境未保留退出记录/);
+    assert.match(text(), /当前状态 · 运行中 · 重启 0 次/);
     assert.match(text(), /CPU 0.0% · 内存 0 B/);
 
     // unsupported + reason（外部托管 Worker 无容器数据源）。
@@ -431,6 +487,7 @@ test("无退出记录 / unsupported reason / 内存上限缺失 / OOM 标记", a
     });
     await flush(act);
     assert.match(text(), /退出时内存上限 128.0 MiB/);
+    assert.match(text(), /当前状态 · 已退出 · 重启 0 次/);
     assert.match(text(), /OOMKilled（内存不足）/);
     root.unmount();
   } finally {
@@ -438,14 +495,16 @@ test("无退出记录 / unsupported reason / 内存上限缺失 / OOM 标记", a
   }
 });
 
-test("无唯一 Worker / 403 / 401 / 502 可读文案", async () => {
+test("无唯一 Worker / 403 / 401 / 404/405（不支持）/ 502 可读文案", async () => {
   installDom();
   hooks().fetchControllerAuth = async () => ({ admin: true });
-  let mode: "null" | "403" | "401" | "502" = "null";
+  let mode: "null" | "403" | "401" | "404" | "405" | "502" = "null";
   hooks().fetchWorkerMonitoring = async () => {
     if (mode === "null") return null;
     if (mode === "403") throw new Error("HTTP 403: forbidden");
     if (mode === "401") throw new Error("HTTP 401: unauthorized");
+    if (mode === "404") throw new Error("HTTP 404: no unique worker");
+    if (mode === "405") throw new Error("HTTP 405: method not allowed");
     throw new Error("HTTP 502: boom");
   };
   const tmp = mkdtempSync(path.join(tmpdir(), "worker-diag-ui-errors-"));
@@ -473,7 +532,13 @@ test("无唯一 Worker / 403 / 401 / 502 可读文案", async () => {
       await flush(act);
       assert.match(text(), expect);
     };
-    await run("null", /无法确认对应的 Worker，请检查任务分配和 Controller 版本。/);
+    // 实际路径：fetchWorkerMonitoring 把 404/405 吞成 null → unmatched；
+    // 合并提示「任务分配不唯一，或当前 Controller 不支持」，且不提供刷新重试。
+    await run(
+      "null",
+      /无法确认对应的 Worker：任务分配不唯一，或当前 Controller 不支持 Worker 运行诊断/,
+    );
+    assert.equal(buttonByText("刷新"), undefined, "无唯一 Worker/旧 Controller 不提供刷新");
     // 重新展开（点击收起后再点开）。
     await act(async () => {
       buttonByText("Worker 运行诊断")!.click();
@@ -486,7 +551,22 @@ test("无唯一 Worker / 403 / 401 / 502 可读文案", async () => {
     await act(async () => {
       buttonByText("Worker 运行诊断")!.click();
     });
+    // UI-14：404/405（旧 Controller 无该路由）→ 不支持提示，不引导刷新，
+    // 也不再显示「刷新」按钮（刷新不会自愈）。
+    await run("404", /当前 Controller 不支持 Worker 运行诊断。/);
+    assert.equal(buttonByText("刷新"), undefined, "404 不提供刷新重试");
+    assert.doesNotMatch(text(), /暂不可用|刷新重试/, "不误导为可重试的瞬时故障");
+    await act(async () => {
+      buttonByText("Worker 运行诊断")!.click();
+    });
+    await run("405", /当前 Controller 不支持 Worker 运行诊断。/);
+    assert.equal(buttonByText("刷新"), undefined, "405 不提供刷新重试");
+    await act(async () => {
+      buttonByText("Worker 运行诊断")!.click();
+    });
+    // 真实失败（5xx）仍保留重试文案与刷新按钮。
     await run("502", /诊断暂不可用，请刷新重试。/);
+    assert.ok(buttonByText("刷新"), "真实失败保留刷新重试");
     root.unmount();
   } finally {
     rmSync(tmp, { recursive: true, force: true });

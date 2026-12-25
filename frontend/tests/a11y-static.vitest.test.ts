@@ -1,5 +1,6 @@
 // a11y 静态门（R4）：关键 5 页（文件列表/同步设置、工作流看板、Worker 详情、
-// 设置页）的源码级可访问性断言。axe-core 不在 devDeps（不新增依赖）→
+// 设置页）+ beta2 新增/改动 UI 的源码级可访问性断言。axe-core 不在 devDeps
+// （不新增依赖）→
 // 纯函数扫描（src/lib/a11yStatic.ts）。
 //
 // 六个规则：图标按钮名字 / 可点 div 的 role / role=button 的键盘可达 /
@@ -22,7 +23,7 @@ const read = (rel: string): string => readFileSync(join(process.cwd(), rel), "ut
 const report = (src: string, issues: A11yIssue[]): string[] =>
   issues.map((i) => formatA11yIssue(src, i));
 
-/** 关键 5 页的源码面（含页内共享组件）。 */
+/** 关键页与 beta2 新增/改动 UI 的源码面（含页内共享组件）。 */
 const PAGES = {
   "文件页·列表": ["src/manage/FilesSection.tsx"],
   "文件页·同步设置": [
@@ -37,6 +38,28 @@ const PAGES = {
   ],
   "Worker 详情": ["src/manage/WorkerDetailPane.tsx"],
   "设置页": ["src/components/SettingsTabView.tsx", "src/components/SettingsTabShared.tsx"],
+  // beta2 审计补面：新增抽屉/弹窗、共享文件、助手会话、任务验收/归档/诊断、
+  // 产物卡、相册、Team Admin 设置。只做静态规则扫描（不替代交互/读屏实测）。
+  "beta2 新增 UI": [
+    "src/components/HomePageNewTask.tsx",
+    "src/manage/TeamSettingsPane.tsx",
+    "src/crdmanage/CrdCfgModal.tsx",
+    "src/components/FileBrowserShared.tsx",
+    "src/manage/files/AgentExportsDialog.tsx",
+    "src/components/TeamSharedFiles.tsx",
+    "src/components/ProjectFiles.tsx",
+    "src/components/AssistantTopics.tsx",
+    "src/components/TaskRoomArchive.tsx",
+    "src/components/RuntimeApprovalCard.tsx",
+    "src/components/SecureInputCard.tsx",
+    "src/components/TaskArtifactCard.tsx",
+    "src/components/AlbumGallery.tsx",
+    "src/components/TaskHandoffRetry.tsx",
+    "src/workflowboard/TaskPersistSection.tsx",
+    "src/workflowboard/TaskExecutionRetry.tsx",
+    "src/workflowboard/TaskApprovalStatus.tsx",
+    "src/workflowboard/TaskWorkerDiagnostics.tsx",
+  ],
 } as const;
 
 describe("a11y 静态扫描器（纯函数）", () => {
@@ -131,7 +154,7 @@ describe("a11y 静态扫描器（纯函数）", () => {
   });
 });
 
-describe("关键 5 页零违规", () => {
+describe("关键页与 beta2 新增 UI 零违规", () => {
   for (const [page, files] of Object.entries(PAGES)) {
     it(`${page}：${files.length} 个文件`, () => {
       const failures: string[] = [];

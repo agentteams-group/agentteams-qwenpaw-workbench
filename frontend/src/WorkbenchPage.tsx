@@ -66,10 +66,10 @@ import {
   normalizeVoiceText,
   previousRoomId,
   rememberRecentRoom,
-  type TaskBoardFilter,
   type VoiceNavigationIntent,
   type VoiceRoomAction,
 } from "./lib/voiceNavigation";
+import type { TaskBoardFilter } from "./workflowboard/filter";
 
 const host = window.QwenPaw.host;
 const React = host.React;

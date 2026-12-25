@@ -9,12 +9,50 @@ import { useT } from "../i18n";
 const host = window.QwenPaw.host;
 const React = host.React;
 
+type Tr = (text: string, vars?: Record<string, string | number>) => string;
+
+/** 评审状态枚举 → 可读文案（未知值回退原文，走 tr 以支持中英文）。 */
+const REVIEW_STATUS_LABELS: Record<string, string> = {
+  accepted: "已接受",
+  rejected: "已拒绝",
+  pending: "待处理",
+  in_review: "评审中",
+  revision: "需修订",
+  completed: "已完成",
+  blocked: "已阻塞",
+  approved: "已批准",
+  cancelled: "已取消",
+  canceled: "已取消",
+  failed: "已失败",
+};
+
+export function reviewStatusLabel(status: string, tr: Tr): string {
+  const label = REVIEW_STATUS_LABELS[status.trim().toLowerCase()];
+  return label ? tr(label) : status;
+}
+
 export function TaskApprovalStatus({ resource }: { resource: TaskResource }) {
   const t = useThemeColors();
   const tr = useT();
   const approval = resource.humanApproval;
   const review = resource.review;
   if (!approval && !review) return null;
+  const acceptedLabel =
+    review?.accepted === true
+      ? tr("已接受")
+      : review?.accepted === false
+        ? tr("未接受")
+        : "";
+  const statusLabel =
+    review?.status !== undefined && review.status !== ""
+      ? reviewStatusLabel(review.status, tr)
+      : "";
+  // 枚举映射后与 accepted 文案相同时不重复（如 status=accepted 且 accepted=true）。
+  const reviewParts = [
+    acceptedLabel,
+    statusLabel && statusLabel !== acceptedLabel ? statusLabel : "",
+    review?.note || "",
+  ].filter(Boolean);
   const color =
     approval === "pending"
       ? t.warn
@@ -66,14 +104,7 @@ export function TaskApprovalStatus({ resource }: { resource: TaskResource }) {
       ) : null}
       {review ? (
         <div style={{ fontSize: 11.5, color: t.textSecondary, lineHeight: 1.6 }}>
-          {tr("评审")}:{" "}
-          {review.accepted === true
-            ? tr("已接受")
-            : review.accepted === false
-              ? tr("未接受")
-              : "—"}
-          {review.status ? ` · ${review.status}` : ""}
-          {review.note ? ` · ${review.note}` : ""}
+          {tr("评审结果")}: {reviewParts.length > 0 ? reviewParts.join(" · ") : "—"}
         </div>
       ) : null}
     </div>

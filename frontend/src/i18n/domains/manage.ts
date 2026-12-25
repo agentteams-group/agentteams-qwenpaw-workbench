@@ -954,4 +954,11 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
   "视频加载失败，请下载查看": { en: "Video failed to load — download it to watch" },
   // ── #424/#438 任务文件审稿媒体入口（完整审稿工作台待 AT preview/ producer）──
   "审稿预览": { en: "Review preview" },
+  // ── P2-11 + UI-09/10/11 文件浏览面板统一（AgentExports / TeamSharedFiles /
+  //    ProjectFiles）。「刷新项目文件/刷新共享文件」语义上属 workflow/team 域，
+  //    按本轮 i18n 约束统一登记在 manage 域（字典合并后同源，无重复键）。──
+  "全部文件": { en: "All files" },
+  "刷新项目文件": { en: "Refresh project files" },
+  "刷新共享文件": { en: "Refresh shared files" },
+  "上传中…（{n}/{m}）": { en: "Uploading… ({n}/{m})" },
 };

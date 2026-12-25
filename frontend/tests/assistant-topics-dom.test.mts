@@ -437,3 +437,76 @@ test("DOM：点击会话 → join → 打开其 Matrix 房间", async () => {
     await cleanup();
   }
 });
+
+test("DOM：永久删除确认自动聚焦 / Esc 取消 / Tab 圈定 / 确认期间禁用同行操作", async () => {
+  resetBackend();
+  const s = store();
+  await s.load({ kind: "manager", name: "default" });
+  await mount(s);
+  try {
+    await click(buttonByText("已归档（1）"));
+    const rowButtons = () =>
+      Array.from(row("archived-topic-001")?.querySelectorAll("button") || []);
+    const byText = (label: string) =>
+      rowButtons().find((b) => (b.textContent || "").trim() === label);
+    const confirmArea = () =>
+      current?.container.querySelector(
+        '[data-assistant-topic-confirm="archived-topic-001"]',
+      );
+    assert.equal(byText("恢复")?.disabled, false, "确认前恢复可用");
+
+    await click(byText("永久删除"));
+    await flush();
+    assert.ok(confirmArea(), "确认区出现");
+    assert.match(text(), /永久删除「旧讨论」/);
+    // 焦点进入确认区首键（取消——危险操作的安全默认）。
+    assert.equal(
+      document.activeElement,
+      buttonByText("取消"),
+      "确认区出现后自动聚焦取消首键",
+    );
+    assert.equal(byText("恢复")?.disabled, true, "确认期间同行恢复禁用");
+    assert.equal(byText("永久删除")?.disabled, true, "确认期间同行永久删除禁用");
+
+    const press = async (key: string, shiftKey = false) => {
+      await act(async () => {
+        (document.activeElement || document.body).dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key,
+            shiftKey,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+    };
+
+    // Tab 圈定在确认区：取消 → 确认永久删除 → 取消；Shift+Tab 反向。
+    await press("Tab");
+    assert.equal(document.activeElement, buttonByText("确认永久删除"));
+    await press("Tab");
+    assert.equal(document.activeElement, buttonByText("取消"));
+    await press("Tab", true);
+    assert.equal(
+      document.activeElement,
+      buttonByText("确认永久删除"),
+      "Shift+Tab 反向圈定",
+    );
+    await press("Tab");
+    assert.equal(document.activeElement, buttonByText("取消"));
+
+    // Esc：取消确认、零 DELETE、焦点回到同行「永久删除」，行操作恢复。
+    await press("Escape");
+    await flush();
+    assert.equal(confirmArea(), null, "Esc 关闭确认区");
+    assert.equal(
+      calls.filter((c) => c.method === "DELETE").length,
+      0,
+      "Esc 不触发删除",
+    );
+    assert.equal(document.activeElement, byText("永久删除"), "焦点还给触发按钮");
+    assert.equal(byText("恢复")?.disabled, false, "取消后恢复可用");
+  } finally {
+    await cleanup();
+  }
+});

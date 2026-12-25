@@ -227,6 +227,8 @@ export { isAssistantTopicsVisible };
 
 // ── 展示面板（纯 state + actions；SSR/交互测试直接渲染）────────────────
 
+// UI-04：抽屉 portal 到 body，不在 `.wb-main`/`.wbc-narrow` 触控放大作用域内，
+// 因此自绘按钮直接给 ≥44×44 命中区（主操作与行内动作一致，避免 390 触屏误触）。
 const btnStyle: ReactNS.CSSProperties = {
   border: "1px solid transparent",
   background: "transparent",
@@ -235,6 +237,8 @@ const btnStyle: ReactNS.CSSProperties = {
   padding: "2px 8px",
   fontSize: 12,
   lineHeight: "20px",
+  minHeight: 44,
+  minWidth: 44,
   cursor: "pointer",
   whiteSpace: "nowrap",
 };
@@ -304,6 +308,59 @@ export function AssistantTopicsPanel(props: AssistantTopicsPanelProps) {
   const counts = assistantTopicCounts(state.topics);
   const archived = state.view === "archived";
   const topics = viewTopics(state);
+  const actionsRef = React.useRef(actions);
+  actionsRef.current = actions;
+  const busyRef = React.useRef(state.busy);
+  busyRef.current = state.busy;
+  const confirmRef = React.useRef<HTMLDivElement | null>(null);
+
+  // UI-12：永久删除行内确认接管焦点——出现时聚焦确认区首键（取消，危险操作的
+  // 安全默认），Esc 取消，Tab 圈定在确认区内；确认期间同行「恢复/永久删除」禁用。
+  // 确认区关闭后把焦点还给同行的永久删除按钮（行已删除则无操作）。
+  React.useEffect(() => {
+    const confirmingId = state.confirmingDeleteId;
+    if (!confirmingId) return;
+    const area = confirmRef.current;
+    if (area) {
+      const first = area.querySelector<HTMLElement>("button:not([disabled])");
+      first?.focus();
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!busyRef.current) actionsRef.current.cancelDelete();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const box = confirmRef.current;
+      if (!box) return;
+      const focusables = Array.from(
+        box.querySelectorAll<HTMLElement>("button:not([disabled])"),
+      );
+      if (focusables.length === 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const index = focusables.indexOf(document.activeElement as HTMLElement);
+      const next = e.shiftKey
+        ? focusables[index <= 0 ? focusables.length - 1 : index - 1]
+        : focusables[
+            index === -1 || index === focusables.length - 1 ? 0 : index + 1
+          ];
+      next.focus();
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      const rows = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-assistant-topic]"),
+      );
+      const row = rows.find(
+        (el) => el.getAttribute("data-assistant-topic") === confirmingId,
+      );
+      row?.querySelector<HTMLElement>("[data-assistant-topic-delete]")?.focus();
+    };
+  }, [state.confirmingDeleteId]);
 
   const renderTopic = (topic: AssistantTopic) => {
     const rowStyle: ReactNS.CSSProperties = {
@@ -341,7 +398,7 @@ export function AssistantTopicsPanel(props: AssistantTopicsPanelProps) {
             <button
               type="button"
               onClick={() => actions.restoreTopic(topic.id)}
-              disabled={state.busy}
+              disabled={state.busy || confirming}
               style={actionBtn(t)}
             >
               {tr("恢复")}
@@ -349,8 +406,9 @@ export function AssistantTopicsPanel(props: AssistantTopicsPanelProps) {
           ) : null}
           <button
             type="button"
+            data-assistant-topic-delete=""
             onClick={() => actions.requestDelete(topic.id)}
-            disabled={state.busy}
+            disabled={state.busy || confirming}
             style={dangerBtn(t)}
           >
             {topic.deleting ? tr("重试删除") : tr("永久删除")}
@@ -358,8 +416,11 @@ export function AssistantTopicsPanel(props: AssistantTopicsPanelProps) {
           {confirming ? (
             <div
               role="alertdialog"
+              aria-modal="true"
               aria-label={tr("确认永久删除")}
+              aria-describedby="assistant-topic-delete-confirm-desc"
               data-assistant-topic-confirm={topic.id}
+              ref={confirmRef}
               style={{
                 flexBasis: "100%",
                 display: "grid",
@@ -369,7 +430,7 @@ export function AssistantTopicsPanel(props: AssistantTopicsPanelProps) {
                 fontSize: 12,
               }}
             >
-              <div>
+              <div id="assistant-topic-delete-confirm-desc">
                 {tr(
                   "永久删除「{title}」？将删除 Matrix 房间、聊天记录和助手会话数据，无法恢复。",
                   { title: topic.title },
@@ -438,7 +499,8 @@ export function AssistantTopicsPanel(props: AssistantTopicsPanelProps) {
           style={{
             ...btnStyle,
             flex: "1 1 160px",
-            minWidth: 0,
+            // 保留 btnStyle 的 minWidth 44（触控下限）；行内换行/省略仍靠
+            // 内层 span 的 overflow:hidden 收缩，不会挤出抽屉。
             textAlign: "left",
             display: "grid",
             gap: 1,
@@ -490,9 +552,8 @@ export function AssistantTopicsPanel(props: AssistantTopicsPanelProps) {
       style={{ display: "grid", gap: 12, fontSize: 13, color: t.text }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <span style={{ fontWeight: 600 }}>{tr("独立会话")}</span>
         {assistantLabel ? (
-          <span style={{ fontSize: 12, color: t.textSecondary }}>
+          <span style={{ fontWeight: 600 }}>
             {tr("助手：{name}", { name: assistantLabel })}
           </span>
         ) : null}

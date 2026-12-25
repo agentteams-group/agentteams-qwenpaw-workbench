@@ -3,11 +3,10 @@
 // 由 Controller 按操作者恢复范围下发（admin/manager），字段缺席即不显示
 // 重试按钮（404/字段缺席 → 整个区块不渲染）。
 import {
-  TASK_RECEIPT_INVALID,
   retryTaskHandoff,
   type TaskResourceHandoff,
 } from "../api/domains/taskResource";
-import { httpErrorDetail, httpErrorStatus } from "../api/shared";
+import { taskActionError } from "../lib/taskActionError";
 import { useT } from "../i18n";
 import { useThemeColors } from "../theme";
 
@@ -19,22 +18,19 @@ function handoffError(
   error: unknown,
   tr: (text: string, vars?: Record<string, string | number>) => string,
 ): string {
-  if (error instanceof Error && error.message === TASK_RECEIPT_INVALID) {
-    return tr("未收到有效回执，请刷新任务后重试。");
-  }
-  const status = httpErrorStatus(error);
-  const detail = httpErrorDetail(error);
-  if (status === 400) return tr("失败派发标识不合法，无法重试。");
-  if (status === 403) return tr("当前身份无法重试派发（需要管理员权限）。");
-  if (status === 404 || status === 405) {
-    return tr("当前 Controller 不支持重试派发。");
-  }
-  if (status === 409) {
-    return detail
-      ? tr("无法重试派发：{d}", { d: detail })
-      : tr("该任务已不存在可重试的首轮派发。");
-  }
-  return detail || tr("重新派发失败，请稍后重试。");
+  return taskActionError(error, tr, {
+    byStatus: {
+      400: "失败派发标识不合法，无法重试。",
+      403: "当前身份无法重试派发（需要管理员权限）。",
+      404: "当前 Controller 不支持重试派发。",
+      405: "当前 Controller 不支持重试派发。",
+    },
+    conflict: (detail, tr) =>
+      detail
+        ? tr("无法重试派发：{d}", { d: detail })
+        : tr("该任务已不存在可重试的首轮派发。"),
+    fallback: "重新派发失败，请稍后重试。",
+  });
 }
 
 export function TaskHandoffRetry(props: {

@@ -17,7 +17,7 @@
  *
  * 纯函数，node 可直测（tests/files-task-preview.vitest.test.ts）。
  */
-import { isVideoName } from "../manage/files/mediaKinds";
+import { isVideoName } from "./mediaKinds.ts";
 
 export interface ReviewFileLike {
   name: string;

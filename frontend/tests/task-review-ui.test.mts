@@ -139,6 +139,10 @@ async function loadCard(tmp: string) {
               const m = e instanceof Error ? /^HTTP (\\d{3})/.exec(e.message) : null;
               return m ? Number(m[1]) : null;
             };
+            export const httpErrorDetail = (e) => {
+              const m = e instanceof Error ? /^HTTP \\d{3}: (.*)$/s.exec(e.message) : null;
+              return m ? m[1] : (e instanceof Error ? e.message : "");
+            };
           `,
           "./icons": `export const ShieldIcon = () => null;`,
         },

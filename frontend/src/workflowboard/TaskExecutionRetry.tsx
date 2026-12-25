@@ -10,12 +10,8 @@
 // 请求：POST /tasks/{id}/retry-execution?team= {mainTaskId,generation,reason}
 //       回执：{replacementTaskId, dispatchStatus:"ready"|"pending"}。
 import type * as ReactNS from "react";
-import {
-  TASK_RECEIPT_INVALID,
-  retryTaskExecution,
-  type TaskResource,
-} from "../api/domains/taskResource";
-import { httpErrorDetail, httpErrorStatus } from "../api/shared";
+import { retryTaskExecution, type TaskResource } from "../api/domains/taskResource";
+import { taskActionError } from "../lib/taskActionError";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
 import { fmtTime } from "./helpers";
@@ -28,29 +24,23 @@ function retryError(
   error: unknown,
   tr: (text: string, vars?: Record<string, string | number>) => string,
 ): string {
-  if (error instanceof Error && error.message === TASK_RECEIPT_INVALID) {
-    return tr("未收到有效回执，请刷新任务后重试。");
-  }
-  const status = httpErrorStatus(error);
-  const detail = httpErrorDetail(error);
-  if (status === 400) {
-    return tr("缺少团队、执行节点或重试原因。");
-  }
-  if (status === 403) {
-    return tr("当前身份无法重新执行该节点（需要管理员或团队管理员）。");
-  }
-  if (status === 404 || status === 405) {
-    return tr("当前 Controller 不支持重新执行执行节点。");
-  }
-  if (status === 409) {
-    if (detail.includes("verify tool effects")) {
-      return tr("请先核实工具操作或已保存的结果，再重新执行。");
-    }
-    return detail
-      ? tr("无法重新执行：{d}", { d: detail })
-      : tr("执行状态已变化，请刷新后重试。");
-  }
-  return detail || tr("重新执行失败，请稍后重试。");
+  return taskActionError(error, tr, {
+    byStatus: {
+      400: "缺少团队、执行节点或重试原因。",
+      403: "当前身份无法重新执行该节点（需要管理员或团队管理员）。",
+      404: "当前 Controller 不支持重新执行执行节点。",
+      405: "当前 Controller 不支持重新执行执行节点。",
+    },
+    conflict: (detail, tr) => {
+      if (detail.includes("verify tool effects")) {
+        return tr("请先核实工具操作或已保存的结果，再重新执行。");
+      }
+      return detail
+        ? tr("无法重新执行：{d}", { d: detail })
+        : tr("执行状态已变化，请刷新后重试。");
+    },
+    fallback: "重新执行失败，请稍后重试。",
+  });
 }
 
 export function TaskExecutionRetry(props: {

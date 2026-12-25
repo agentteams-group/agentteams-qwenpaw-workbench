@@ -171,13 +171,14 @@ import { useMediaObjectUrl } from "../useMediaObjectUrl";
 import { FileThumbSurface } from "./files/FileThumbSurface";
 import {
   THUMB_BUDGET,
+  extOfName,
   fileMediaKind,
   isImageExt,
   isTextExt,
   isVideoExt,
   thumbnailBudget,
   thumbnailEligible,
-} from "./files/mediaKinds";
+} from "../lib/mediaKinds";
 import type { ManageNav } from "./useManageNav";
 import type { ManageSectionProps } from "./types";
 import {
@@ -696,16 +697,10 @@ export function columnsFor(listWidth: number, multiSelect: boolean): FilesColumn
 export const LIST_GRID = listGrid(["name", "size", "type", "modified", "actions"]);
 export const LIST_GRID_NO_TIME = listGrid(["name", "size", "type", "actions"]);
 
-/** 扩展名（小写，无扩展名 → ""）。 */
-function extOf(name: string): string {
-  const i = name.lastIndexOf(".");
-  return i > 0 && i < name.length - 1 ? name.slice(i + 1).toLowerCase() : "";
-}
-
 /** 类型列：文件夹 / 扩展名大写 / 文件（对齐 Finder 的 Kind 列）。 */
 export function fileTypeLabel(e: HumanFileEntry): string {
   if (isEntryDir(e)) return "文件夹";
-  const ext = extOf(entryDisplayName(e));
+  const ext = extOfName(entryDisplayName(e));
   return ext ? ext.toUpperCase() : "文件";
 }
 
@@ -5290,7 +5285,7 @@ function FilesToolbar({
 /** #1669：是否可预览（与 components/FilePreview 支持的类型集一致：
  * 图片 / 视频 / 文本类（含 md / csv / tsv / json）/ xlsx / PDF / PPT / PPTX）。
  * 入参可为扩展名或文件名；其余类型详情面板只给「下载」。纯函数（测试断言）。
- * 扩展集统一由 files/mediaKinds 提供（与 FilePreview / 任务文件预览同源）。 */
+ * 扩展集统一由 lib/mediaKinds 提供（与 FilePreview / 任务文件预览同源）。 */
 export function previewable(nameOrExt: string): boolean {
   const s = nameOrExt.trim().toLowerCase();
   const i = s.lastIndexOf(".");

@@ -14,20 +14,16 @@ import { downloadViaHost, fetchFile } from "../api";
 import { parseDelimited, parseXlsx, type TableData } from "../previewTables";
 import { pickIcon } from "../lib/antdIcons";
 import {
+  extOfName,
   previewKindFor,
   VIDEO_PREVIEW_MAX_BYTES,
-} from "../manage/files/mediaKinds";
+} from "../lib/mediaKinds";
 import MdText from "./MdText";
 
 const host = window.QwenPaw.host;
 const React = host.React;
 const antd = host.antd;
 const DownloadIcon = pickIcon("DownloadOutlined");
-
-function extOf(name: string): string {
-  const i = name.lastIndexOf(".");
-  return i >= 0 ? name.slice(i + 1).toLowerCase() : "";
-}
 
 /** markdown 内容特征嗅探（无扩展名/无 mime 时的最后一道识别）。
  * 只查前 2000 字符，成本可忽略；命中任一特征即按 md 渲染。 */
@@ -128,13 +124,13 @@ export function FilePreview({
       setState({ loading: false, errorUrl: true });
       return;
     }
-    const ext = extOf(file.name);
+    const ext = extOfName(file.name);
     const mime = (file.mimeType || "").toLowerCase();
     // 文件名无 .md 后缀时靠 mimetype 识别——此前 md 文件按名称
     // 落不到 md 分支，预览出 RAW 源码（用户：「预览只给了 RAW 没渲染，
     // 参考 QwenPaw」）。
-    // 类型判定统一走 mediaKinds（与 FilesSection previewable / 任务文件预览同源；
-    // 扩展集不再在本文件与 FilesSection 各留一份）。
+    // 类型判定统一走 lib/mediaKinds（与 FilesSection previewable / 任务文件预览
+    // 同源；扩展集/扩展名提取不再在本文件与 FilesSection 各留一份）。
     const kind = previewKindFor(file.name, file.mimeType);
     const isMd = kind === "markdown";
     const isImage = kind === "image";
@@ -377,7 +373,7 @@ export function FilePreview({
   // md 识别三源（）：扩展名 / mimetype / 内容嗅探——
   // 前两源都可能缺失（Worker 附件不带元数据），嗅探兜底。
   const md =
-    ["md", "markdown"].includes(extOf(file.name)) ||
+    ["md", "markdown"].includes(extOfName(file.name)) ||
     (file.mimeType || "").toLowerCase().includes("markdown") ||
     (state.sniffed === true && looksLikeMarkdown(state.text || ""));
   const isVideo = previewKindFor(file.name, file.mimeType) === "video";
@@ -591,7 +587,7 @@ function renderTextPreview(
   file: PreviewFile,
   text: string,
 ): ReactNS.ReactNode {
-  const fext = extOf(file.name);
+  const fext = extOfName(file.name);
   if (fext === "json") {
     return <JsonHighlight text={text} />;
   }

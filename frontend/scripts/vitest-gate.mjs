@@ -15,13 +15,21 @@
  * - 只支持 shim 覆盖的 API 子集（无 vi.mock / fake timers / 快照）；
  * - 宿主 shim（window.QwenPaw.host）由各测试文件自行按需在模块顶层/
  *   beforeAll 前设置；
+ * - 资源 import（.svg/.webp）按 dataurl 内联（与 Vite `?inline` 语义一致）；
+ * - import.meta.url 统一指向测试源文件（而不是 os.tmpdir 下的 bundle），
+ *   使 dirname(fileURLToPath(import.meta.url)) 仍能定位 tests/ 与 src/；
+ * - 默认 CJS 打包（react-dom/server 等 CJS 依赖可直接 require 内置模块）；
+ *   仅当测试含 top-level await（esbuild 的 cjs 输出不支持）时自动回退
+ *   ESM 打包，并用 banner 的 createRequire 兜住 CJS 依赖的 require；
+ * - 需要真实 DOM（jsdom）或 vi.mock/fake timers 的测试不在本门能力内，
+ *   由 scripts/test-all.mjs 显式排除并注明原因；
  * - 打包产物落 os.tmpdir，不进仓库。
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import esbuild from "esbuild";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -93,29 +101,72 @@ const DEFAULT_FILES = [
 const files = process.argv.slice(2).length > 0 ? process.argv.slice(2) : DEFAULT_FILES;
 const tmp = mkdtempSync(path.join(os.tmpdir(), "vitest-gate-"));
 
+const ASSET_LOADERS = { ".svg": "dataurl", ".webp": "dataurl" };
+// ESM 回退产物里 CJS 依赖（react-dom/server 等）仍会 require 内置模块
+// （如 "stream"）：createRequire 指向 bundle 自身即可，同时补齐 __dirname。
+const ESM_BANNER = [
+  'import { createRequire as __qcCreateRequire } from "node:module";',
+  'import { fileURLToPath as __qcFileURLToPath } from "node:url";',
+  'import { dirname as __qcDirname } from "node:path";',
+  "const require = __qcCreateRequire(import.meta.url);",
+  "const __dirname = __qcDirname(__qcFileURLToPath(import.meta.url));",
+].join("\n");
+
+function isTopLevelAwaitError(e) {
+  return /Top-level await is currently not supported with the "cjs" output format/i.test(
+    String((e && e.message) || e || ""),
+  );
+}
+
+async function buildBundle(entry, outfile, format, sourceUrl) {
+  await esbuild.build({
+    entryPoints: [entry],
+    bundle: true,
+    outfile,
+    format,
+    // 默认 cjs：react-dom/server 是 CJS，cjs 产物可直接 require 内置模块；
+    // ESM 回退时由 ESM_BANNER 的 createRequire 兜住（见上）。测试内的
+    // 动态 import 经 esbuild 转为惰性 __esm 包装，模块顶层求值顺序
+    // （宿主 shim 先于组件模块）不变。
+    platform: "node",
+    target: "node22",
+    jsx: "transform",
+    alias: { vitest: SHIM },
+    loader: ASSET_LOADERS,
+    // 测试里 import.meta.url 必须指向测试源文件：bundle 在 os.tmpdir，
+    // 直接读会得到 undefined（cjs）或 tmp 路径（esm），都无法定位仓库。
+    define: { "import.meta.url": JSON.stringify(sourceUrl) },
+    ...(format === "esm" ? { banner: { js: ESM_BANNER } } : {}),
+    logLevel: "silent",
+  });
+}
+
 let gateFail = false;
 for (const rel of files) {
   const entry = path.resolve(FRONTEND_DIR, rel);
-  const bundle = path.join(tmp, `${path.basename(rel).replace(/[^a-zA-Z0-9_-]/g, "_")}.bundle.cjs`);
+  const stem = path.basename(rel).replace(/[^a-zA-Z0-9_-]/g, "_");
+  const sourceUrl = pathToFileURL(entry).href;
+  let bundle = path.join(tmp, `${stem}.bundle.cjs`);
   try {
-    await esbuild.build({
-      entryPoints: [entry],
-      bundle: true,
-      outfile: bundle,
-      // cjs：react-dom/server 是 CJS（ESM 输出下动态 require 内置模块
-      // "stream" 会炸）；测试内的动态 import 经 esbuild 转为惰性
-      // __esm 包装，模块顶层求值顺序（宿主 shim 先于组件模块）不变。
-      format: "cjs",
-      platform: "node",
-      target: "node22",
-      jsx: "transform",
-      alias: { vitest: SHIM },
-      logLevel: "silent",
-    });
+    await buildBundle(entry, bundle, "cjs", sourceUrl);
   } catch (e) {
-    console.log(`FAIL  ${rel} — esbuild 打包失败：${String(e.message || e).split("\n").slice(0, 4).join(" | ")}`);
-    gateFail = true;
-    continue;
+    if (!isTopLevelAwaitError(e)) {
+      console.log(`FAIL  ${rel} — esbuild 打包失败：${String(e.message || e).split("\n").slice(0, 4).join(" | ")}`);
+      gateFail = true;
+      continue;
+    }
+    // top-level await：esbuild 的 cjs 输出不支持 → 回退 ESM 打包。
+    bundle = path.join(tmp, `${stem}.bundle.mjs`);
+    try {
+      await buildBundle(entry, bundle, "esm", sourceUrl);
+      console.log(`  （${rel} 含 top-level await → 已回退 ESM 打包）`);
+    } catch (e2) {
+      console.log(
+        `FAIL  ${rel} — esbuild 打包失败（cjs 不支持 top-level await，回退 esm 仍失败）：${String(e2.message || e2).split("\n").slice(0, 4).join(" | ")}`,
+      );
+      gateFail = true;
+      continue;
+    }
   }
   console.log(`\n── ${rel} ──`);
   const r = spawnSync(process.execPath, [RUNNER, bundle], {

@@ -14,11 +14,26 @@ if (!bundle) {
 // 兜底全局：个别测试文件顶层裸读 `window`（如 `globalThis.window = window`）——
 // Node 无 window 会 ReferenceError。先挂 globalThis 自身，测试文件随后
 // 按自己的宿主 shim 覆盖（覆盖语义不变）。
+// 标记为 vitest worker：少数“双跑”测试（如 module-update-picker）据
+// globalThis.__vitest_worker__ 判断是注册 vitest 用例还是 node 直跑；
+// 经本 runner 执行时必须走“注册用例”分支，否则它会自执行且不注册任何
+// 用例（runner 将因 0 用例退出 2）。
+globalThis.__vitest_worker__ = true;
 if (typeof globalThis.window === "undefined") globalThis.window = globalThis;
 if (typeof globalThis.document === "undefined") {
   globalThis.document = { hidden: false };
 }
-await import(pathToFileURL(bundle).href);
+try {
+  await import(pathToFileURL(bundle).href);
+} catch (e) {
+  // 模块加载/顶层求值失败（如 vi.mock 不支持、import.meta.url 缺失、
+  // 顶层宿主 shim 抛错）：给出明确 FAIL 并退出 1，便于聚合入口定位；
+  // 不再让 Node 以裸未捕获异常中断（行为仍是非零退出）。
+  console.error(
+    `FAIL  模块加载/顶层执行失败：${String((e && e.stack) || e || "").split("\n").slice(0, 8).join("\n      ")}`,
+  );
+  process.exit(1);
+}
 
 const st = globalThis.__qcVt;
 if (!st || !Array.isArray(st.tests)) {

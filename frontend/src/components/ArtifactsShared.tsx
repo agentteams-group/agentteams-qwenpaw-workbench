@@ -6,6 +6,7 @@ import {
   type Artifact,
   type WorkflowTaskDetail,
 } from "../api";
+import { ARTIFACT_IMAGE_EXT, extOfName } from "../lib/mediaKinds";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -121,14 +122,9 @@ export function truncateFilename(name: string): string {
 }
 
 
-function extOf(name: string): string {
-  const dot = name.lastIndexOf(".");
-  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
-}
-
 export type ArtifactKind = "image" | "document" | "data" | "code" | "other";
 
-const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp"]);
+// 图片集来自 lib/mediaKinds.ARTIFACT_IMAGE_EXT（不含 avif，保留既有产物卡片口径）。
 const DOC_EXT = new Set([
   "md", "markdown", "txt", "log", "pdf", "doc", "docx", "xlsx", "xls",
   "pptx", "ppt", "rtf", "html", "htm",
@@ -141,8 +137,8 @@ const CODE_EXT = new Set([
 
 export function kindOf(name: string, isImage = false): ArtifactKind {
   if (isImage) return "image";
-  const ext = extOf(name);
-  if (IMAGE_EXT.has(ext)) return "image";
+  const ext = extOfName(name);
+  if (ARTIFACT_IMAGE_EXT.has(ext)) return "image";
   if (DOC_EXT.has(ext)) return "document";
   if (DATA_EXT.has(ext)) return "data";
   if (CODE_EXT.has(ext)) return "code";
