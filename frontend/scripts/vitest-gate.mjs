@@ -41,6 +41,10 @@ const DEFAULT_FILES = [
   // beta2 消息格式切片：#423 附件 caption/报告、#432 image_album、
   // AT #2008 assistant_reminder 结构化卡（SSR 分支渲染）。
   "tests/chat-message-format-ui.vitest.test.ts",
+  // beta2 P2-7（#420）：targeted secure-input 绑定/回执 + 卡片 SSR；
+  // P2-8：task meta 写保护 403 hints 纯逻辑。
+  "tests/secure-input-targeted.vitest.test.ts",
+  "tests/task-meta-guard.vitest.test.ts",
   // process-bar-ux.vitest.test.ts 需要 jsdom（@vitest-environment jsdom +
   // react-dom/client createRoot）——容器无 jsdom/happy-dom，本地 shim
   // 通道无法覆盖，如实记为门局限（可 CLI 显式指定文件试跑）。

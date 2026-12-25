@@ -146,3 +146,32 @@ def test_upstream_redirect_is_blocked(client):
     _FakeClient.next_response = _FakeResponse(302)
     r = client.get(f"/secure-inputs/{SID}")
     assert r.status_code == 502
+
+
+def test_get_passes_through_targeted_binding_fields(client):
+    """AT 1.3.1 targeted secure input: provider/field/target/endpoint 原样透传。
+
+    工作台卡片依赖 `field` 校验 target/endpoint 绑定（Dashboard #420）；
+    BFF 只做固定路径代理，不得剥离 `field`（否则定向凭据会按旧形态渲染）。
+    """
+    _FakeClient.next_response = _FakeResponse(
+        200,
+        {
+            "id": SID,
+            "status": "pending",
+            "provider": "agent-env",
+            "field": "API_KEY",
+            "name": "demo",
+            "target": "demo · API_KEY",
+            "endpoint": "agent-env://demo/API_KEY",
+            "recipient": "@human:test",
+        },
+    )
+    r = client.get(f"/secure-inputs/{SID}")
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == "no-store"
+    body = r.json()
+    assert body["provider"] == "agent-env"
+    assert body["field"] == "API_KEY"
+    assert body["target"] == "demo · API_KEY"
+    assert body["endpoint"] == "agent-env://demo/API_KEY"
