@@ -598,4 +598,62 @@ export const workflowDict: Record<string, { en: string }> = {
   "仅对本次提交生效": { en: "Applies only to this submission" },
   "批准交付": { en: "Approve delivery" },
   "拒绝交付": { en: "Reject delivery" },
+
+  // ── beta2 P2-8（AT 1.3.1 /tasks/{id}/meta 写保护 403 hints）──
+  "以下字段由服务端维护（只读），请在对应专用动作中修改：": {
+    en: "The following fields are maintained by the server (read-only); change them through the dedicated action:",
+  },
+  "以下只读字段被修改，保存已阻止：{fields}": {
+    en: "Read-only fields were changed; saving is blocked: {fields}",
+  },
+  "持续模式（Persist）请在任务巡检抽屉修改。": {
+    en: "Change Persist mode in the task inspection drawer.",
+  },
+  "归档/删除状态由服务端维护，请在任务操作中使用归档或删除。": {
+    en: "Archive/delete state is server-owned; use archive or delete from the task actions.",
+  },
+  "任务计划与分配由服务端维护，请使用任务计划动作。": {
+    en: "The task plan and assignments are server-owned; use the task plan action.",
+  },
+  "验收/评审结果由服务端维护，请使用验收或驳回动作。": {
+    en: "Acceptance/review results are server-owned; use accept or reject.",
+  },
+  "决策/待审批字段由服务端维护，请通过审批或验收动作处理。": {
+    en: "Decision/pending-approval fields are server-owned; use the approval or acceptance actions.",
+  },
+  "任务通知由服务端维护。": { en: "Task notifications are server-owned." },
+  "任务文件索引由服务端维护，请使用任务文件接口。": {
+    en: "The task file index is server-owned; use the task file API.",
+  },
+  "任务提交信息由服务端维护，请使用任务提交动作。": {
+    en: "Task submission data is server-owned; use the task submit action.",
+  },
+  "任务完成信息由服务端维护，请使用任务完成动作。": {
+    en: "Task completion data is server-owned; use the task complete action.",
+  },
+  "已取消任务为终态，取消信息由服务端维护。": {
+    en: "A cancelled task is terminal; cancellation state is server-owned.",
+  },
+  "任务来源与回复路由由服务端维护。": {
+    en: "Task origin and reply routing are server-owned.",
+  },
+  "任务状态由生命周期动作维护，请使用审批/验收/取消等专用动作。": {
+    en: "Task status is maintained by lifecycle actions; use approval, acceptance or cancel.",
+  },
+  "服务端拒绝了这次修改（403）：{hint}": {
+    en: "The server rejected this change (403): {hint}",
+  },
+  "服务端拒绝了这次修改（403）：该字段由服务端维护或当前账号无权修改，请使用对应专用动作。": {
+    en: "The server rejected this change (403): the field is server-owned or this account may not change it; use the dedicated action.",
+  },
+  "无权限修改 meta（403）；请检查登录身份或使用专用动作。": {
+    en: "No permission to change meta (403); check your sign-in or use the dedicated action.",
+  },
+  "登录已失效（401）；请重新登录后再保存。": {
+    en: "Sign-in expired (401); sign in again before saving.",
+  },
+  "若是他人或服务端刚更新，请点「重新载入」获取最新版本。": {
+    en: "If someone else or the server just updated it, click Reload to get the latest version.",
+  },
+  "（服务端：{detail}）": { en: " (server: {detail})" },
 };
