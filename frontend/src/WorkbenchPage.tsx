@@ -484,6 +484,7 @@ export default function WorkbenchPage() {
     handleSendEdit,
     handleRedact,
     handleLeaveRoom,
+    handleRoomArchived,
     handleRenameRoom,
     handleToggleMute,
     handleDm,
@@ -719,6 +720,7 @@ export default function WorkbenchPage() {
       onSendEdit={handleSendEdit}
       onRedact={handleRedact}
       onLeaveRoom={handleLeaveRoom}
+      onRoomArchived={handleRoomArchived}
       onRenameRoom={handleRenameRoom}
       muted={activeRoom ? mutedRooms.includes(activeRoom.room_id) : false}
       onToggleMute={handleToggleMute}

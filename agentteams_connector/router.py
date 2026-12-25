@@ -596,6 +596,7 @@ from .routers import (  # noqa: E402
     status_api,
     storage_api,
     sync_api,
+    task_room_api,
     team_files_api,
     teams_api,
     upgrade_api,
@@ -687,6 +688,10 @@ def build_router() -> APIRouter:
     # 引擎为同步函数，handler 内经 asyncio.to_thread 跑工作线程。
     # 须在 catch-all 之前，固定路径优先）。
     router.include_router(sync_api.build_sync_router())
+    # 任务房归档域（AgentTeams 1.3.1 /task-rooms/*：归档列表/状态/归档/
+    # 恢复/删除；固定路径须在 catch-all 之前，否则 /task-rooms/* 会被当成
+    # 未知代理 target 400）。不依赖 /api/v1/tasks 列表。
+    router.include_router(task_room_api.build_task_room_router())
     # 插件存储域（聊天缓存磁盘化：/storage/chat 读写 + state/prune。
     # 前端 chatCache 适配器唯一数据面；固定路径，须在 catch-all 之前）。
     router.include_router(storage_api.build_storage_router())

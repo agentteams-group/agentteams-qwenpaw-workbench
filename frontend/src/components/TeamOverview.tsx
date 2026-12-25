@@ -8,6 +8,7 @@ import type { WorkerSessionState } from "../workerSessionState";
 import { CARD_RADIUS, FAV_KEY, PRIMARY, SORT_KEY } from "./TeamOverviewShared";
 import { DmCard, GroupCard } from "./TeamOverviewCards";
 import { InviteSection } from "./TeamOverviewInvite";
+import { ArchivedTaskRoomsDialog } from "./TaskRoomArchive";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -76,6 +77,9 @@ function TeamOverview(props: TeamOverviewProps) {
     memberManagerNames,
   } = props;
   const [filter, setFilter] = React.useState<"all" | "group" | "dm">("all");
+  // 已归档任务房对话框（AgentTeams 1.3.1 /task-rooms/archived；归档后任务房
+  // 从 Matrix sync 消失，这里找回/恢复/永久删除）。打开才拉取。
+  const [archivedOpen, setArchivedOpen] = React.useState(false);
   // B3：房间收藏（客户端本地 localStorage——Element 无房间级收藏协议：
   // 其 pin = m.room.pinned_events 消息固定且需房间写权限；收藏=本地偏好，
   // 与 Element X 房间排序存客户端本地同一思路，跨设备不共享）。
@@ -332,6 +336,14 @@ function TeamOverview(props: TeamOverviewProps) {
             onClick={() => onRefresh?.()}
           />
         </WbTooltip>
+        {/* 已归档任务房（AgentTeams 1.3.1；恢复/永久删除；归档≠删除）。
+            列表打开时才向 Controller 拉取，旧 Controller → 对话框内可读提示。 */}
+        <antd.Button
+          size="small"
+          onClick={() => setArchivedOpen(true)}
+        >
+          {tr("已归档任务房")}
+        </antd.Button>
         {/* 按钮对齐 QwenPaw 风格（antd Button 继承主题
   token；旧版手写 pill 圆角 16 + 自绘 hover 与宿主方形按钮不一致）。 */}
         {onGlobalSearch ? (
@@ -462,6 +474,11 @@ function TeamOverview(props: TeamOverviewProps) {
           )}
         </div>
       )}
+      <ArchivedTaskRoomsDialog
+        open={archivedOpen}
+        onClose={() => setArchivedOpen(false)}
+        onChanged={() => onRefresh?.()}
+      />
     </div>
   );
 }

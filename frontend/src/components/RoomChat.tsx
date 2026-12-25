@@ -74,6 +74,9 @@ export interface RoomChatProps {
   onRedact?: (eventId: string) => Promise<void> | void;
   /** 退出房间（房间详情 Drawer；forget=true 退出并删除/忘记）。 */
   onLeaveRoom?: (forget?: boolean) => Promise<void> | void;
+  /** 任务房归档动作成功（房间详情 Drawer；归档/删除后父侧关闭当前房间并
+   * 刷新房间列表，取消归档后刷新列表）。 */
+  onRoomArchived?: (action: "archive" | "unarchive" | "delete") => void;
   /** 房间重命名（房间详情 Drawer；Element 同款能力，
  * 权限不足时展示诊断——团队房间权限表普遍 null 为平台侧已知问题）。 */
   onRenameRoom?: (name: string) => Promise<void> | void;

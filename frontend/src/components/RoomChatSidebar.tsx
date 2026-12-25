@@ -252,6 +252,7 @@ export default function RoomChatSidebar(props: {
         roomName={room.name}
         onClose={() => setRoomInfoOpen(false)}
         onLeaveRoom={p.onLeaveRoom}
+        onRoomArchived={p.onRoomArchived}
         onRename={() => openRename()}
         muted={p.muted}
         onToggleMute={p.onToggleMute}

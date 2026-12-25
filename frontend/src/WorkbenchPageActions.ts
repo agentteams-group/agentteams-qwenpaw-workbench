@@ -258,6 +258,20 @@ export function useWorkbenchChatActions(ctx: WorkbenchPageActionsCtx) {
     [activeRoom, refreshRooms],
   );
 
+  /** 任务房归档动作成功（房间详情 Drawer「任务房归档」区）：
+   * 归档/删除后房间从 Matrix sync 消失 → 清空当前房间并强刷列表；
+   * 取消归档 → 房间重新加入 sync，刷新列表即可（留在当前房间）。
+   * 归档 ≠ 删除：只有 delete 是永久移除；archive 可在「已归档任务房」恢复。 */
+  const handleRoomArchived = React.useCallback(
+    (action: "archive" | "unarchive" | "delete") => {
+      if (action === "archive" || action === "delete") {
+        setActiveRoom(null);
+      }
+      void refreshRooms(true, true);
+    },
+    [refreshRooms],
+  );
+
   /** 房间重命名（m.room.name state 事件）。
  * 团队房间权限表普遍为 null（平台侧已知问题）→ 403 时展示
  * fetchRoomPowerInfo 诊断 + 修复指引，而非裸错误。 */
@@ -423,6 +437,7 @@ export function useWorkbenchChatActions(ctx: WorkbenchPageActionsCtx) {
     handleSendEdit,
     handleRedact,
     handleLeaveRoom,
+    handleRoomArchived,
     handleRenameRoom,
     handleToggleMute,
     handleDm,
