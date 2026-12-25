@@ -41,7 +41,7 @@ from urllib.parse import quote, urlencode
 from fastapi import APIRouter, HTTPException
 
 from .. import config as config_mod
-from ..router import TokenValidationError, _ctl_json, _resolve_controller_token
+from ..router import _ctl_json
 
 # Controller 的 room id 校验（task_room_archive.go load()）：
 # 以 "!" 开头、长度 2..255；这里再排除空白/路径分隔符/查询分隔符（防注入）。
@@ -55,14 +55,10 @@ _FILTER_MAX = 200
 
 
 def _controller_token(cfg: Dict[str, Any]) -> str:
-    """Controller 凭据（与 controller 透传同一策略；非法显式 token 回落 Matrix）。"""
-    try:
-        token, _source = _resolve_controller_token(cfg)
-    except TokenValidationError:
-        token = ""
-    if token:
-        return str(token).strip()
-    return str(((cfg.get("matrix") or {}).get("access_token")) or "").strip()
+    """Controller 凭据（唯一边界：controller_auth.controller_bearer）。"""
+    from ..controller_auth import controller_bearer  # noqa: PLC0415
+
+    return controller_bearer(cfg)
 
 
 def _room_id(value: str) -> str:

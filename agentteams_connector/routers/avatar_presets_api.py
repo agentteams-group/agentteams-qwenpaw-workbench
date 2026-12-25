@@ -99,42 +99,10 @@ def normalize_catalog(payload: Any) -> Optional[Dict[str, Any]]:
     return {"series": series, "presets": presets}
 
 
-def _json(payload: Dict[str, Any], status_code: int = 200) -> JSONResponse:
-    return JSONResponse(
-        content=payload,
-        status_code=status_code,
-        headers={"Cache-Control": "no-store"},
-    )
-
-
-def _upstream_detail(content: bytes, fallback: str) -> str:
-    try:
-        body = json.loads(content.decode("utf-8", "replace")) if content else None
-    except (ValueError, UnicodeDecodeError):
-        body = None
-    if isinstance(body, dict):
-        for key in ("message", "detail", "error"):
-            value = body.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.strip()[:200]
-    return fallback
-
-
-def _if_none_match(header: str, etag: str) -> bool:
-    """RFC 7232 If-None-Match：``*`` / 逗号列表（弱标记归一）。"""
-    value = (header or "").strip()
-    if not value:
-        return False
-    if value == "*":
-        return True
-    target = etag[2:] if etag.startswith("W/") else etag
-    for part in value.split(","):
-        cand = part.strip()
-        if cand.startswith("W/"):
-            cand = cand[2:]
-        if cand == target:
-            return True
-    return False
+# BFF 共享小工具（P2-12）：no-store JSON / 上游错误说明；ETag 条件匹配
+# 唯一实现在 conditional.etag_matches（不再本地复制 RFC 7232 比较）。
+from ..conditional import etag_matches
+from ._bff_common import json_no_store, upstream_detail
 
 
 def build_avatar_presets_router() -> APIRouter:
@@ -159,7 +127,7 @@ def build_avatar_presets_router() -> APIRouter:
                 payload = None
             catalog = normalize_catalog(payload)
             if catalog is None:
-                return _json({"detail": "invalid avatar presets payload"}, 502)
+                return json_no_store({"detail": "invalid avatar presets payload"}, 502)
             return JSONResponse(
                 content=catalog,
                 status_code=200,
@@ -167,15 +135,15 @@ def build_avatar_presets_router() -> APIRouter:
             )
 
         if status in (404, 405):
-            return _json({"detail": "avatar presets unavailable"}, 404)
+            return json_no_store({"detail": "avatar presets unavailable"}, 404)
         if status == 401:
-            return _json({"detail": "Matrix login required"}, 401)
+            return json_no_store({"detail": "Matrix login required"}, 401)
         if status == 403:
-            return _json(
-                {"detail": _upstream_detail(content, "permission denied")}, 403
+            return json_no_store(
+                {"detail": upstream_detail(content, "permission denied")}, 403
             )
-        return _json(
-            {"detail": _upstream_detail(content, "avatar presets request failed")},
+        return json_no_store(
+            {"detail": upstream_detail(content, "avatar presets request failed")},
             502,
         )
 
@@ -192,14 +160,14 @@ def build_avatar_presets_router() -> APIRouter:
 
         if status == 200:
             if not content.startswith(_PNG_MAGIC):
-                return _json({"detail": "invalid avatar preset image"}, 502)
+                return json_no_store({"detail": "invalid avatar preset image"}, 502)
             etag = '"' + hashlib.sha256(content).hexdigest() + '"'
             headers = {
                 "ETag": etag,
                 "Cache-Control": _PNG_CACHE_CONTROL,
                 "X-Content-Type-Options": "nosniff",
             }
-            if _if_none_match(request.headers.get("if-none-match", ""), etag):
+            if etag_matches(request.headers.get("if-none-match", ""), etag):
                 return Response(status_code=304, headers=headers)
             return Response(
                 content=content,
@@ -209,15 +177,15 @@ def build_avatar_presets_router() -> APIRouter:
             )
 
         if status in (404, 405):
-            return _json({"detail": "avatar preset not found"}, 404)
+            return json_no_store({"detail": "avatar preset not found"}, 404)
         if status == 401:
-            return _json({"detail": "Matrix login required"}, 401)
+            return json_no_store({"detail": "Matrix login required"}, 401)
         if status == 403:
-            return _json(
-                {"detail": _upstream_detail(content, "permission denied")}, 403
+            return json_no_store(
+                {"detail": upstream_detail(content, "permission denied")}, 403
             )
-        return _json(
-            {"detail": _upstream_detail(content, "avatar preset request failed")},
+        return json_no_store(
+            {"detail": upstream_detail(content, "avatar preset request failed")},
             502,
         )
 

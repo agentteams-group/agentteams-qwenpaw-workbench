@@ -465,3 +465,20 @@ def preferred_controller_token(cfg: Dict[str, Any]) -> Tuple[str, str]:
     if matrix_token:
         return matrix_token, "matrix"
     return "", ""
+
+
+def controller_bearer(cfg: Dict[str, Any]) -> str:
+    """Controller 拨号 Bearer 值（唯一兜底策略，P1-4）。
+
+    与 ``preferred_controller_token`` 同策略；显式 token 内容非法
+    （``TokenValidationError``，历史配置混入不可见字符）时回落 Matrix
+    access token（校验错误由 /config 的 tokenPath 字段显形）。无任何
+    凭据 → ""（调用方按既有语义报 401/403/503）。
+    """
+    try:
+        token, _source = preferred_controller_token(cfg)
+    except TokenValidationError:
+        token = ""
+    if token:
+        return str(token).strip()
+    return str(((cfg.get("matrix") or {}).get("access_token")) or "").strip()

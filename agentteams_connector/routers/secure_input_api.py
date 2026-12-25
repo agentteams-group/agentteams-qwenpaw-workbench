@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Optional, Tuple
+from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
@@ -75,8 +75,12 @@ async def _controller_request(
     path: str,
     raw_body: Optional[bytes],
 ) -> Response:
-    """用当前 Matrix 用户的 token 直拨 Controller；不读取其它代理凭据。"""
+    """用当前 Matrix 用户的 token 直拨 Controller；不读取其它代理凭据。
+
+    failover/逐地址凭据覆盖统一走 ctl_client.ctl_request_raw（P1-4）。
+    """
     from .. import config as config_mod
+    from .. import ctl_client
     from .. import router as router_mod
 
     cfg = config_mod.load_config()
@@ -85,48 +89,24 @@ async def _controller_request(
     if not token:
         raise HTTPException(status_code=401, detail="Matrix credential required")
 
-    base_urls = router_mod._ordered_addresses(cfg, "controller")
-    if not base_urls:
+    if not router_mod._ordered_addresses(cfg, "controller"):
         raise HTTPException(status_code=502, detail="Controller address not configured")
 
-    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+    headers = {"Accept": "application/json"}
     if raw_body is not None:
         headers["Content-Type"] = "application/json"
 
-    last: Optional[Tuple[int, bytes, Optional[str]]] = None
-    for base in base_urls:
-        url = f"{base.rstrip('/')}{path}"
-        try:
-            async with router_mod.GatedAsyncClient(
-                timeout=_FORWARD_TIMEOUT_SECONDS, verify=False
-            ) as client:
-                response = await client.request(
-                    method,
-                    url,
-                    content=raw_body,
-                    headers=headers,
-                )
-        except Exception:  # noqa: BLE001 - 地址失败后尝试下一个控制器地址
-            last = (0, b"", None)
-            continue
-
-        if response.status_code == 200:
-            return _response_from_upstream(
-                response.status_code,
-                response.content,
-                response.headers.get("content-type"),
-            )
-        if not router_mod.should_failover_status(response.status_code):
-            return _response_from_upstream(
-                response.status_code,
-                response.content,
-                response.headers.get("content-type"),
-            )
-        last = (response.status_code, response.content, response.headers.get("content-type"))
-
-    if last and last[0]:
-        return _response_from_upstream(last[0], last[1], last[2])
-    raise HTTPException(status_code=502, detail="Controller unreachable")
+    status, content, content_type = await ctl_client.ctl_request_raw(
+        method,
+        path,
+        token,
+        body=raw_body,
+        headers=headers,
+        timeout=_FORWARD_TIMEOUT_SECONDS,
+    )
+    if status == 0:
+        raise HTTPException(status_code=502, detail="Controller unreachable")
+    return _response_from_upstream(status, content, content_type)
 
 
 def build_secure_input_router() -> APIRouter:

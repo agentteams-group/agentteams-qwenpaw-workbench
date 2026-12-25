@@ -172,12 +172,9 @@ def _canonical_etag(value: Optional[str]) -> str:
     原始字符串，引号形式永远「不匹配」→ TOCTOU 守卫误判丢弃已成功
     下载的字节（file-sync 永久失败回归，2026-12-23 live 复现）。
     """
-    v = str(value or "").strip()
-    if v.startswith("W/"):
-        v = v[2:]
-    if len(v) >= 2 and v.startswith('"') and v.endswith('"'):
-        v = v[1:-1]
-    return v
+    from .conditional import canonical_etag  # noqa: PLC0415 - 避免模块级循环导入
+
+    return canonical_etag(value or "")
 
 
 def safe_rel_path(path: Any) -> Optional[str]:
@@ -2751,11 +2748,12 @@ def _current_user_localpart() -> str:
     """
     try:
         from . import config as _cfg_mod
+        from .entry_auth import _user_localpart  # noqa: PLC0415 - 唯一 MXID→localpart 实现
 
         matrix_cfg = _cfg_mod.load_config().get("matrix") or {}
         user_id = str(matrix_cfg.get("user_id") or "")
         if user_id.startswith("@"):
-            localpart = user_id[1:].split(":", 1)[0]
+            localpart = _user_localpart(user_id)
             if localpart:
                 return localpart
     except Exception:  # noqa: BLE001 - 解析失败回退 DEFAULT_HUMAN

@@ -20,7 +20,7 @@ room usage（Controller 1.3.1 ``/chat/usage``）与头像预设目录
 """
 from __future__ import annotations
 
-from typing import Optional, Tuple
+from typing import Tuple
 
 from fastapi import HTTPException
 
@@ -39,6 +39,7 @@ async def matrix_controller_get(
     # 惰性导入：测试逐测 monkeypatch config.load_config / router 拨号点，
     # 与 secure_input_api 同款（模块顶层不绑定具体函数对象）。
     from .. import config as config_mod
+    from .. import ctl_client
     from .. import router as router_mod
 
     cfg = config_mod.load_config()
@@ -47,36 +48,17 @@ async def matrix_controller_get(
     if not token:
         raise HTTPException(status_code=401, detail="Matrix credential required")
 
-    base_urls = router_mod._ordered_addresses(cfg, "controller")
-    if not base_urls:
+    # 无地址与 502 文案保持原样（拨号/failover 本身唯一实现在 ctl_client）。
+    if not router_mod._ordered_addresses(cfg, "controller"):
         raise HTTPException(status_code=502, detail="Controller address not configured")
 
-    base_headers = {"Authorization": f"Bearer {token}", "Accept": accept}
-    last: Optional[_Result] = None
-    for base in base_urls:
-        url = f"{base.rstrip('/')}{path}"
-        try:
-            headers = router_mod._headers_for(cfg, "controller", base, base_headers)
-            async with router_mod.GatedAsyncClient(
-                timeout=timeout, verify=False
-            ) as client:
-                response = await client.get(url, headers=headers)
-        except Exception:  # noqa: BLE001 - 逐地址降级，全部失败后 502
-            last = None
-            continue
-
-        content_type = (
-            response.headers.get("content-type")
-            or response.headers.get("Content-Type")
-            or ""
-        )
-        result: _Result = (response.status_code, response.content, content_type)
-        if response.status_code == 200 or not router_mod.should_failover_status(
-            response.status_code
-        ):
-            return result
-        last = result
-
-    if last is not None:
-        return last
-    raise HTTPException(status_code=502, detail="Controller unreachable")
+    status, content, content_type = await ctl_client.ctl_request_raw(
+        "GET",
+        path,
+        token,
+        headers={"Accept": accept},
+        timeout=timeout,
+    )
+    if status == 0:
+        raise HTTPException(status_code=502, detail="Controller unreachable")
+    return status, content, content_type

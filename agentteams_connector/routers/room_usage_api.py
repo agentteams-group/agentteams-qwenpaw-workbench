@@ -121,26 +121,8 @@ def normalize_usage(payload: Any) -> Optional[Dict[str, Any]]:
     return out
 
 
-def _json(payload: Dict[str, Any], status_code: int = 200) -> JSONResponse:
-    return JSONResponse(
-        content=payload,
-        status_code=status_code,
-        headers={"Cache-Control": "no-store"},
-    )
-
-
-def _upstream_detail(content: bytes, fallback: str) -> str:
-    """上游 Controller ``{message}`` / 旧式 ``{detail}`` → 人类可读说明。"""
-    try:
-        body = json.loads(content.decode("utf-8", "replace")) if content else None
-    except (ValueError, UnicodeDecodeError):
-        body = None
-    if isinstance(body, dict):
-        for key in ("message", "detail", "error"):
-            value = body.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.strip()[:200]
-    return fallback
+# BFF 共享小工具（P2-12）：no-store JSON / 上游错误说明。
+from ._bff_common import json_no_store, upstream_detail
 
 
 def build_room_usage_router() -> APIRouter:
@@ -164,22 +146,22 @@ def build_room_usage_router() -> APIRouter:
                 payload = None
             normalized = normalize_usage(payload)
             # 载荷不自洽/不是 usage → 与「无数据」同一中性降级，不抛错误。
-            return _json(normalized or {"available": False})
+            return json_no_store(normalized or {"available": False})
 
         if status in (404, 405):
             # 无 usage 文件（Controller 404 usage unavailable）或旧版无该端点。
-            return _json({"available": False})
+            return json_no_store({"available": False})
 
         if status == 401:
-            return _json({"detail": "Matrix login required"}, 401)
+            return json_no_store({"detail": "Matrix login required"}, 401)
         if status == 403:
-            return _json(
-                {"detail": _upstream_detail(content, "joined room required")}, 403
+            return json_no_store(
+                {"detail": upstream_detail(content, "joined room required")}, 403
             )
         if status == 400:
-            return _json({"detail": _upstream_detail(content, "invalid room")}, 400)
-        return _json(
-            {"detail": _upstream_detail(content, "usage request failed")}, 502
+            return json_no_store({"detail": upstream_detail(content, "invalid room")}, 400)
+        return json_no_store(
+            {"detail": upstream_detail(content, "usage request failed")}, 502
         )
 
     return router

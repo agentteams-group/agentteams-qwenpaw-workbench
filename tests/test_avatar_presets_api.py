@@ -71,6 +71,11 @@ class _FakeClient:
             raise nxt
         return nxt
 
+    async def request(self, method, url, content=None, headers=None, json=None, **k):
+        # ctl_client.ctl_request_raw 统一走 request(method, url, ...)（P1-4）。
+        assert method == "GET"
+        return await self.get(url, headers=headers, **k)
+
 
 def _make_client(monkeypatch, *, token="matrix-user-token"):
     cfg = {

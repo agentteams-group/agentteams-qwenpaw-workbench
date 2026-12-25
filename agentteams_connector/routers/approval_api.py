@@ -22,8 +22,6 @@ from ..router import (
     _mark_working,
     _ordered_addresses,
     _pinned_note,
-    _resolve_controller_token,
-    TokenValidationError,
     logger,
 )
 
@@ -650,14 +648,12 @@ def build_approval_router(kb_shared: Dict[str, Any]) -> APIRouter:
                     media_type="application/json",
                 )
             headers = {}
-            # 唯一凭据策略（controller_auth.preferred_controller_token）：
-            # Matrix L1 → Matrix token；否则显式 token > Matrix 兜底。
-            # 显式 token 内容非法（历史配置混入不可见字符）→ 仍按旧行为
-            # 回落 Matrix token（校验错误由 /config 的 tokenPath 显形）。
-            try:
-                cred, _src = _resolve_controller_token(cfg)
-            except TokenValidationError:
-                cred = (matrix_cfg.get("access_token") or "").strip()
+            # 唯一凭据策略（controller_auth.controller_bearer）：Matrix L1 /
+            # L2 scoped → Matrix token；否则显式 token > Matrix 兜底；非法显式
+            # token 回落 Matrix（校验错误由 /config 的 tokenPath 显形）。
+            from ..controller_auth import controller_bearer  # noqa: PLC0415
+
+            cred = controller_bearer(cfg)
             if cred:
                 headers["Authorization"] = f"Bearer {cred}"
             # 条件写头透传（白名单，仅变更类方法）：共享文件 create-only /
