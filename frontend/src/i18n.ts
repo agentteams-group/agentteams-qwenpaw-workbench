@@ -1,5 +1,6 @@
 import type * as ReactNS from "react";
 import { adminDict } from "./i18n/domains/admin";
+import { assistantTopicsDict } from "./i18n/domains/assistantTopics";
 import { attentionDict } from "./i18n/domains/attention";
 import { chatDict } from "./i18n/domains/chat";
 import { credsDict } from "./i18n/domains/creds";
@@ -21,6 +22,7 @@ const host = window.QwenPaw.host;
  * 个别英文词键（Temperature/Phase 等）携带 zh 字段：zh 模式下 tr 回中。 */
 const DICT: Record<string, { en: string; zh?: string }> = {
   ...adminDict,
+  ...assistantTopicsDict,
   ...attentionDict,
   ...chatDict,
   ...credsDict,
