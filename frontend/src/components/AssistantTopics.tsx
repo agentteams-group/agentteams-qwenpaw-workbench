@@ -183,14 +183,33 @@ export function useAssistantTopicsDirectory(
   opts: UseAssistantTopicsOptions,
 ): AssistantTopicsController {
   const scopeKey = scope ? `${scope.kind}:${scope.name}` : "";
-  const store = React.useMemo(
-    () =>
-      new AssistantTopicsStore(opts.api ?? assistantTopicsApi, {
-        openRoom: opts.onOpenRoom,
-        makeId: opts.makeId,
-      }),
-    [scopeKey, opts.onOpenRoom, opts.api, opts.makeId],
-  );
+  // Store 持有抽屉开关/新建草稿等全部 UI 状态，只能随 scope 重建。
+  // 父级回调（openRoom/gotoRoom）依赖 rooms/messages，会随每条消息变新；
+  // 若进入依赖数组会重建 store → 抽屉被关、草稿丢失、目录重复拉取。
+  // 用 ref 取最新值，把回调身份从 store 生命周期中摘掉。
+  const openRoomRef = React.useRef(opts.onOpenRoom);
+  openRoomRef.current = opts.onOpenRoom;
+  const makeIdRef = React.useRef(opts.makeId);
+  makeIdRef.current = opts.makeId;
+  const apiRef = React.useRef(opts.api ?? assistantTopicsApi);
+  apiRef.current = opts.api ?? assistantTopicsApi;
+  const hasMakeId = !!opts.makeId;
+  const store = React.useMemo(() => {
+    const api: AssistantTopicsApi = {
+      list: (s) => apiRef.current.list(s),
+      create: (s, input) => apiRef.current.create(s, input),
+      rename: (s, input) => apiRef.current.rename(s, input),
+      setArchived: (s, input) => apiRef.current.setArchived(s, input),
+      remove: (s, input) => apiRef.current.remove(s, input),
+      joinRoom: (roomId) => apiRef.current.joinRoom(roomId),
+      sendFirstMessage: (roomId, message) =>
+        apiRef.current.sendFirstMessage(roomId, message),
+    };
+    return new AssistantTopicsStore(api, {
+      openRoom: (roomId) => openRoomRef.current(roomId),
+      ...(hasMakeId ? { makeId: () => makeIdRef.current!() } : {}),
+    });
+  }, [scopeKey, hasMakeId]);
   React.useEffect(() => {
     // scopeKey 已进入 store 创建依赖；同 scope 的对象引用变化不重复拉取。
     if (scopeKey) void store.load(scope ?? undefined);

@@ -98,7 +98,7 @@ export function NewTaskModal({
               <div style={{ display: "grid", gap: 2, fontSize: 12 }}>
                 <span>
                   {tr(
-                    "Leader 仅接受团队管理员（Team Admin）的人类私聊。如需私聊 Leader 无响应，请到「管理 → 团队管理 → 团队设置」设置团队管理员（Team Admin）。",
+                    "Leader 仅接受团队管理员（Team Admin）的人类私聊。如私聊 Leader 无响应，请到「管理 → 团队管理 → 团队设置」设置团队管理员（Team Admin）。",
                   )}
                 </span>
                 <span>{tr("Manager 跨团队入口不受此限。")}</span>
@@ -111,17 +111,33 @@ export function NewTaskModal({
             {tr("未找到 Leader（团队结构未加载或 Controller 未接入）。请先到配置页检查 Controller 连接，再重新打开本弹窗。")}
           </div>
         ) : (
-          <div style={{ display: "grid", gap: 8 }}>
+          <div
+            role="radiogroup"
+            aria-label={tr("选择 Leader")}
+            style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8 }}
+          >
             {targets.map((tgt) => {
               const isSel = sel === tgt.key;
               return (
                 <div
                   key={tgt.key}
+                  role="radio"
+                  aria-checked={isSel}
+                  tabIndex={0}
                   onClick={() => onSel(tgt.key)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onSel(tgt.key);
+                    }
+                  }}
                   style={{
                     display: "flex",
                     alignItems: "center",
                     gap: 10,
+                    minWidth: 0,
+                    maxWidth: "100%",
+                    boxSizing: "border-box",
                     border: `1px solid ${isSel ? PRIMARY : t.border}`,
                     background: isSel ? `color-mix(in srgb, ${PRIMARY} 8%, transparent)` : "transparent",
                     borderRadius: 8,
@@ -130,6 +146,7 @@ export function NewTaskModal({
                   }}
                 >
                   <span
+                    aria-hidden="true"
                     style={{
                       width: 14,
                       height: 14,

@@ -478,6 +478,7 @@ export function CrdCfgForm({
                       showSearch
                       allowClear
                       optionFilterProp="label"
+                      aria-label={tr("团队管理员（Team Admin）")}
                       placeholder={tr("未设置（Leader 仅接受团队管理员私聊）")}
                       value={adminName || undefined}
                       options={teamAdminOptions(humans)}

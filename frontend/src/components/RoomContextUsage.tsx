@@ -177,6 +177,8 @@ export default function RoomContextUsage({
   React.useEffect(() => {
     if (!open || !pending) return;
     const timer = window.setInterval(() => {
+      // 后台标签页不轮询（回到前台后下一次 tick 自然补拉）；与 RoomUsage 同口径。
+      if (typeof document !== "undefined" && document.hidden) return;
       void loadUsages(
         rowsRef.current.map((r) => r.agent),
         genRef.current,

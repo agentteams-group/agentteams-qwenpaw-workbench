@@ -30,9 +30,14 @@
 - **Team Admin 设置/展示**：管理 → 团队管理 → 团队设置新增「团队管理员（Team Admin）」下拉（候选来自 `admin.humans`，可清空；显示名称 + MXID；非 L1 只读）；保存语义（未改动不发；`{name,matrixUserId?}`；清空发 `{admin:null}`）；发起任务·选择 Leader 弹窗新增「仅团队管理员可对话」提示 + 到团队设置的指引；未设 Team Admin 的 Leader 行有标记；Manager 跨团队入口不适用。
 - **管理页鉴权/刷新提速**：`/controller-auth` 去掉冗余 `/me` 探针（4.0–4.9s→~1.5s，缓存 4ms）；`unreachable` 2s 短缓存 + `/me` 单次重试；前端乐观 SWR、2/4/8/15s 重试、60s 低频刷新、admin `fresh` 强制回源；L1 门控与 adminData 解耦（AdminDataGate）；workers spec/status 并行、spawns 2 / avatar 3 并发限制、sglang 失败退避 15s（刷新风暴治理）。
 
+**审计修复（2026-12-25 hold 轮）**
+- **独立会话 store 生命周期**：只随 scope 重建（`openRoom`/`makeId`/`api` 经 ref 取最新值），修活动房每条消息/房间列表刷新导致 store 重建 → 抽屉被关、新建草稿丢失、目录重复拉取。
+- **发起任务弹窗**：Leader 行改 `role="radio"` + `aria-checked` + Tab/Enter/Space 可选；列表容器 `minmax(0,1fr)` + 行 `minWidth:0`，390px 下不再横向溢出；提示病句修正。
+- **其他**：Team Admin 下拉补 accessible name；安全输入/上下文用量轮询在后台标签页停止；错误 detail 提取收敛到 `httpErrorDetail`；发行包移除无效 sourcemap（`dist/*.map` 本就在 `.gitignore`）。
+
 **范围外（未做/后续）**：R3 `project_uid`/`project_key`（未来 AgentTeams 版本，仍在 `feat/workbench-0.5.2` 线）；`/api/v1/tasks` 任务列表（1.3.1 无 TaskForge）；#438 专用审片工作区（AT 1.3.1 无 `preview/` producer，仅就绪判定 + 任务文件审稿预览入口）；#424 的 artifact-library/任务文件夹/HTML 沙箱预览/文档封面；#425 的连续语音/AssistantRail；#421 的头像迁移/poses；视频 Range 播放（代理无 Range，仅完整 200 缓存）；其余可选 P2 见 `state/r1-2/evidence/wb-beta2-dashboard-gap-20261225.md`。
 
-**验证**（最终 head）：`tsc --noEmit` 0；`i18n-gate` DICT=3478 缺 0 重 0；`vitest-gate` **25 文件 / 416 用例通过**；`pytest` **936 passed**；`vite build` OK（833 modules）；QwenPaw 2.3.1 + AgentTeams 1.3.1 实机复验记录见 PR/证据。
+**验证**（最终 head）：`tsc --noEmit` 0；`i18n-gate` DICT=3479 缺 0 重 0；`vitest-gate` **25 文件 / 416 用例通过**（本地注册门；全量 73 个 vitest 文件中其余不在该门内）；`node:test` **26 文件 / 164 用例通过**；`pytest` **936 passed**；`vite build` OK（833 modules）；发行包 **846 条目**（不含 sourcemap）；QwenPaw 2.3.1 + AgentTeams 1.3.1 实机复验记录见 PR/证据。
 
 ## 0.5.2-beta1（AgentTeams 1.3.0 对齐 + HITL/secure-input + PDF/PPT 预览 · 2026-12-18）
 

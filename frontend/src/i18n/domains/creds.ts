@@ -117,7 +117,8 @@ export const credsDict: Record<string, { en: string; zh?: string }> = {
   // AT 1.3.1：Leader 只接受团队管理员（Team Admin）人类私聊——发起任务
   // 弹窗提示 + 未设 Team Admin 的 Leader 行标记；Manager 跨团队入口不适用。
   "仅团队管理员可对话": { en: "Only the team admin can chat" },
-  "Leader 仅接受团队管理员（Team Admin）的人类私聊。如需私聊 Leader 无响应，请到「管理 → 团队管理 → 团队设置」设置团队管理员（Team Admin）。": {
+  "选择 Leader": { en: "Choose a Leader" },
+  "Leader 仅接受团队管理员（Team Admin）的人类私聊。如私聊 Leader 无响应，请到「管理 → 团队管理 → 团队设置」设置团队管理员（Team Admin）。": {
     en: "The Leader only accepts human DMs from the Team Admin. If the Leader does not respond to your DM, set the Team Admin under Manage → Team Management → Team Settings.",
   },
   "Manager 跨团队入口不受此限。": {

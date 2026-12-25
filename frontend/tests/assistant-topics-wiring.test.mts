@@ -100,7 +100,12 @@ test("UI：标题栏「独立会话」+ 窄屏 ⋯ 菜单 + 行内删除二次�
 
   const comp = read("src/components/AssistantTopics.tsx");
   assert.match(comp, /export function useAssistantTopicsDirectory/);
-  assert.match(comp, /new AssistantTopicsStore\(opts\.api \?\? assistantTopicsApi/);
+  // store 只随 scope 重建；父级回调（openRoom/api/makeId）经 ref 取最新值，
+  // 否则每条消息都会重建 store、关抽屉、丢草稿并重复拉目录。
+  assert.match(comp, /new AssistantTopicsStore\(api, \{/);
+  assert.match(comp, /openRoomRef/);
+  assert.match(comp, /\[scopeKey, hasMakeId\]/);
+  assert.doesNotMatch(comp, /\[scopeKey, opts\.onOpenRoom/);
   assert.match(comp, /React\.useSyncExternalStore/);
   assert.match(comp, /export function AssistantTopicsPanel/);
   assert.match(comp, /export function AssistantTopicsDrawer/);

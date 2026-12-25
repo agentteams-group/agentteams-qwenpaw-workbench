@@ -22,6 +22,7 @@ import {
   fetchTeamsStructure,
   getProjectMeta,
   getTaskMeta,
+  httpErrorDetail,
   httpErrorStatus,
   putProjectMeta,
   putTaskMeta,
@@ -291,10 +292,7 @@ export default function MetaEditorModal(props: MetaEditorModalProps) {
         // 403 不是通用失败：把服务端 detail 映射为可读的专用动作提示
         // （task meta 的服务端字段见 lib/taskMetaGuard）；401 单独提示登录。
         const status = httpErrorStatus(e);
-        const detail =
-          e instanceof Error
-            ? e.message.replace(/^HTTP \d{3}:\s*/, "").trim()
-            : "";
+        const detail = httpErrorDetail(e).trim();
         const suffix = detail
           ? tr("（服务端：{detail}）", { detail: detail.slice(0, 160) })
           : "";

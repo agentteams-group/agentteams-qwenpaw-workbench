@@ -331,7 +331,11 @@ export function SecureInputCard({
 
   React.useEffect(() => {
     if (!data || !["pending", "processing"].includes(data.status)) return;
-    const timer = window.setInterval(() => void load(), 5000);
+    const timer = window.setInterval(() => {
+      // 后台标签页不轮询（回到前台后下一次 tick 自然补拉）。
+      if (typeof document !== "undefined" && document.hidden) return;
+      void load();
+    }, 5000);
     return () => window.clearInterval(timer);
   }, [data, load]);
 

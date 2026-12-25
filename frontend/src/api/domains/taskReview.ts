@@ -7,7 +7,7 @@
 // request/event 三元组由审批卡本身给出；这里不再猜 submissionId，也绝不
 // 把决策写成 Matrix DECISION 文本（旧通道对 submission-bound 审批无效）。
 
-import { httpErrorStatus, requestJson } from "../shared";
+import { httpErrorDetail, httpErrorStatus, requestJson } from "../shared";
 import { invalidateTags } from "../../requestCache";
 import {
   TASK_RECEIPT_INVALID,
@@ -111,9 +111,5 @@ export async function submitTaskReviewDecision(
   invalidateTags(["workflow", "projects", "attention"]);
 }
 
-/** 从错误里提取可读 detail（去掉 "HTTP xxx: " 前缀）。 */
-export function taskReviewErrorDetail(error: unknown): string {
-  if (!(error instanceof Error)) return "";
-  const m = /^HTTP \d{3}: (.*)$/s.exec(error.message);
-  return m ? m[1] : error.message;
-}
+/** 从错误里提取可读 detail（去掉 "HTTP xxx: " 前缀）；共享实现见 api/shared。 */
+export const taskReviewErrorDetail = httpErrorDetail;

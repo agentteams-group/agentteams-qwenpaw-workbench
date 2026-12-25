@@ -21,7 +21,7 @@
 // delete 认 Matrix 回执 `deleted===true`；无法确认时 `confirmed:false`，
 // 由 UI 如实提示「已提交，但未能确认」，不假装成功。
 
-import { httpErrorStatus, requestJson } from "../shared";
+import { httpErrorStatus, requestJson, httpErrorDetail } from "../shared";
 
 const BASE = "/agentteams-proxy/task-rooms";
 const TIMEOUT_MS = 20000;
@@ -113,12 +113,8 @@ export function parseTaskRoomArchiveStatus(
   };
 }
 
-/** 从错误里提取可读 detail（去掉 "HTTP xxx: " 前缀）。 */
-export function taskRoomArchiveErrorDetail(error: unknown): string {
-  if (!(error instanceof Error)) return "";
-  const m = /^HTTP \d{3}: (.*)$/s.exec(error.message);
-  return m ? m[1] : error.message;
-}
+/** 从错误里提取可读 detail（去掉 "HTTP xxx: " 前缀）；共享实现见 api/shared。 */
+export const taskRoomArchiveErrorDetail = httpErrorDetail;
 
 /** 错误 → 本地化可读文案（按连接器稳定错误码 / HTTP 状态映射）。 */
 export function taskRoomArchiveError(
