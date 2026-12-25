@@ -369,6 +369,14 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
                     msgtype?: string;
                     relates_to?: unknown;
                     formatted?: string | null;
+                    /** 带自定义 marker（提醒卡/相册/工作流/产物/协调投影等）：
+                     * 最小载荷不含 marker，直合会丢 payload → 回拉全量解析。 */
+                    custom?: boolean;
+                    /** 任务交付人工审批绑定的 submission（可用时；1.3.1
+                     * ATTENTION_* 事件 content 不带该字段 → 通常为空，由
+                     * body 的 `submissionId=` 兜底）。由 sync_watcher 从
+                     * content 透传，不伪造。 */
+                    submission_id?: string | null;
                   };
                 }).event;
                 const evId = String(evp?.event_id || "");
@@ -377,7 +385,10 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
                 // 走活动房间全量路径（RoomChatCore）；同一请求也可能由
                 // attention API 承载——池内已有同 taskId 规范项则不双计。
                 if (rid && evp && evId) {
-                  const ap = parseAttentionMessage(String(evp.body || ""));
+                  const ap = parseAttentionMessage(
+                    String(evp.body || ""),
+                    evp.submission_id,
+                  );
                   if (ap) {
                     const pstore = pendingRef.current;
                     const dup = pstore.items.some(
@@ -388,11 +399,18 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
                       const pitem: PendingItem = {
                         id: `${rid}:${evId}`,
                         source: "room_message",
-                        kind: attentionPendingKind(ap.question),
+                        kind: attentionPendingKind(
+                          ap.question,
+                          ap.submissionId,
+                          ap.kind,
+                        ),
                         roomId: rid,
                         eventId: evId,
                         taskId: ap.taskId,
                         question: ap.question || undefined,
+                        ...(ap.submissionId
+                          ? { submissionId: ap.submissionId }
+                          : {}),
                         sender: String(evp.sender || ""),
                         createdAt: Number(evp.ts || 0) || Date.now(),
                         raw: String(evp.body || "").slice(0, 500),
@@ -407,7 +425,13 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
                   // 普通文本消息直接合并（零回拉——5Mbps 链路上活跃房回拉
                   // 的大头）；非文本/带关系（回复/编辑/附件）仍走 600ms
                   // 事件合并兜底拉取（行为与旧版一致）。
-                  if (evp && evId && evp.msgtype === "m.text" && !evp.relates_to) {
+                  if (
+                    evp &&
+                    evId &&
+                    evp.msgtype === "m.text" &&
+                    !evp.relates_to &&
+                    !evp.custom
+                  ) {
                     const known = new Set(
                       messagesRef.current.map((m) => m.event_id),
                     );
@@ -420,6 +444,10 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
                         origin_server_ts: Number(evp.ts || Date.now()),
                         ...(typeof evp.formatted === "string"
                           ? { formatted_body: evp.formatted }
+                          : {}),
+                        ...(typeof evp.submission_id === "string" &&
+                        evp.submission_id
+                          ? { submissionId: evp.submission_id }
                           : {}),
                       };
                       setMessages((prev) => mergeForward(prev, [incoming]));
@@ -439,7 +467,13 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
                   // 复杂消息（附件/回复/编辑）的真相源 = 打开时的全量拉取，
                   // 列表预览/未读由 room_list_update 增量覆盖。
                   // 只更新打开过的房间（appendCachedMessage 内部门控）。
-                  if (evp && evId && evp.msgtype === "m.text" && !evp.relates_to) {
+                  if (
+                    evp &&
+                    evId &&
+                    evp.msgtype === "m.text" &&
+                    !evp.relates_to &&
+                    !evp.custom
+                  ) {
                     const incoming: RoomMessage = {
                       event_id: evId,
                       sender: String(evp.sender || ""),
@@ -448,6 +482,10 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
                       origin_server_ts: Number(evp.ts || Date.now()),
                       ...(typeof evp.formatted === "string"
                         ? { formatted_body: evp.formatted }
+                        : {}),
+                      ...(typeof evp.submission_id === "string" &&
+                      evp.submission_id
+                        ? { submissionId: evp.submission_id }
                         : {}),
                     };
                     appendCachedMessage(rid, incoming);

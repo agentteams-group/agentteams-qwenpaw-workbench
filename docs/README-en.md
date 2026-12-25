@@ -1,13 +1,13 @@
 # AgentTeams Workbench Documentation
 
-AgentTeams QwenPaw Workbench (`agentteams-qwenpaw-workbench`) is a **one-stop team collaboration workbench** for AgentTeams (HiClaw) clusters inside QwenPaw: team management, workflow tracking, project artifacts, team knowledge base & knowledge graph, team chat, approvals & notifications, and skill/MCP management — all in a single console page (or a standalone desktop window), with zero changes to host code.
+AgentTeams Workbench (`agentteams-qwenpaw-workbench`) is a **one-stop team collaboration workbench** for AgentTeams (HiClaw) clusters inside QwenPaw: team management, workflow tracking, project artifacts, team knowledge base & knowledge graph, team chat, approvals & notifications, and skill/MCP management — all in a single console page (or a standalone desktop window), with zero changes to host code.
 
 - 中文文档：[README.md](./README.md)
-- Version: v0.5.0-beta.16 (supports QwenPaw 2.0 – 2.2)
+- Version: v0.5.2-beta2 (supports QwenPaw 2.0 – 2.3)
 
 ## Quick start (3 steps)
 
-1. **Install**: `qwenpaw plugin install agentteams-qwenpaw-workbench-v0.5.0-beta.16.zip` (see [Install & upgrade](./01-install-en.md))
+1. **Install**: `qwenpaw plugin install agentteams-qwenpaw-workbench-v0.5.2-beta2.zip` (see [Install & upgrade](./01-install-en.md))
 2. **Configure**: open the plugin page → Settings tab → default Matrix login mode (L2, no token); paste the admin token (L1) only if you need full management rights (see [5-minute quickstart](./02-quickstart-en.md))
 3. **Go**: home overview, dispatch a task, join a team room, handle approvals
 
@@ -35,7 +35,7 @@ AgentTeams QwenPaw Workbench (`agentteams-qwenpaw-workbench`) is a **one-stop te
 
 | Component | Requirement |
 |-----------|-------------|
-| QwenPaw host | 2.0 – 2.2.x (on 2.0, 2.1+ features auto-degrade) |
+| QwenPaw host | 2.0 – 2.3 (on 2.0, 2.1+ features auto-degrade) |
 | AgentTeams cluster | Controller (API source of truth) + Matrix homeserver (rooms/chat) |
 | Browser | Modern Chromium-based (3D graph needs WebGL; auto-falls back to 2D) |
 

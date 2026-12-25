@@ -1,6 +1,7 @@
 /** TeamOverview 子模块——自 TeamOverview.tsx 纯搬移拆出
  * （行为零变化）。 */
 import type { TeamMember, TeamRoom } from "../api";
+import { lastBodyMediaMarker } from "../lib/mediaKinds";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -77,15 +78,13 @@ export function UnreadBubble({ count, color }: { count: number; color: string })
 
 /* 。
  72 字截断 + 媒体标记（图片 🖼 / 文件 📎，按扩展名判定；后端 last_body
- 已含 m.image/m.file 的 body=文件名）。 */
-const MEDIA_IMG_RE = /\.(png|jpe?g|gif|webp|heic|bmp|svg)$/i;
-const MEDIA_FILE_RE =
-  /\.(pdf|docx?|xlsx?|pptx?|zip|tar|gz|7z|rar|mp4|mov|mkv|avi|mp3|wav|m4a|csv|json|log|txt)$/i;
+ 已含 m.image/m.file 的 body=文件名）。扩展集与标记口径统一在
+ lib/mediaKinds（LAST_BODY_IMAGE_EXT / LAST_BODY_FILE_EXT，保留 heic、不含 avif）。 */
 export function lastBodyPreview(
   body?: string,
 ): { text: string; marker: "img" | "file" | null } | null {
   const b = (body || "").replace(/\s+/g, " ").trim();
   if (!b) return null;
-  const marker = MEDIA_IMG_RE.test(b) ? "img" : MEDIA_FILE_RE.test(b) ? "file" : null;
+  const marker = lastBodyMediaMarker(b);
   return { text: b.length > 72 ? b.slice(0, 72) + "…" : b, marker };
 }

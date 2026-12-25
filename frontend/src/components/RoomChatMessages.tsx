@@ -67,9 +67,13 @@ export default function RoomChatMessages(props: {
     liveByRunId,
     teamName,
     resolvedApprovals,
+    hitlState,
+    onSendAddressed,
+    secureInputEnabled,
     activeThread,
     workerSessionByMxid,
     memberWorkerNames,
+    memberManagerNames,
     workerRuntimeByMxid,
     onOpenProject,
     onDm,
@@ -84,6 +88,11 @@ export default function RoomChatMessages(props: {
     setReplyTo,
     setEditing,
     setDraft,
+    draft,
+    editing,
+    replyTo,
+    fileRefs,
+    sending,
     composerRef,
     setActiveThread,
     revealWindow,
@@ -92,6 +101,15 @@ export default function RoomChatMessages(props: {
     tr,
   } = c;
   const onWorkflowIntervened = p.onWorkflowIntervened;
+  // 助理提醒草稿动作：只在输入框空闲（无草稿/引用/编辑/引用文件、未在发送）
+  // 且可发送时允许填入——避免覆盖用户正在写的内容。
+  const canFillReminderDraft =
+    p.canSend !== false &&
+    !(draft || "").trim() &&
+    !editing &&
+    !replyTo &&
+    (fileRefs?.length ?? 0) === 0 &&
+    !sending;
 
   // worker 判定表（§4.2 四集合并，口径在 mergeWorkerMxids——话题面板
   // 复用同一实现）：worker-run 内联 / 思考帧 / 占位行判定同一口径
@@ -461,6 +479,7 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
                         showTime={turnHeaderShowTime}
                         workerSessionByMxid={workerSessionByMxid}
                         memberWorkerNames={memberWorkerNames}
+                        memberManagerNames={memberManagerNames}
                         workerRuntimeByMxid={workerRuntimeByMxid}
                         insertMention={insertMention}
                         openDetailMxid={openDetailMxid}
@@ -499,6 +518,11 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
                           block={block}
                           t={t}
                           tr={tr}
+                          sender={turn.sender}
+                          eventId={firstTop?.event_id}
+                          myUserId={myUserId}
+                          hitlState={hitlState}
+                          onSendAddressed={onSendAddressed}
                         />
                       ))}
                     </div>
@@ -570,11 +594,15 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
                       tr={tr}
                       workerSessionByMxid={workerSessionByMxid}
                       memberWorkerNames={memberWorkerNames}
+                      memberManagerNames={memberManagerNames}
                       workerRuntimeByMxid={workerRuntimeByMxid}
                       visibleMessages={visibleMessages}
                       liveByRunId={liveByRunId}
                       teamName={teamName}
                       resolvedApprovals={resolvedApprovals}
+                      hitlState={hitlState}
+                      onSendAddressed={onSendAddressed}
+                      secureInputEnabled={secureInputEnabled}
                       onReact={onReact}
                       onDm={onDm}
                       onOpenWorkerChats={onOpenWorkerChats}
@@ -592,6 +620,7 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
                       setReplyTo={setReplyTo}
                       setEditing={setEditing}
                       setDraft={setDraft}
+                      canFillDraft={canFillReminderDraft}
                       composerRef={composerRef}
                       setActiveThread={setActiveThread}
                     />

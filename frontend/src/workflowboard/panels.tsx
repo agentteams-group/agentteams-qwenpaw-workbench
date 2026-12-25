@@ -9,6 +9,9 @@ import { type WorkflowEvent, cancelTask } from "../api";
 import ArtifactLines from "../components/ArtifactLines";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
+import TaskFileTraceSections from "../components/TaskFileTraceSections";
+import { TaskResourceSections } from "./TaskResourceSections";
+import { TaskWorkerDiagnostics } from "./TaskWorkerDiagnostics";
 import { canEditTaskMeta } from "../lib/metaEntry";
 import { UserIcon } from "../components/icons";
 import {
@@ -264,6 +267,19 @@ export function TaskInspectionDrawer(props: {
               ) : null}
             </>
           )}
+          {/* 任务资源区（1.3.1）：人工验收状态 / 持续模式 / handoff 重试 /
+              执行重试与恢复。旧 Controller 或任务不在任务库 → 不渲染。 */}
+          <TaskResourceSections
+            taskId={taskId}
+            teamId={ev.team_id}
+            title={node ? nodeLabel(node) : taskId}
+            onChanged={props.onDone}
+          />
+          {/* Worker 运行诊断（AT 1.3.1 `GET /monitoring/worker/{name}`，
+              Dashboard #418）：仅 L1 管理员可见、按需单次拉取（不轮询）；
+              看该任务 Worker 的最近退出（OOM/退出码/时间/内存上限）与
+              当前状态/实时采样。无 assignee 时不显示。 */}
+          {assignee ? <TaskWorkerDiagnostics worker={assignee} /> : null}
           <div>
             <div style={{ color: t.textSecondary, fontSize: 11, marginBottom: 3 }}>{tr("tracing 过滤提示")}</div>
             <antd.Typography.Text
@@ -288,6 +304,7 @@ export function TaskInspectionDrawer(props: {
           onDone={props.onDone}
         />
       ) : null}
-    </antd.Drawer>
+          {taskId ? <TaskFileTraceSections taskId={taskId} /> : null}
+</antd.Drawer>
   );
 }

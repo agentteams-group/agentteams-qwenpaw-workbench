@@ -36,6 +36,8 @@ export interface ManageSectionFocus {
   human?: string;
   /** files 域：选中根目录文件。 */
   file?: string;
+  /** files 域：预填全局搜索关键词（语音导航 #425）。 */
+  search?: string;
 }
 
 export type ManageSectionRequest = ManageSection | ManageSectionFocus;

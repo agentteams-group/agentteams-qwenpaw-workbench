@@ -14,6 +14,7 @@ import {
   movePath,
   renamePath,
   runMove,
+  runMoves,
   validateFileName,
   validateRelPath,
   type MoveDeps,
@@ -113,7 +114,8 @@ describe("runMove — 先写后删 / 失败保留原文件 / 回滚", () => {
     const events: string[] = [];
     const r = await runMove(deps(events), { from: "a.txt", to: "b.txt" });
     expect(r).toEqual({ ok: true, etag: "e2" });
-    expect(events).toEqual(["read:a.txt", "write:b.txt", "remove:a.txt"]);
+    // #428：删除前读回目标并比对 SHA-256。
+    expect(events).toEqual(["read:a.txt", "write:b.txt", "read:b.txt", "remove:a.txt"]);
   });
 
   it("写失败：原文件未动（不删）", async () => {
@@ -135,9 +137,55 @@ describe("runMove — 先写后删 / 失败保留原文件 / 回滚", () => {
     expect(events).toEqual([
       "read:a.txt",
       "write:b.txt",
+      "read:b.txt",
       "remove:a.txt",
       "remove:b.txt",
     ]);
+  });
+
+  it("#428 目标读回不一致：step=verify、原文件保留、不删源", async () => {
+    const events: string[] = [];
+    const r = await runMove(
+      {
+        read: async (p) => {
+          events.push(`read:${p}`);
+          // 目标读回内容与源不一致 → 校验失败。
+          return new Blob([p === "b.txt" ? "tampered" : "x"]);
+        },
+        write: async (p) => {
+          events.push(`write:${p}`);
+          return { etag: "e2" };
+        },
+        remove: async (p) => {
+          events.push(`remove:${p}`);
+        },
+      },
+      { from: "a.txt", to: "b.txt" },
+    );
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.step).toBe("verify");
+      expect(String(r.error)).toContain("校验失败");
+    }
+    expect(events).toEqual(["read:a.txt", "write:b.txt", "read:b.txt"]);
+  });
+
+  it("#428 删除源时把 SHA-256 摘要透传给 remove", async () => {
+    const removed: Array<{ path: string; digest?: string }> = [];
+    const r = await runMove(
+      {
+        read: async (p) => new Blob([p === "b.txt" ? "x" : "x"]),
+        write: async () => ({ etag: "e2" }),
+        remove: async (p, digest) => {
+          removed.push({ path: p, digest });
+        },
+      },
+      { from: "a.txt", to: "b.txt" },
+    );
+    expect(r.ok).toBe(true);
+    expect(removed).toHaveLength(1);
+    expect(removed[0].path).toBe("a.txt");
+    expect(removed[0].digest).toMatch(/^[a-f0-9]{64}$/);
   });
 
   it("onStep：copying → renaming(deleting) → done", async () => {
@@ -146,6 +194,90 @@ describe("runMove — 先写后删 / 失败保留原文件 / 回滚", () => {
       onStep: (s) => steps.push(s),
     });
     expect(steps).toEqual(["copying", "deleting", "done"]);
+  });
+});
+
+describe("runMoves — 批量全部写+读回校验后才删源 / 删源失败回滚", () => {
+  function deps(events: string[], failOnDelete: Record<string, Error> = {}) {
+    return {
+      read: async (p: string) => {
+        events.push(`read:${p}`);
+        return new Blob(["x"]);
+      },
+      write: async (p: string) => {
+        events.push(`write:${p}`);
+        return { etag: "e" };
+      },
+      remove: async (p: string, digest?: string) => {
+        events.push(`remove:${p}:${digest ? "sha" : "nosha"}`);
+        const boom = failOnDelete[p];
+        if (boom) throw boom;
+      },
+    };
+  }
+
+  const plans = [
+    { from: "a.txt", to: "x/a.txt" },
+    { from: "b.txt", to: "x/b.txt" },
+    { from: "c.txt", to: "x/c.txt" },
+  ];
+
+  it("删源中途失败：停止后续删除并回滚当前新文件（之前已删的源不回滚）", async () => {
+    const events: string[] = [];
+    const r = await runMoves(deps(events, { "b.txt": new Error("delete b failed") }), plans);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.step).toBe("delete");
+      expect(r.rolledBack).toBe(true);
+      expect(r.from).toBe("b.txt");
+      expect(r.to).toBe("x/b.txt");
+      expect(String(r.error)).toContain("delete b failed");
+      expect(r.deleteError).toBeUndefined();
+    }
+    expect(events).toEqual([
+      "read:a.txt",
+      "write:x/a.txt",
+      "read:x/a.txt",
+      "read:b.txt",
+      "write:x/b.txt",
+      "read:x/b.txt",
+      "read:c.txt",
+      "write:x/c.txt",
+      "read:x/c.txt",
+      "remove:a.txt:sha",
+      "remove:b.txt:sha",
+      "remove:x/b.txt:sha",
+    ]);
+  });
+
+  it("回滚新文件也失败：step=rollback、保留原始 deleteError 与新文件残留", async () => {
+    const events: string[] = [];
+    const deleteError = new Error("delete b failed");
+    const rollbackError = new Error("rollback failed");
+    const r = await runMoves(
+      deps(events, { "b.txt": deleteError, "x/b.txt": rollbackError }),
+      plans.slice(0, 2),
+    );
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.step).toBe("rollback");
+      expect(r.rolledBack).toBe(false);
+      expect(r.error).toBe(rollbackError);
+      expect(r.deleteError).toBe(deleteError);
+      expect(r.from).toBe("b.txt");
+      expect(r.to).toBe("x/b.txt");
+    }
+    expect(events).toEqual([
+      "read:a.txt",
+      "write:x/a.txt",
+      "read:x/a.txt",
+      "read:b.txt",
+      "write:x/b.txt",
+      "read:x/b.txt",
+      "remove:a.txt:sha",
+      "remove:b.txt:sha",
+      "remove:x/b.txt:sha",
+    ]);
   });
 });
 

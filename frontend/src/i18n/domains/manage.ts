@@ -77,6 +77,43 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
   "千锻": { en: "Millforge" },
   "注入 / 模块更新 / 历史": { en: "Inject / module updates / history" },
   "团队设置": { en: "Team Settings" },
+  "更换团队头像": { en: "Change team avatar" },
+  "更换 Worker 头像": { en: "Change worker avatar" },
+  "更换 Manager 头像": { en: "Change manager avatar" },
+  "模型娘": { en: "Model girls" },
+  "头像系列": { en: "Avatar series" },
+  "头像预览": { en: "Avatar preview" },
+  "预设头像": { en: "Preset avatars" },
+  // 头像预设目录（Controller 1.3.1 /avatars/presets、Dashboard #436）
+  "龙珠": { en: "Dragon Ball" },
+  "灌篮高手": { en: "Slam Dunk" },
+  "火影忍者": { en: "Naruto" },
+  "四驱兄弟": { en: "Let's & Go" },
+  "手绘人物": { en: "Open Peeps" },
+  "几何图形": { en: "Shapes" },
+  "卡通动物": { en: "Animals" },
+  "像素机器人": { en: "Pixel Bots" },
+  "正在加载预设…": { en: "Loading presets…" },
+  "读取预设头像失败": { en: "Could not load the preset avatar" },
+  "预设头像暂不可用，仍可上传图片": { en: "Preset avatars are unavailable; you can still upload an image" },
+  "预设加载失败，已回退内置头像": { en: "Could not load presets; using the built-in avatars instead" },
+  "上传一张图片或选择下方预设作为当前账号的 Matrix 头像（≤2MB；PNG/JPEG/WebP/GIF）；保存后同步到 Matrix profile，成员列表和其它 Matrix 客户端都会看到。": {
+    en: "Upload an image or pick a preset below as your Matrix avatar (≤2MB; PNG/JPEG/WebP/GIF). Saving mirrors it to your Matrix profile, so member lists and other Matrix clients will show it.",
+  },
+  "选择预设或上传图片；保存后写入共享存储，并通过 Matrix profile 同步给其他客户端。": {
+    en: "Pick a preset or upload an image. Saving stores it in shared storage and mirrors it to the Worker's Matrix profile for other clients.",
+  },
+  "头像已保存，Matrix 同步失败：{err}": { en: "Avatar saved, but Matrix sync failed: {err}" },
+  "恢复默认": { en: "Reset to default" },
+  "已恢复默认头像": { en: "Avatar reset to default" },
+  "头像已保存，但尚未同步到其他设备": { en: "Avatar saved, but not yet synced to other devices" },
+  "重试同步": { en: "Retry sync" },
+  "头像已重置，但尚未同步到其他设备": { en: "Avatar reset, but not yet synced to other devices" },
+  "选择预设或上传图片；保存后写入共享存储并同步到团队主房间。": { en: "Pick a preset or upload an image. Saving stores it in shared storage and syncs the team main room." },
+  "头像删除失败": { en: "Failed to delete avatar" },
+  "选择预设或上传图片；保存后写入共享存储。": {
+    en: "Pick a preset or upload an image; it is saved to shared storage.",
+  },
   "所选团队已不在最新数据中": { en: "Selected team no longer in the latest data" },
   "回团队列表": { en: "Back to team list" },
   "所选 Worker 已不在最新数据中": { en: "Selected worker no longer in the latest data" },
@@ -168,6 +205,17 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
     en: "Fill in the Controller address + admin token on the Settings page to create/configure Human / Team / Worker CRDs.",
   },
   "管理数据加载中…": { en: "Loading admin data…" },
+  // 鉴权与 admin 数据解耦后的占位文案（L1 已过鉴权、admin 数据未到/失败）。
+  "管理数据加载失败": { en: "Failed to load admin data" },
+  "管理数据加载失败，正在自动重试；也可点「重试」立即再试。": {
+    en: "Failed to load admin data. Retrying automatically — or click “Retry” to try again now.",
+  },
+  "团队设置需要管理员权限（L1）": {
+    en: "Team settings require administrator permission (L1)",
+  },
+  "团队配置（成员 / 模型 / Team Admin）仅 L1 管理员可修改；请先完成 L1 登录或配置 Controller 管理员 token。": {
+    en: "Team configuration (members / models / Team Admin) can only be changed by an L1 administrator. Complete an L1 login or configure the Controller admin token first.",
+  },
   "Human CRD 入职（名字 / 团队 / 权限档位）；初始密码只显示一次": {
     en: "Human CRD onboarding (name / team / permission level); the initial password is shown once",
   },
@@ -879,4 +927,38 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
   "Runtime": { en: "Runtime", zh: "运行时" },
   "Image": { en: "Image", zh: "镜像" },
   "Version": { en: "Version", zh: "版本" },
+  "健康探测": { en: "Health probe" },
+  "健康探测成功": { en: "Health probe passed" },
+  "健康探测未通过": { en: "Health probe failed" },
+  "健康检查已入队（request {id}），等待 Manager 镜像回报…": { en: "Health check queued (request {id}); waiting for the Manager image to report…" },
+  "健康检查已入队（request {id}），等待 Worker 镜像回报…": { en: "Health check queued (request {id}); waiting for the Worker image to report…" },
+  "无报告": { en: "No report" },
+  "暂无健康报告（旧 Controller / 镜像未回报）": { en: "No health report yet (old Controller / image has not reported)" },
+  "最近健康报告：{status} · {reason} · {checked}": { en: "Latest health report: {status} · {reason} · {checked}" },
+  "模型健康（Harness）": { en: "Model health (Harness)" },
+  "请求窗口已到期，Manager 镜像未回报健康报告（request {id}）": { en: "Request window expired; the Manager image did not report a health result (request {id})" },
+  "请求窗口已到期，Worker 镜像未回报健康报告（request {id}）": { en: "Request window expired; the Worker image did not report a health result (request {id})" },
+  "原因：{r}": { en: "Reason: {r}" },
+  "请求窗口至 {t}（harness 轮询周期 ≤30s）": { en: "Request window until {t} (harness polls every ≤30s)" },
+  // ── #428 Agent 导出只读区（`.agent-exports`）──
+  "Agent 文件": { en: "Agent files" },
+  "Agent 文件只读": { en: "Agent files are read-only" },
+  "Agent 导出的文件仅供查看，不能上传、移动或删除。": {
+    en: "Agent exports are view-only and cannot be uploaded, moved or deleted.",
+  },
+  "暂无 Agent 导出文件": { en: "No Agent exports yet" },
+  "无权限查看 Agent 文件": { en: "No permission to view Agent files" },
+  "Agent 文件加载失败": { en: "Failed to load Agent files" },
+  // ── #424 文件预览对齐：视频内播（与 Dashboard TaskFilePreview / FileVideo 对齐）──
+  "视频超过 128MB，请直接下载": { en: "Video is larger than 128MB — download it to watch" },
+  "视频加载失败，请下载查看": { en: "Video failed to load — download it to watch" },
+  // ── #424/#438 任务文件审稿媒体入口（完整审稿工作台待 AT preview/ producer）──
+  "审稿预览": { en: "Review preview" },
+  // ── P2-11 + UI-09/10/11 文件浏览面板统一（AgentExports / TeamSharedFiles /
+  //    ProjectFiles）。「刷新项目文件/刷新共享文件」语义上属 workflow/team 域，
+  //    按本轮 i18n 约束统一登记在 manage 域（字典合并后同源，无重复键）。──
+  "全部文件": { en: "All files" },
+  "刷新项目文件": { en: "Refresh project files" },
+  "刷新共享文件": { en: "Refresh shared files" },
+  "上传中…（{n}/{m}）": { en: "Uploading… ({n}/{m})" },
 };

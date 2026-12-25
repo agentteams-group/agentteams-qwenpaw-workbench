@@ -56,6 +56,7 @@ def build_status_router() -> APIRouter:
  """
         from .. import worker_status  # noqa: PLC0415
 
+        worker_status.mark_demand()
         worker_status.ensure_fresh(force=bool(refresh))
         return worker_status.snapshot()
 
@@ -71,6 +72,7 @@ def build_status_router() -> APIRouter:
  """
         from .. import projects_workflow  # noqa: PLC0415
 
+        projects_workflow.mark_demand()
         projects_workflow.ensure_fresh(force=bool(refresh))
         return projects_workflow.snapshot()
 

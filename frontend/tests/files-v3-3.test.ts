@@ -156,8 +156,10 @@ try {
     platform: "node",
     jsx: "transform",
     // ManagePage 图含 OpenClawIcon → assets/*.svg（vite 下 = URL 字符串；
-    // 测试以文本内联，<img src> 消费字符串即可）。
-    loader: { ".svg": "text" },
+    // 测试以文本内联，<img src> 消费字符串即可）；头像预设
+    // agentAvatarPresets 的 assets/avatars/*.webp?inline → Vite 内联为
+    // data URI，用 esbuild dataurl loader 对齐。
+    loader: { ".svg": "text", ".webp": "dataurl" },
     outfile: path.join(tmp, "bundle.mjs"),
   });
 

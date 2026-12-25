@@ -17,6 +17,11 @@ import {
   statusMeta,
   boardTasksFromEvents,
 } from "../workflowboard/helpers";
+import {
+  TASK_FILTER_LABELS,
+  filterBoardEvents,
+  type TaskBoardFilter,
+} from "../workflowboard/filter";
 import { DagTopo } from "../workflowboard/DagTopo";
 import { BoardColumnsView } from "../workflowboard/BoardView";
 import { TaskInspectionDrawer } from "../workflowboard/panels";
@@ -53,6 +58,8 @@ function WorkflowBoard(props: WorkflowBoardProps) {
     topoRun: topoRunProp,
     onTopoRunChange,
     onGotoRoom,
+    taskFilter: taskFilterProp,
+    onTaskFilterChange,
   } = props;
   const t = useThemeColors();
   const tr = useT();
@@ -69,6 +76,21 @@ function WorkflowBoard(props: WorkflowBoardProps) {
   const [sortBy, setSortBy] = React.useState<
     "time_desc" | "time_asc" | "status" | "name"
   >("time_desc");
+  // 语音导航（#425）：任务筛选（状态/负责人/关键词）。父组件传入=受控；
+  // 未传（组件单独使用）=内部自持。清除后回到全量看板。
+  const [localTaskFilter, setLocalTaskFilter] =
+    React.useState<TaskBoardFilter | null>(null);
+  const taskFilter =
+    taskFilterProp !== undefined ? taskFilterProp : localTaskFilter;
+  const setTaskFilter = (next: TaskBoardFilter | null) => {
+    if (onTaskFilterChange) onTaskFilterChange(next);
+    else setLocalTaskFilter(next);
+  };
+  const patchTaskFilter = (patch: Partial<TaskBoardFilter>) => {
+    if (!taskFilter) return;
+    const next: TaskBoardFilter = { ...taskFilter, ...patch };
+    setTaskFilter(next.status || next.assignee || next.query ? next : null);
+  };
   const sortedEvents = React.useMemo(() => {
     const arr = [...events];
     const rank: Record<string, number> = {
@@ -98,6 +120,12 @@ function WorkflowBoard(props: WorkflowBoardProps) {
     }
     return arr;
   }, [events, sortBy]);
+  // 筛选只裁看板任务（事件保留原形状、nodes 换成命中节点）；拓扑/项目列表
+  // 仍展示全量项目（筛选是看板语义）。
+  const boardEvents = React.useMemo(
+    () => filterBoardEvents(sortedEvents, taskFilter),
+    [sortedEvents, taskFilter],
+  );
   // 拓扑视图：选一个有 nodes 的 runId。
   const withNodes = events.filter((e) => (e.nodes || []).length > 0);
   // 空态说真话——项目已列出但 nodes 全空（create-project.sh 建的项目
@@ -106,8 +134,8 @@ function WorkflowBoard(props: WorkflowBoardProps) {
   const emptyEventCount = events.length;
   // 看板任务数（Segmented label 用）。
   const boardTaskCount = React.useMemo(
-    () => boardTasksFromEvents(events).length,
-    [events],
+    () => boardTasksFromEvents(boardEvents).length,
+    [boardEvents],
   );
   // 受控——拓扑选中的 runId 由父组件记忆下发；失效值由
   // 下方 topoEvent 的 withNodes[0] 兜底（Select value 跟随 topoEvent）。
@@ -444,6 +472,68 @@ function WorkflowBoard(props: WorkflowBoardProps) {
         </div>
       </div>
 
+      {/* 语音导航（#425）任务筛选条：仅在筛选生效的看板视图显示；逐 chip 清除
+          或整体「清除筛选」。筛选状态由父组件（或本组件自持）记忆。 */}
+      {taskFilter && view === "board" ? (
+        <div
+          style={{
+            flexShrink: 0,
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            flexWrap: "wrap",
+            fontSize: 12,
+            color: t.textSecondary,
+          }}
+        >
+          <span>{tr("任务筛选")}</span>
+          {taskFilter.status ? (
+            <antd.Tag
+              closable
+              style={{ margin: 0 }}
+              onClose={(e: { preventDefault: () => void }) => {
+                e.preventDefault();
+                patchTaskFilter({ status: undefined });
+              }}
+            >
+              {tr(TASK_FILTER_LABELS[taskFilter.status])}
+            </antd.Tag>
+          ) : null}
+          {taskFilter.assignee ? (
+            <antd.Tag
+              closable
+              style={{ margin: 0 }}
+              onClose={(e: { preventDefault: () => void }) => {
+                e.preventDefault();
+                patchTaskFilter({ assignee: undefined });
+              }}
+            >
+              {tr("负责人：{name}", { name: taskFilter.assignee })}
+            </antd.Tag>
+          ) : null}
+          {taskFilter.query ? (
+            <antd.Tag
+              closable
+              style={{ margin: 0 }}
+              onClose={(e: { preventDefault: () => void }) => {
+                e.preventDefault();
+                patchTaskFilter({ query: undefined });
+              }}
+            >
+              {tr("搜索：{q}", { q: taskFilter.query })}
+            </antd.Tag>
+          ) : null}
+          <antd.Button
+            size="small"
+            type="link"
+            style={{ paddingInline: 4 }}
+            onClick={() => setTaskFilter(null)}
+          >
+            {tr("清除筛选")}
+          </antd.Button>
+        </div>
+      ) : null}
+
       {/* 视图区：占根容器剩余高（flex:1+minHeight:0，容器相对链的唯一出口）；
 overflow:hidden——高度可约束、不撑破页面（10/26）：各视图内容溢出统一由
 内部滚动承接，整页不再出现外层滚动条；拓扑宽屏=左右栏各自独立滚动。 */}
@@ -471,7 +561,13 @@ overflow:hidden——高度可约束、不撑破页面（10/26）：各视图内
           description={tr("暂无可显示的工作流；可点击右上刷新重试")}
         />
       ) : view === "board" ? (
-        boardTaskCount === 0 ? (
+        boardTaskCount === 0 && taskFilter ? (
+          <antd.Empty description={tr("没有符合筛选条件的任务")}>
+            <antd.Button size="small" onClick={() => setTaskFilter(null)}>
+              {tr("清除筛选")}
+            </antd.Button>
+          </antd.Empty>
+        ) : boardTaskCount === 0 ? (
           <antd.Empty
             description={
               emptyEventCount > 0
@@ -484,7 +580,7 @@ overflow:hidden——高度可约束、不撑破页面（10/26）：各视图内
           // 后内容溢出统一由本层内部滚动承接（窄/宽同），整页不出外层滚动条。
           <div style={{ flex: 1, minHeight: 0, minWidth: 0, overflowY: "auto" }}>
           <BoardColumnsView
-            events={sortedEvents}
+            events={boardEvents}
             t={t}
             onTaskDone={() => onRefresh?.()}
             onOpenDetail={(tid, rid) => setInspect({ runId: rid, taskId: tid })}

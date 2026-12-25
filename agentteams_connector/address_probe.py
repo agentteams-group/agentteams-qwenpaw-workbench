@@ -50,10 +50,19 @@ _running = False  # 防重入：上一轮没跑完不开新一轮
 _stable_count = 0  # 连续稳定轮计数
 
 
+async def _wait(timeout: float) -> None:
+    """等 stop 事件最多 timeout 秒（asyncio.Event.wait 不接受 timeout；
+    旧写法在 Python 3.11 首次调度即抛 TypeError，探测循环实际从未运行）。"""
+    try:
+        await asyncio.wait_for(_stop_event.wait(), timeout=timeout)
+    except asyncio.TimeoutError:
+        pass
+
+
 async def _run() -> None:
     global _running, _stable_count
     _stop_event.clear()
-    await _stop_event.wait(_STARTUP_DELAY)
+    await _wait(_STARTUP_DELAY)
     interval = _INTERVAL_BASE
     while not _stop_event.is_set():
         if not _running:
@@ -104,7 +113,7 @@ async def _run() -> None:
                 logger.warning("address probe round failed", exc_info=True)
             finally:
                 _running = False
-        await _stop_event.wait(interval)
+        await _wait(interval)
 
 
 def start() -> None:

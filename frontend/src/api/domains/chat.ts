@@ -1,9 +1,42 @@
 // 聊天/Matrix 域（/matrix/*、/artifacts）：房间消息取数与聚合、发送/编辑/撤回、搜索、已读、房间权限与静音。
 
+import { isRecord } from "../../lib/parse.ts";
 import { requestJson } from "../shared";
 import { cachedRequest, invalidateTags } from "../../requestCache";
 import { FILE_REFS_CONTENT_KEY, parseFileRefs } from "../../lib/file-refs";
 import type { FileRef } from "../../lib/file-refs";
+import {
+  parseAgentExecution,
+  type AgentExecutionSignal,
+} from "../../lib/executionControl";
+import {
+  ANSWER_CONTENT_KEY,
+  RUNTIME_APPROVAL_KEY,
+  SECURE_INPUT_RECEIPT_KEY,
+  parseAnswerContent,
+  parseRuntimeApproval,
+  type ConfirmationAnswerField,
+  type RuntimeApproval,
+  type RuntimeConfirmationOption,
+  type RuntimeConfirmationQuestion,
+} from "../../lib/runtimeHitl";
+import {
+  TASK_ARTIFACT_CONTENT_KEY,
+  parseTaskArtifactNotice,
+  type TaskArtifactRef,
+} from "../../lib/taskArtifact";
+import {
+  parseImageAlbum,
+  type ImageAlbumItem,
+} from "../../lib/mediaGallery";
+import {
+  ASSISTANT_REMINDER_KEY,
+  parseAssistantReminder,
+  type AssistantReminderMarker,
+} from "../../lib/assistantReminder";
+import { isInternalCoordinationContent } from "../../lib/chatNoise";
+import { fetchOriginal } from "../../lib/mediaClient";
+import { attentionSubmissionIdFromContent } from "../../pending/parse";
 
 export interface RoomMessage {
   event_id: string;
@@ -56,6 +89,11 @@ export interface RoomMessage {
   /** @提及结构化（content.m.mentions.user_ids）——@我 判定唯一口径
  * （不用 body 文本兜底，防 worker 自发提及误报）。 */
   mentions?: string[];
+  /** 任务交付人工审批绑定的提交（可用时）：content.submission_id /
+   * submissionId，或任务房验收卡 org.agentteams.approval 的 context_id。
+   * 1.3.1 的 ATTENTION_* 事件不带该字段 → 通常缺席（由 body 的
+   * `submissionId=` 兜底，不伪造）。 */
+  submissionId?: string;
   /** 标准回复（m.relates_to["m.in_reply_to"].event_id）——答复关联
  * 证据之一（P0 人工介入闭环 self-resolve）。 */
   in_reply_to?: string;
@@ -63,14 +101,39 @@ export interface RoomMessage {
  * m.thread 不作答复关联证据（任务书 §5：线程是结构性关系，
  * 所有线程回复都指向根，不构成「答复了根卡片」的证据）。 */
   reference?: string;
+  /** secure-input 回执关联（content['org.agentteams.secure_input_receipt']，
+   * Dashboard #420）：值为卡片 id；无该键不设。 */
+  secureInputReceipt?: string;
+  /** Matrix 事件事务 id（unsigned.transaction_id）——secure-input 回执的
+   * 原生关联证据之一（`secure-input-<32hex>-receipt`）。 */
+  transactionId?: string;
   /** 结构化运行时块（content['org.agentteams.run']，协议见
  * SC/AgentTeams/docs/design/runtime-block-protocol.md）。缺省 = 无块，
  * 渲染层回退现有 body 启发式。 */
   runBlocks?: RunBlock[];
+  /** AgentTeams 执行控制信号（content['com.agentteams.execution']，
+ * AT 1.3.0 / Dashboard #286 #326）：聊天页据此显示停止/steer 控制。 */
+  execution?: AgentExecutionSignal;
+  /** Matrix 工具审批请求/终态回执（content['org.agentteams.approval']）。 */
+  runtimeApproval?: RuntimeApproval;
+  /** 自己或他人的结构化答复（content['com.agentteams.answer']）。 */
+  answerContent?: ConfirmationAnswerField;
   /** 富文本正文（content.formatted，仅 format === "org.matrix.custom.html"
  * 时携带）。MdText 渲染源优先（htmlToPlainText 剥 HTML 后走纯文本块解析）；
  * 无该字段 → 沿用 body。 */
   formatted_body?: string;
+  /** 任务产物通知（content['org.agentteams.task_artifact']，仅 m.notice）——
+   * 大文件/敏感产物下载卡（Dashboard #414 / AT 1.3.1）。不合规/缺字段不设
+   * → 渲染层回退普通 notice 纯文本。 */
+  taskArtifact?: TaskArtifactRef;
+  /** 多图相册（content['com.agentteams.image_album']，AT #2008 / Dashboard
+   * #432）：仅 m.image 且校验通过（version=1、2–20 图、mxc url/filename、
+   * 首图=content.url）时挂；校验失败不设 → 渲染层回退单图。 */
+  album?: ImageAlbumItem[];
+  /** 助理提醒（content['org.agentteams.assistant_reminder']，AT 1.3.0/1.3.1
+   * #2008）：marker 解析成功才挂；渲染层按 recipient 匹配当前用户 + card
+   * v1 结构化渲染，畸形/marker 不合规 → 回退普通文本。 */
+  assistantReminder?: AssistantReminderMarker;
 }
 
 // ── 运行时块协议（org.agentteams.run）──────────────────────────────
@@ -113,6 +176,17 @@ export interface RunBlockConfirmation {
   parameters?: string;
   external_files?: string;
   expires_at?: number;
+  /** v1 工具审批 / v2 干预：结构化答复与选项。 */
+  reply_format?: "com.agentteams.answer";
+  status?: "pending" | "answered" | "cancelled" | "expired";
+  severity?: string;
+  risk_details?: string;
+  question?: string;
+  options?: RuntimeConfirmationOption[];
+  multi_select?: boolean;
+  questions?: RuntimeConfirmationQuestion[];
+  answer_schema?: Record<string, unknown>;
+  requested_of?: string;
 }
 
 export interface RunBlockError {
@@ -140,12 +214,42 @@ const RUN_TOOL_STATUSES: RunToolStatus[] = [
 
 const RUN_ERROR_KINDS: RunErrorKind[] = ["cancelled", "failed", "quiet"];
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+function normalizeConfirmationOptions(raw: unknown): RuntimeConfirmationOption[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: RuntimeConfirmationOption[] = [];
+  for (const item of raw) {
+    if (!isRecord(item)) continue;
+    if (!isNonEmptyString(item.id) || !isNonEmptyString(item.label)) continue;
+    out.push({
+      id: item.id,
+      label: item.label,
+      ...(typeof item.description === "string" ? { description: item.description } : {}),
+      ...(item.recommended === true ? { recommended: true } : {}),
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function normalizeConfirmationQuestions(
+  raw: unknown,
+): RuntimeConfirmationQuestion[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: RuntimeConfirmationQuestion[] = [];
+  for (const item of raw) {
+    if (!isRecord(item) || !isNonEmptyString(item.question)) continue;
+    const options = normalizeConfirmationOptions(item.options);
+    out.push({
+      ...(isNonEmptyString(item.id) ? { id: item.id } : {}),
+      question: item.question,
+      ...(options ? { options } : {}),
+      ...(item.multi_select === true ? { multi_select: true } : {}),
+    });
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 /** v1 块归一化：必填字段缺失/非法 → null（跳过，不修复）；可选字段补默认。 */
@@ -186,10 +290,12 @@ function normalizeV1Block(raw: unknown): RunBlock | null {
           : {}),
         ...("result" in raw ? { result: raw.result } : {}),
       };
-    case "confirmation":
+    case "confirmation": {
       if (!isNonEmptyString(raw.tool_name) || !isNonEmptyString(raw.confirmation_id)) {
         return null;
       }
+      const options = normalizeConfirmationOptions(raw.options);
+      const questions = normalizeConfirmationQuestions(raw.questions);
       return {
         type: "confirmation",
         tool_name: raw.tool_name,
@@ -203,7 +309,36 @@ function normalizeV1Block(raw: unknown): RunBlock | null {
         ...(typeof raw.expires_at === "number"
           ? { expires_at: raw.expires_at }
           : {}),
+        ...(raw.reply_format === "com.agentteams.answer"
+          ? { reply_format: "com.agentteams.answer" as const }
+          : {}),
+        ...(["pending", "answered", "cancelled", "expired"].includes(
+          String(raw.status),
+        )
+          ? {
+              status: raw.status as
+                | "pending"
+                | "answered"
+                | "cancelled"
+                | "expired",
+            }
+          : {}),
+        ...(typeof raw.severity === "string" && raw.severity.trim()
+          ? { severity: raw.severity.trim() }
+          : {}),
+        ...(typeof raw.risk_details === "string" && raw.risk_details.trim()
+          ? { risk_details: raw.risk_details.trim() }
+          : {}),
+        ...(isNonEmptyString(raw.question) ? { question: raw.question } : {}),
+        ...(options ? { options } : {}),
+        ...(raw.multi_select === true ? { multi_select: true } : {}),
+        ...(questions ? { questions } : {}),
+        ...(isRecord(raw.answer_schema) ? { answer_schema: raw.answer_schema } : {}),
+        ...(isNonEmptyString(raw.requested_of)
+          ? { requested_of: raw.requested_of }
+          : {}),
       };
+    }
     case "error":
       if (!RUN_ERROR_KINDS.includes(raw.kind as RunErrorKind)) return null;
       if (!isNonEmptyString(raw.title)) return null;
@@ -327,23 +462,32 @@ export function resolvePluginUrl(path: string): string {
  * 带鉴权的文件 fetch。插件路径（apiPath）走 host.fetch
  *（自动注入 Authorization / X-Agent-Id）；http 直链或无宿主时裸 fetch。
  * 返回 Response，语义与 fetch 一致。
+ *
+ * #407：媒体代理路径（mxc → `/agentteams-proxy/media/...`）走原文件读穿
+ * 缓存（与 `useMediaObjectUrl` 预览共享同一键）：命中直接回完整 blob，
+ * 未命中拉网络并在调用方读完整份 200 后落 IndexedDB；range/非 GET/
+ * no-store/非媒体路径自动直通。返回值仍是 Response，调用方契约不变。
  */
 export async function fetchFile(
   apiPath: string | null | undefined,
   url: string,
   init?: RequestInit,
 ): Promise<Response> {
-  try {
-    if (apiPath) {
-      const host = window.QwenPaw?.host;
-      if (host && typeof host.fetch === "function") {
-        return await host.fetch(apiPath, init);
+  const fetchFallback = async (): Promise<Response> => {
+    try {
+      if (apiPath) {
+        const host = window.QwenPaw?.host;
+        if (host && typeof host.fetch === "function") {
+          return await host.fetch(apiPath, init);
+        }
       }
+    } catch {
+      /* fall through to bare fetch */
     }
-  } catch {
-    /* fall through to bare fetch */
-  }
-  return fetch(url, init);
+    return fetch(url, init);
+  };
+  // apiPath 为空（无插件路径）或非媒体路径时 fetchOriginal 直接直通。
+  return fetchOriginal(apiPath || "", fetchFallback, init);
 }
 
 /**
@@ -386,6 +530,8 @@ export async function downloadViaHost(
   filename: string,
 ): Promise<boolean> {
   try {
+    // fetchFile 已做原文件读穿缓存：预览/相册/视频拉过的完整附件，下载
+    // 直接复用同一 key 的 IndexedDB 缓存，不再重拉（命中失败自动回网络）。
     const resp = await fetchFile(apiPath, resolvePluginUrl(apiPath));
     if (!resp.ok) return false;
     const blob = await resp.blob();
@@ -501,6 +647,7 @@ function mapContextEvent(ev: unknown): RoomMessage | null {
   const e = ev as Record<string, unknown>;
   if (e.type !== "m.room.message") return null;
   const content = (e.content as Record<string, unknown>) || {};
+  if (isInternalCoordinationContent(content)) return null;
   return {
     event_id: String(e.event_id || ""),
     sender: String(e.sender || ""),
@@ -636,7 +783,15 @@ export async function fetchRoomMessages(
       (ev): ev is Record<string, unknown> =>
         typeof ev === "object" && ev !== null,
     )
-    .filter((ev) => ev.type === "m.room.message" && !isReplaceEvent(ev))
+    // 内部 coordination 投影/摘要（带 org.agentteams.coordination marker）不是
+    // 人类聊天消息——AT 自己的 assistant 上下文同样按该 marker 排除；人类
+    // 可见的最终报告/交付/完成摘要不带该 marker，不受影响。
+    .filter(
+      (ev) =>
+        ev.type === "m.room.message" &&
+        !isReplaceEvent(ev) &&
+        !isInternalCoordinationContent(ev.content),
+    )
     .map((ev) => {
       const content = (ev.content as Record<string, unknown>) || {};
       const info = (content.info as Record<string, unknown>) || {};
@@ -719,6 +874,45 @@ export async function fetchRoomMessages(
       const rawWorkflow = content["agentteams.workflow"];
       // 结构化运行时块（org.agentteams.run）——无块/畸形 → undefined（回退 body）。
       const runBlocks = redacted ? undefined : parseRunBlocks(content);
+      const execution = redacted ? undefined : parseAgentExecution(content);
+      const runtimeApproval = redacted
+        ? undefined
+        : parseRuntimeApproval(content[RUNTIME_APPROVAL_KEY]);
+      // 任务交付人工审批绑定的提交（可用时）：content 字段或验收卡
+      // context_id；1.3.1 ATTENTION_* 事件通常不带 → undefined。
+      const submissionId = redacted
+        ? undefined
+        : attentionSubmissionIdFromContent(content);
+      const answerContent = redacted
+        ? undefined
+        : parseAnswerContent(content[ANSWER_CONTENT_KEY]);
+      // 任务产物通知（m.notice + org.agentteams.task_artifact）——只认
+      // notice；不合规/缺字段 → undefined（回退普通 notice 纯文本）。
+      const effectiveMsgtype = redacted
+        ? "m.text"
+        : editedBy
+          ? editedBy.msgtype
+          : String(content.msgtype || "m.text");
+      const taskArtifact =
+        effectiveMsgtype === "m.notice"
+          ? parseTaskArtifactNotice(content[TASK_ARTIFACT_CONTENT_KEY])
+          : undefined;
+      // 多图相册（com.agentteams.image_album）——仅 m.image 且校验通过才挂。
+      const album = redacted
+        ? undefined
+        : parseImageAlbum(
+            { ...content, msgtype: effectiveMsgtype },
+            typeof content.url === "string" ? content.url : undefined,
+          );
+      // 助理提醒 marker——编辑事件只替换正文，marker/card 留在根事件 content。
+      const assistantReminder = redacted
+        ? undefined
+        : parseAssistantReminder(content[ASSISTANT_REMINDER_KEY]);
+      // secure-input 回执关联（Dashboard #420）：显式 content 标记或事件
+      // 事务 id（原生客户端 `secure-input-<32hex>-receipt`）；供
+      // lib/secureInput.secureReceipts 归并 linked receipts。
+      const secureInputReceiptRaw = content[SECURE_INPUT_RECEIPT_KEY];
+      const transactionIdRaw = unsigned.transaction_id;
       // 团队共享文件引用（#87）——容错解析（信封/裸数组/畸形丢弃）。
       const refs = parseFileRefs(content[FILE_REFS_CONTENT_KEY]);
       return {
@@ -750,12 +944,27 @@ export async function fetchRoomMessages(
         mentions: redacted || !mentions || mentions.length === 0 ? undefined : mentions,
         in_reply_to: redacted ? undefined : inReplyTo,
         reference: redacted ? undefined : reference,
+        ...(submissionId ? { submissionId } : {}),
         // 线程协议读模型（redacted 同样不派生——正文已置空，
         // 线程归属一并去掉，避免红条消息仍归入线程）。
         ...(!redacted && threadRoot
           ? { threadRoot, isThreadReply: true as const }
           : {}),
         ...(runBlocks ? { runBlocks } : {}),
+        ...(execution ? { execution } : {}),
+        ...(runtimeApproval ? { runtimeApproval } : {}),
+        ...(answerContent ? { answerContent } : {}),
+        ...(taskArtifact ? { taskArtifact } : {}),
+        ...(album ? { album } : {}),
+        ...(assistantReminder ? { assistantReminder } : {}),
+        ...(!redacted &&
+        typeof secureInputReceiptRaw === "string" &&
+        secureInputReceiptRaw
+          ? { secureInputReceipt: secureInputReceiptRaw }
+          : {}),
+        ...(!redacted && typeof transactionIdRaw === "string" && transactionIdRaw
+          ? { transactionId: transactionIdRaw }
+          : {}),
         ...(editedBy
           ? {
               edited: true as const,
@@ -801,9 +1010,13 @@ export async function fetchRoomMessages(
 }
 
 /** 上传文件到 Matrix media → 返回 mxc:// content_uri。 */
-export async function uploadMedia(file: File): Promise<string> {
+export async function uploadMedia(
+  file: File,
+  opts: { purpose?: string } = {},
+): Promise<string> {
   const form = new FormData();
   form.append("file", file);
+  if (opts.purpose) form.append("purpose", opts.purpose);
   // 裸路径 POST 会落 SPA 兜底（200 + index.html 壳）→ resp.json()
   // 抛错 = 反向交付（文件发送）静默失败。必须 getApiUrl + token
   //（与 WorkbenchPage SSE /events 同款正确模式）。
@@ -976,6 +1189,22 @@ export async function sendRoomMessage(
     };
   }
   return sendMatrixMessage(roomId, content);
+}
+
+/** 结构化答复 / 回执：以目标 Agent 的 @提及发送，可附带自定义 content 键。
+ * QwenPaw 群房间默认 require_mention；m.mentions + formatted_body + body
+ * 三重标记沿用 sendRoomMessage 的实现。 */
+export async function sendAddressedMessage(
+  roomId: string,
+  targetMxid: string,
+  body: string,
+  extraContent?: Record<string, unknown>,
+  replyTo?: { event_id: string; sender: string; body: string },
+): Promise<{ event_id: string }> {
+  const local = (targetMxid.split(":")[0] || targetMxid).replace(/^@/, "");
+  const text = local ? `@${local} ${body}` : body;
+  const mentions = local ? [{ mxid: targetMxid, localpart: local }] : undefined;
+  return sendRoomMessage(roomId, text, replyTo, undefined, mentions, extraContent);
 }
 
 /** 审批命令带 @Worker（真机反馈：无 @ 的

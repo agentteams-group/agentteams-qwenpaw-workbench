@@ -114,6 +114,18 @@ export const credsDict: Record<string, { en: string; zh?: string }> = {
   "选 Leader 派发新任务": { en: "Pick a leader to dispatch a task" },
   "跨团队": { en: "Cross-team" },
   "跨团队入口": { en: "cross-team entry" },
+  // AT 1.3.1：Leader 只接受团队管理员（Team Admin）人类私聊——发起任务
+  // 弹窗提示 + 未设 Team Admin 的 Leader 行标记；Manager 跨团队入口不适用。
+  "仅团队管理员可对话": { en: "Only the team admin can chat" },
+  "选择 Leader": { en: "Choose a Leader" },
+  "Leader 仅接受团队管理员（Team Admin）的人类私聊。如私聊 Leader 无响应，请到「管理 → 团队管理 → 团队设置」设置团队管理员（Team Admin）。": {
+    en: "The Leader only accepts human DMs from the Team Admin. If the Leader does not respond to your DM, set the Team Admin under Manage → Team Management → Team Settings.",
+  },
+  "Manager 跨团队入口不受此限。": {
+    en: "The Manager cross-team entry is not subject to this restriction.",
+  },
+  "私聊可能不响应": { en: "DMs may get no response" },
+  "Team Admin：{name}": { en: "Team Admin: {name}" },
   "未找到 Leader（团队结构未加载或 Controller 未接入）。请先到配置页检查 Controller 连接，再重新打开本弹窗。": {
     en: "No leaders found (team structure not loaded or Controller not connected). Check the Controller connection on the Settings page and reopen this dialog.",
   },
@@ -402,15 +414,6 @@ export const credsDict: Record<string, { en: string; zh?: string }> = {
   },
   "Matrix 身份未被 Controller 接受；可输入 Controller 管理员 token 继续。": {
     en: "The Matrix identity was not accepted by the Controller; enter a Controller admin token to continue.",
-  },
-  "当前 Matrix 账号是 L2/L3；管理员功能需要 L1 或 Controller token": {
-    en: "This Matrix account is L2/L3; admin features need L1 or a Controller token",
-  },
-  "当前 Matrix 账号是 L2/L3；管理员功能需要 L1 或 Controller token。": {
-    en: "This Matrix account is L2/L3; admin features need L1 or a Controller token.",
-  },
-  "只读数据面可继续使用；CRD 管理/全量视图/日志等管理员功能需要 L1 Matrix 账号或 Controller 管理员 token。": {
-    en: "The read-only data plane keeps working; admin features such as CRD management, full view and logs need an L1 Matrix account or a Controller admin token.",
   },
   "管理功能需要 Controller 管理员 token": {
     en: "Admin features need a Controller admin token",

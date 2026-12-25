@@ -1,7 +1,7 @@
-# AgentTeams QwenPaw Workbench（AgentTeams 团队工作台）
+# AgentTeams Workbench（AT工作台）
 
-**版本 Version**：0.5.1 ｜ **作者 Author**：LUOSENGWA
-**依赖要求 Requirements**：QwenPaw 2.0–2.2（`qwenpaw_version: >=2.0.0, <3.0.0`，2.1+ 解锁宿主技能详情/知识图谱/重索引；2.0 下对应功能自动降级）+ AgentTeams Controller（HiClaw 集群）
+**版本 Version**：0.5.2-beta2 ｜ **作者 Author**：LUOSENGWA
+**依赖要求 Requirements**：QwenPaw 2.0–2.3（`qwenpaw_version: >=2.0.0, <3.0.0`，2.1+ 解锁宿主技能详情/知识图谱/重索引；2.0 下对应功能自动降级）+ AgentTeams Controller 1.3.1（HiClaw 集群）
 
 > 英文版: [README-en.md](README-en.md) ｜ 更新日志: [CHANGELOG.md](CHANGELOG.md)（[en](CHANGELOG-en.md)）
 
@@ -26,7 +26,7 @@ A team workbench for AgentTeams (HiClaw) clusters through QwenPaw: manage teams,
 | 宿主技能 | 宿主 Agent（本机助手）技能管理（SkillPool：清单/详情/启停/新建/ZIP 上传；宿主 2.0 下详情 404 自动降级） |
 | 自检 | L0-L3 分层自检（L0 本地环境 / L1 连通性 / L2 认证与 API / L3 房间实测） |
 | 运维 | 集群负载、容器日志（L1）；模型网关路由只读目录（路由名=网关 /v1 入口、上游 provider+权重、授权 consumer，L1 可查，Controller 版本门控 404 隐藏，v0.5.0-beta.12.5） |
-| 配置 | Controller 地址/凭据、Matrix 登录、深色主题、启动页开关 |
+| 配置 | **单一入口 + 内外网双地址**（内网入口 + 可选外网入口、地址模式 auto/lan/wan、每槽认证 none/basic/bearer；Controller/Matrix/模型地址由入口派生；旧多地址配置收进高级兼容区）、**多账号与服务器**（保存/切换，缓存会话时切换免重登）、Matrix 登录、深色主题、启动页开关 |
 
 ## 文档 Documentation
 
@@ -40,26 +40,26 @@ A team workbench for AgentTeams (HiClaw) clusters through QwenPaw: manage teams,
 **方式一：控制台界面（推荐）** / **Option 1: Console UI (recommended)**
 
 1. 打开 QwenPaw 控制台 → **设置 → 插件管理**（Settings → Plugin Manager）
-2. 点击 **安装**（Install），选择本 ZIP 文件（`agentteams-qwenpaw-workbench-v0.5.0-beta.16.zip`）
-3. 安装完成后刷新控制台，侧边栏出现 **AgentTeams QwenPaw Workbench**（AgentTeams logo 图标）
+2. 点击 **安装**（Install），选择本 ZIP 文件（`agentteams-qwenpaw-workbench-v0.5.2-beta2.zip`）
+3. 安装完成后刷新控制台，侧边栏出现 **AgentTeams**（AgentTeams logo 图标）
 
 **方式二：CLI** / **Option 2: CLI**
 
 ```bash
 # 从本地安装（先停 QwenPaw）/ install from local path (stop QwenPaw first)
-qwenpaw plugin install /path/to/agentteams-qwenpaw-workbench-v0.5.0-beta.16.zip
+qwenpaw plugin install /path/to/agentteams-qwenpaw-workbench-v0.5.2-beta2.zip
 
 # 从 URL 安装（支持 ZIP）/ install from URL (ZIP supported)
-qwenpaw plugin install https://example.com/agentteams-qwenpaw-workbench-v0.5.0-beta.16.zip
+qwenpaw plugin install https://example.com/agentteams-qwenpaw-workbench-v0.5.2-beta2.zip
 
 # 强制重新安装（覆盖升级）/ force reinstall (upgrade in place)
-qwenpaw plugin install /path/to/agentteams-qwenpaw-workbench-v0.5.0-beta.16.zip --force
+qwenpaw plugin install /path/to/agentteams-qwenpaw-workbench-v0.5.2-beta2.zip --force
 ```
 
 **方式三：GitHub Release URL** / **Option 3: GitHub Release URL**
 
 ```bash
-qwenpaw plugin install https://github.com/LUOSENGWA/agentteams-qwenpaw-workbench/releases/download/v0.5.0-beta.16/agentteams-qwenpaw-workbench-v0.5.0-beta.16.zip
+qwenpaw plugin install https://github.com/agentteams-group/agentteams-qwenpaw-workbench/releases/download/v0.5.2-beta2/agentteams-qwenpaw-workbench-v0.5.2-beta2.zip
 ```
 
 （控制台「安装」弹窗同样支持粘贴 URL 安装。/ The Console install dialog also accepts a URL.）
@@ -102,6 +102,8 @@ cd frontend && npm ci && npm run build
 cd .. && bash tools/pack-plugin-zip.sh
 ```
 
+可选运行时精简包：`bash tools/pack-plugin-zip.sh --runtime` 只打运行时必需的 `plugin.json`、`plugin.py`、`dist/index.js`、`agentteams_connector/**` 与许可证/README/notices，产出 `agentteams-qwenpaw-workbench-v<版本>-runtime.zip`（约 1.6 MB；不含 tests、docs、前端源码与 CHANGELOG）。默认命令仍产出全量源码包，发布/审计口径不变。改动包清单前先跑 `bash tools/pack-plugin-zip.sh --check`：它只读 `git ls-files`，任何未显式归类的 tracked 文件都会报错，防止运行期文件被静默漏发。
+
 （若 `npm ci` 报 EINTEGRITY：`package-lock.json` 个别 integrity 条目与 registry 官方值不符的已知问题——脚本会自动按报错里的 `wanted <脏值> but got <真值>` 修正 lock 对应条目后重试 `npm ci`，构建完成时还原 lock。手动等价操作：按报错把 `frontend/package-lock.json` 中对应的 wanted 值替换为 got 值，重跑 `npm ci`。/ If `npm ci` fails with EINTEGRITY: a known issue where some lockfile integrity entries disagree with the registry — the script repairs the matching lock entry using the `wanted <bad> but got <real>` pair from the error and retries `npm ci`, restoring the lock when done. Manually: replace the wanted value with the got value from the error in `frontend/package-lock.json` and re-run `npm ci`.)
 
 **两个仓库** / **Two repositories**（都可构建 / both are buildable）：
@@ -116,11 +118,23 @@ The built ZIP is equivalent to a release ZIP — install per the Installation se
 
 安装后打开工作台 → **配置**：
 
-1. **Matrix 地址**（必填至少一个）：内网 + 外网两个入口（`http://<node>:6867`）——自动测延迟、切最快、定期重测，无需手动切换
-2. **认证模式**（二选一）：
-   - **L2 普通成员（默认）**：选「Matrix 登录」，填自己的 Matrix 账号（用户名 + 密码，入职时交付）。L2 仅能读写自己 `accessibleTeams` 范围内的数据（上游  认证 + 范围过滤）
-   - **L1 管理员**：粘贴 Controller admin token（`docker exec agentteams-controller cat /var/run/agentteams/cli-token`，一次性，保存后永久记住）
-3. **Controller 地址**（可选，全量团队视图才需要）：AgentTeams Controller 的 API 地址，支持多地址故障转移
+### 单一入口（默认，推荐）
+
+AgentTeams 已收敛为单一入口（Higress 统一暴露一个地址：`/api` → Controller、`/_matrix` → Matrix、`/v1` → 模型网关；Console 不对外）。对齐鸿蒙 App A8/A8b/A2：入口支持**内网 + 外网双地址**、**内外网自动选择**（`auto`/`lan`/`wan`）与**每槽认证方式**（`none`/`basic`/`bearer`），并支持**多账号与服务器**（保存/切换）。
+
+1. **AgentTeams 内网入口地址**（可选 **外网入口地址**）：如 `http://127.0.0.1:18080` 或 `https://agentteams.example.com`——Controller / Matrix / 模型地址由入口自动派生，无需再分别填写
+2. **内外网选择策略**：`auto` 自动（健康缓存地址优先）/ `lan` 固定内网 / `wan` 固定外网；每槽可配认证方式
+3. **管理员账号**：L1 管理员账号（通常 `admin`）
+4. **管理员密码**（已保存时留空 = 保持不变）
+
+点 **保存并验证入口**：插件用管理员账密在入口完成 Matrix 登录，并用 `GET /api/v1/me` 确认 L1（`permissionLevel=1`）——成功后 Controller 管理面 / 聊天 / 通知直接可用，不再需要手工粘贴 Controller token 或建立 Console 会话（单入口部署 Console 不对外，模型管理面相关功能自动降级）。登录失败会分类提示（网关认证 / 每槽认证覆盖 Bearer / Matrix 凭据错误 / 429 限流 + 重试时间）。
+
+**账号与服务器**：设置页可保存多个账号与服务器，切换前先验证；每个账号缓存最近一次成功登录的 Matrix 会话，切换时若仍匹配用户名则**免密码登录**，否则只登录一次。切换成功后配置页自动回填当前账号与服务器信息。详见 [docs/12-config.md](docs/12-config.md)。
+
+### 高级 / 兼容配置（旧多地址）
+
+旧版多地址配置（Matrix/Controller 内外网双地址、Controller token、Higress Console、SGLang、地址模式、Matrix 手工登录）原样保留，收进 **高级 / 兼容配置** 折叠区（默认收起），字段可继续编辑保存——回退/老版本插件仍能读取。旧配置迁移到单入口：填入入口地址 + 管理员账号密码后保存即可（旧字段不硬删；清空入口地址保存 = 回退旧多地址形态）。
+
 4. 点 **保存并自检**—— 自检 tab 会逐项验证 L0-L3（本地环境/连通性/认证与 API/房间实测）
 
 ## 卸载 Uninstall

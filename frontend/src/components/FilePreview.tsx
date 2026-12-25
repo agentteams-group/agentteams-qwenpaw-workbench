@@ -1,29 +1,29 @@
 import { ClipIcon, WarnIcon } from "./icons";
 import type * as ReactNS from "react";
 import { useThemeColors } from "../theme";
+import { useT } from "../i18n";
 import WbTableFade from "./WbTableFade";
+import { DocumentPreview } from "./DocumentPreview";
+import {
+  detectDocumentKind,
+  DOCUMENT_PREVIEW_MAX_BYTES,
+  type DocumentKind,
+} from "../documentPreview";
 
 import { downloadViaHost, fetchFile } from "../api";
 import { parseDelimited, parseXlsx, type TableData } from "../previewTables";
 import { pickIcon } from "../lib/antdIcons";
+import {
+  extOfName,
+  previewKindFor,
+  VIDEO_PREVIEW_MAX_BYTES,
+} from "../lib/mediaKinds";
 import MdText from "./MdText";
 
 const host = window.QwenPaw.host;
 const React = host.React;
 const antd = host.antd;
 const DownloadIcon = pickIcon("DownloadOutlined");
-
-const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp"]);
-const TEXT_PREVIEW_EXT = new Set([
-  "md", "markdown", "txt", "log", "json", "csv", "tsv", "yaml", "yml",
-  "xml", "sql", "html", "htm", "py", "ts", "js", "tsx", "jsx", "go", "rs",
-  "sh", "yaml",
-]);
-
-function extOf(name: string): string {
-  const i = name.lastIndexOf(".");
-  return i >= 0 ? name.slice(i + 1).toLowerCase() : "";
-}
 
 /** markdown 内容特征嗅探（无扩展名/无 mime 时的最后一道识别）。
  * 只查前 2000 字符，成本可忽略；命中任一特征即按 md 渲染。 */
@@ -71,7 +71,8 @@ export function FilePreview({
   file: PreviewFile | null;
   onClose: () => void;
 }) {
-  const t = useThemeColors(); 
+  const t = useThemeColors();
+  const tr = useT();
   const [state, setState] = React.useState<{
     loading?: boolean;
     url?: string;
@@ -85,6 +86,9 @@ export function FilePreview({
     error?: string;
     /** xlsx 解析后的表格数据。 */
     table?: TableData;
+    /** PDF/PPT 文档预览。 */
+    docKind?: DocumentKind;
+    docData?: ArrayBuffer;
   }>({});
 
   // close 稳定化——onClose 是父组件内联箭头（每次渲染新引用），
@@ -120,14 +124,19 @@ export function FilePreview({
       setState({ loading: false, errorUrl: true });
       return;
     }
-    const ext = extOf(file.name);
+    const ext = extOfName(file.name);
     const mime = (file.mimeType || "").toLowerCase();
     // 文件名无 .md 后缀时靠 mimetype 识别——此前 md 文件按名称
     // 落不到 md 分支，预览出 RAW 源码（用户：「预览只给了 RAW 没渲染，
     // 参考 QwenPaw」）。
-    const isMd = ["md", "markdown"].includes(ext) || mime.includes("markdown");
-    const isImage = IMAGE_EXT.has(ext) || mime.startsWith("image/");
-    const isText = TEXT_PREVIEW_EXT.has(ext) || mime.startsWith("text/");
+    // 类型判定统一走 lib/mediaKinds（与 FilesSection previewable / 任务文件预览
+    // 同源；扩展集/扩展名提取不再在本文件与 FilesSection 各留一份）。
+    const kind = previewKindFor(file.name, file.mimeType);
+    const isMd = kind === "markdown";
+    const isImage = kind === "image";
+    const isVideo = kind === "video";
+    const isText = kind === "text" || kind === "markdown";
+    const docKind = detectDocumentKind(file.name, mime);
 
     // fetch 回退链——
     // ① apiPath（host.fetch 同源带鉴权）：mxc 媒体代理 / 产物正源 /
@@ -196,6 +205,76 @@ export function FilePreview({
       } else {
         setState({ url: file.url });
       }
+      return;
+    }
+
+    // 视频内播（#424 对齐 Dashboard TaskFilePreview / FileVideo）：有 apiPath
+    // 走 host.fetch（带鉴权）→ blob objectURL；直链直接播。上限 128 MiB
+    //（与 Dashboard FileVideo 的有界读取同值），超限提示下载，不硬拉。
+    if (isVideo) {
+      if (file.size && file.size > VIDEO_PREVIEW_MAX_BYTES) {
+        antd.message.info(tr("视频超过 128MB，请直接下载"));
+        close();
+        return;
+      }
+      if (file.needsFetch || file.apiPath) {
+        setState({ loading: true });
+        void (async () => {
+          try {
+            const resp = await fetchWithFallback();
+            const cl = Number(resp.headers.get("content-length") || 0);
+            if (cl > VIDEO_PREVIEW_MAX_BYTES) {
+              antd.message.info(tr("视频超过 128MB，请直接下载"));
+              close();
+              return;
+            }
+            const blob = await resp.blob();
+            if (blob.size > VIDEO_PREVIEW_MAX_BYTES) {
+              antd.message.info(tr("视频超过 128MB，请直接下载"));
+              close();
+              return;
+            }
+            const objUrl = URL.createObjectURL(blob);
+            setState({ url: objUrl, blobUrl: objUrl });
+          } catch (e) {
+            fail(e);
+          }
+        })();
+      } else {
+        setState({ url: file.url });
+      }
+      return;
+    }
+
+    // PDF / PPT / PPTX 纯前端预览：单文件 bundle 内联渲染器，
+    // 不依赖浏览器 PDF 插件，也不把文档上传到第三方服务。
+    if (docKind) {
+      if (file.size && file.size > DOCUMENT_PREVIEW_MAX_BYTES) {
+        antd.message.info(tr("文档超过 50MB，请直接下载"));
+        close();
+        return;
+      }
+      setState({ loading: true });
+      void (async () => {
+        try {
+          const resp = await fetchWithFallback();
+          const cl = Number(resp.headers.get("content-length") || 0);
+          if (cl > DOCUMENT_PREVIEW_MAX_BYTES) {
+            antd.message.info(tr("文档超过 50MB，请直接下载"));
+            close();
+            return;
+          }
+          const buf = await resp.arrayBuffer();
+          if (buf.byteLength > DOCUMENT_PREVIEW_MAX_BYTES) {
+            antd.message.info(tr("文档超过 50MB，请直接下载"));
+            close();
+            return;
+          }
+          setState({ docKind, docData: buf });
+        } catch (e) {
+          fail(e);
+        }
+      })();
       return;
     }
 
@@ -294,9 +373,13 @@ export function FilePreview({
   // md 识别三源（）：扩展名 / mimetype / 内容嗅探——
   // 前两源都可能缺失（Worker 附件不带元数据），嗅探兜底。
   const md =
-    ["md", "markdown"].includes(extOf(file.name)) ||
+    ["md", "markdown"].includes(extOfName(file.name)) ||
     (file.mimeType || "").toLowerCase().includes("markdown") ||
     (state.sniffed === true && looksLikeMarkdown(state.text || ""));
+  const isVideo = previewKindFor(file.name, file.mimeType) === "video";
+  // 直链视频无需等 effect 取 blob：首帧即可交给 <video>（SSR / 首屏也渲染
+  // 播放器骨架）；apiPath（mxc / 产物正源 / 任务文件）须先 host.fetch blob。
+  const directVideoSrc = !file.apiPath && !file.needsFetch ? file.url : "";
 
   return (
     <antd.Modal
@@ -327,7 +410,7 @@ export function FilePreview({
         )
       }
       onCancel={close}
-      width={720}
+      width={state.docKind ? 960 : 720}
     >
       {state.errorUrl ? (
         <div
@@ -338,19 +421,19 @@ export function FilePreview({
             alignItems: "center",
             justifyContent: "center",
             gap: 6,
-            color: "#999",
+            color: t.text,
             fontSize: 13,
             textAlign: "center",
             padding: "0 24px",
           }}
         >
           <span style={{ display: "inline-flex" }}><ClipIcon size={22} /></span>
-          <div style={{ color: "#666" }}>该附件没有可用的文件地址</div>
+          <div style={{ color: t.text }}>该附件没有可用的文件地址</div>
           {file.rawUrl ? (
             <div
               style={{
                 fontSize: 11,
-                color: "#999",
+                color: t.text,
                 wordBreak: "break-all",
                 fontFamily:
                   "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
@@ -380,11 +463,11 @@ export function FilePreview({
           }}
         >
           <span style={{ display: "inline-flex" }}><WarnIcon size={22} /></span>
-          <div style={{ color: "#666", fontSize: 13 }}>文件内容拉取失败</div>
+          <div style={{ color: t.text, fontSize: 13 }}>文件内容拉取失败</div>
           <div
             style={{
               fontSize: 11,
-              color: "#888",
+              color: t.text,
               wordBreak: "break-all",
               textAlign: "left",
               fontFamily:
@@ -426,6 +509,17 @@ export function FilePreview({
             ) : null}
           </div>
         </div>
+      ) : state.docKind && state.docData ? (
+        <DocumentPreview
+          kind={state.docKind}
+          data={state.docData}
+          onError={(msg) =>
+            setState((prev) => ({
+              ...prev,
+              error: tr("预览解析失败：{e}", { e: msg }),
+            }))
+          }
+        />
       ) : state.table ? (
         <TableView table={state.table} />
       ) : state.text !== undefined ? (
@@ -439,6 +533,26 @@ export function FilePreview({
         ) : (
           renderTextPreview(file, state.text)
         )
+      ) : isVideo && (state.url || directVideoSrc) ? (
+        <video
+          controls
+          preload="metadata"
+          playsInline
+          src={state.url || directVideoSrc}
+          onError={() =>
+            setState((prev) => ({
+              ...prev,
+              error: tr("视频加载失败，请下载查看"),
+            }))
+          }
+          style={{
+            width: "100%",
+            maxHeight: "60vh",
+            display: "block",
+            borderRadius: 8,
+            background: "#000",
+          }}
+        />
       ) : state.loading ? (
         <div
           style={{
@@ -447,7 +561,7 @@ export function FilePreview({
             justifyContent: "center",
             gap: 8,
             minHeight: 160,
-            color: "#999",
+            color: t.text,
           }}
         >
           <antd.Spin size="small" /> 加载预览…
@@ -473,7 +587,7 @@ function renderTextPreview(
   file: PreviewFile,
   text: string,
 ): ReactNS.ReactNode {
-  const fext = extOf(file.name);
+  const fext = extOfName(file.name);
   if (fext === "json") {
     return <JsonHighlight text={text} />;
   }

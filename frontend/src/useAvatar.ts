@@ -1,6 +1,7 @@
 import type * as ReactNS from "react";
 
 import { mxcToMediaUrl } from "./api";
+import { ObjectUrlPool } from "./lib/objectUrlPool";
 
 // React 必须取宿主的（window.QwenPaw.host.React）——全代码库唯一模式。
 const React: typeof ReactNS = window.QwenPaw.host.React;
@@ -15,21 +16,27 @@ const React: typeof ReactNS = window.QwenPaw.host.React;
  * 兜底（不再裂图）。
  *
  * 与 useMediaObjectUrl 的区别：头像同一 mxc 在消息流/成员列表/话题面板/
- * 团队页会重复出现 N 次——模块级缓存（objectURL 不 revoke，头像体积小、
- * 页面生命周期内复用）+ in-flight 去重（并发首载只发一次请求）。
+ * 团队页会重复出现 N 次——模块级缓存复用 + in-flight 去重（并发首载只发
+ * 一次请求）+ 挂载方引用计数。
+ *
+ * 生命周期（审计 F9）：旧版超 300 条后新头像只创建 objectURL、不入缓存
+ * 也**从不 revoke**（长会话泄漏）。现统一交给 ObjectUrlPool：满 300 条按
+ * LRU 淘汰，淘汰/失效的 URL 若仍被挂载组件持有则延迟到最后一个持有方
+ * 释放时再 revoke——既回收内存又不裂当前在显示的图。
  */
-const avatarCache = new Map<string, string>();
-const inflight = new Map<string, Promise<string>>();
-// 缓存上限（对照 useMediaObjectUrl 的 300 cap——同模式两处必须一致）：
-// 75 房集群多成员会话下无上限 Map 长会话单调爬坡；满后新头像只 fetch
-// 不入缓存（功能不变，内存封顶）。
 const AVATAR_CACHE_CAP = 300;
+const avatarPool = new ObjectUrlPool({
+  capacity: AVATAR_CACHE_CAP,
+  revoke: (url) => URL.revokeObjectURL(url),
+});
 
 export function useAvatarUrl(
   url: string | null | undefined,
 ): string | undefined {
   const [obj, setObj] = React.useState<string | undefined>(() =>
-    url && !url.startsWith("mxc://") ? url : avatarCache.get(url || ""),
+    url && !url.startsWith("mxc://")
+      ? url
+      : (avatarPool.peek(url || "") ?? undefined),
   );
 
   React.useEffect(() => {
@@ -37,20 +44,22 @@ export function useAvatarUrl(
       setObj(undefined);
       return;
     }
-    // 非 mxc（http 直链头像等）浏览器可直载，原样返回。
+    // 非 mxc（http 直链头像等）浏览器可直载，原样返回（不进池、不持有）。
     if (!url.startsWith("mxc://")) {
       setObj(url);
       return;
     }
-    const hit = avatarCache.get(url);
-    if (hit) {
+    // 缓存命中：同步回填并持有（池淘汰时靠引用保护）。
+    const hit = avatarPool.get(url);
+    if (typeof hit === "string" && hit) {
+      avatarPool.retain(hit);
       setObj(hit);
-      return;
+      return () => avatarPool.release(hit);
     }
     let alive = true;
-    let p = inflight.get(url);
-    if (!p) {
-      p = (async () => {
+    let held: string | undefined;
+    void avatarPool
+      .acquire(url, async () => {
         const path = mxcToMediaUrl(url);
         if (!path) throw new Error("unparseable mxc avatar");
         const host = window.QwenPaw?.host;
@@ -60,28 +69,17 @@ export function useAvatarUrl(
         const resp = await host.fetch(path);
         if (!resp.ok) throw new Error(String(resp.status));
         return URL.createObjectURL(await resp.blob());
-      })();
-      inflight.set(url, p);
-      p.then(
-        (u) => {
-          if (avatarCache.size < AVATAR_CACHE_CAP) avatarCache.set(url, u);
-          inflight.delete(url);
-        },
-        () => {
-          inflight.delete(url);
-        },
-      );
-    }
-    p.then(
-      (u) => {
-        if (alive) setObj(u);
-      },
-      () => {
-        /* 失败保持 undefined → 首字母兜底 */
-      },
-    );
+      })
+      .then((u) => {
+        if (!alive || typeof u !== "string" || !u) return;
+        held = u;
+        avatarPool.retain(u);
+        setObj(u);
+      });
     return () => {
       alive = false;
+      // 缓存里的 URL 由池持有；被淘汰/失效的靠这次 release 在归零时回收。
+      if (held) avatarPool.release(held);
     };
   }, [url]);
 

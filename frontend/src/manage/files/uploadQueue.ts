@@ -16,6 +16,9 @@ export interface UploadItem {
   id: string;
   name: string;
   size: number;
+  /** 上传目标基目录（相对存储根；去尾斜杠；"" = 根目录）。
+   *  队列成功回调据此判断「刷新当前目录」还是「进入目标目录」。 */
+  dir: string;
   /** 上传目标（相对存储根；enqueue 时按当时的目录拍平）。 */
   path: string;
   status: UploadItemStatus;
@@ -47,6 +50,9 @@ export function makeUploadItems(
   dir: string,
   idPrefix = "",
 ): UploadItem[] {
+  // 树目录 rowPath 常带尾斜杠（"docs/"）；基目录归一后再拼 path / 比较，
+  // 避免 "docs//a.txt" 及上传成功后目标目录比较失配。
+  const baseDir = (dir || "").replace(/\/+$/, "");
   return files.map((f, i) => {
     const rel = f.relPath || f.name;
     const item: UploadItem = {
@@ -54,7 +60,8 @@ export function makeUploadItems(
       // 列表展示名 = 末段文件名（子目录路径放在 title / path）。
       name: rel.split("/").pop() || f.name,
       size: f.size,
-      path: joinPath(dir, rel),
+      dir: baseDir,
+      path: joinPath(baseDir, rel),
       status: "waiting",
     };
     return item;

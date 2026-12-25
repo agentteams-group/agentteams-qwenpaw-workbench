@@ -2,7 +2,7 @@
 
 ## Product form
 
-- **Zero host-code changes**: a pure plugin (QwenPaw plugin spec) — installable into any 2.0–2.2 QwenPaw instance
+- **Zero host-code changes**: a pure plugin (QwenPaw plugin spec) — installable into any 2.0–2.3 QwenPaw instance
 - Both entry forms are feature-identical: in-console page / standalone PawApp desktop window
 - Frontend = a React single-page app (built dist, zero bare imports, host blob-environment compatible); backend = the `agentteams_connector` package (in-process Python modules)
 

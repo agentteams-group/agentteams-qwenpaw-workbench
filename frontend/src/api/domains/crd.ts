@@ -14,7 +14,7 @@ import {
   NOT_MODIFIED,
   conditionalValue,
 } from "../../requestCache";
-import { lruReadThrough, lruInvalidate } from "../../cache/memoryLru";
+import { lruReadThrough, lruInvalidate, lruSet } from "../../cache/memoryLru";
 import {
   mergeWorkerRows,
   missingSpecNames,
@@ -42,6 +42,9 @@ export interface WorkerInfo {
    * 稳定身份：name（CR 名，恒有）+ workerName（显示名，若有）——
    * 禁止按列表位置关联行。 */
   workerName?: string;
+  /** WorkerResponse.identity（IDENTITY.md 原文；Dashboard #287）：展示名优先
+   *  workerName，其次解析 identity 的 Name:，最后回落 name（见 lib/workerDisplayName）。 */
+  identity?: string;
   phase: string;
   state: string;
   model: string;
@@ -120,6 +123,9 @@ export interface TeamInfo {
   totalWorkers: number;
   workerNames: string[];
   message: string;
+  /** 团队管理员（TeamResponse.spec.admin；任务级 Persist / retry-execution
+   * 的团队管理员门控按 admin.name / admin.matrixUserId 判定）。 */
+  admin?: { name?: string; matrixUserId?: string };
   /** CRD 管理「配置团队」预填用（TeamResponse 透传）。 */
   workerMembers?: { name: string; role: string }[];
   heartbeatEvery?: string;
@@ -350,6 +356,11 @@ interface GatewayProbeResult {
   latencyMs: number;
   consumer: string;
   kind: "model" | "mcp";
+  /** PR #1721 Harness 健康/模型探测队列响应：202 → {status:"pending", queued:true,
+   * request_id, expires_at}；随后轮询 GET /workers|managers/{name}/health。 */
+  queued?: boolean;
+  request_id?: string;
+  expires_at?: string;
 }
 export const probeWorkerGateway = (
   name: string,
@@ -500,9 +511,13 @@ function normalizeRows(payload: unknown): WorkerInfo[] {
  * TTL + consistency=strong，是否真强一致由 X-Consistency 判定记入 tracker。
  * 导出供复用（组件层走 fetchAdminData/fetchL2AdminData，零改动）。 */
 export async function listWorkerSummaries(
-  opts?: { strong?: boolean },
+  opts?: { strong?: boolean; fresh?: boolean },
 ): Promise<WorkerInfo[]> {
   const strong = !!opts?.strong;
+  // fresh：管理面「现在就要」的刷新——spec 条件复验也强制回源（force 不带
+  // If-None-Match），否则 SPEC_KEY 60s 缓存会让 fresh 的 workers 仍是旧值。
+  const fresh = !!opts?.fresh;
+  const forceSpec = strong || fresh;
   const strongOpts = strong ? { strong: true } : undefined;
   const specPath = strong ? `${SPEC_PATH}&consistency=strong` : SPEC_PATH;
   // spec 条件复验 fetcher（requestJsonConditional 同源 requestJsonFull：
@@ -525,17 +540,18 @@ export async function listWorkerSummaries(
   try {
     // ① spec 条件复验（304 → cachedRequest 返回缓存旧值，不重解析；
     // force 不发 If-None-Match → 写后立即读必新鲜）
-    const specRows = await cachedRequest<WorkerInfo[]>(
-      SPEC_KEY,
-      SPEC_TTL,
-      specFetcher,
-      { force: strong, tags: ["admin"] },
-    );
     // ② status 恒新鲜（不缓存）；契约恒 200——异常 304 显式失败（不产空列表）
-    const statusPayload = await fetchControllerJson<unknown>(
-      STATUS_PATH,
-      strongOpts,
-    );
+    // ①② 并行：status 与 spec 无依赖，原先串行会在页面刷新时把 status 挤到
+    // 结构/头像/spawns 并发风暴里（实测 0.9s → 4–8s，adminData 被拖到
+    // 12s）；并行后 workers 汇总 ≈ max(spec, status)，管理数据/选项不再
+    // 等 status 的排队时间。
+    const [specRows, statusPayload] = await Promise.all([
+      cachedRequest<WorkerInfo[]>(SPEC_KEY, SPEC_TTL, specFetcher, {
+        force: forceSpec,
+        tags: ["admin"],
+      }),
+      fetchControllerJson<unknown>(STATUS_PATH, strongOpts),
+    ]);
     if (statusPayload === NOT_MODIFIED) {
       throw new Error("status 视图返回 304（契约恒 200）——请重新读取");
     }
@@ -585,11 +601,21 @@ export async function listWorkerSummaries(
  * `lru`（批次 4）：外层 LRU（crd:admin，120s）先读后台刷——CRD 管理
  * 面板打开即有数据；strong 读绕过 LRU（写后读必须新鲜）。4 腿
  * composite 不条件化（多上游聚合，ETag 无单一来源）——新鲜度由
- * 30s TTL/SWR 承担。 */
+ * 30s TTL/SWR 承担。
+ *
+ * `fresh`（管理页刷新提速）：绕过 LRU 120s 旧值与 cachedFetch 的 30s
+ * TTL/SWR 旧值，force 回源四腿（workers spec 的 60s 条件缓存也强制
+ * 回源），写回 requestCache 并同步 LRU——保证 humans/teams/workers 等
+ * 下拉选项在轮询/手动刷新后立即拿到最新值。
+ */
 export async function fetchAdminData(
-  opts?: { strong?: boolean; lru?: boolean },
+  opts?: { strong?: boolean; lru?: boolean; fresh?: boolean },
 ): Promise<AdminData> {
   const strong = opts?.strong ? { strong: true } : undefined;
+  // fresh（管理页轮询/手动刷新）：绕过 LRU 120s 的「先回旧值」与
+  // cachedFetch 的 30s TTL/SWR 旧值，force 回源并覆盖写缓存（含 L1 选项：
+  // humans/teams/workers/managers）。strong（写后强读）语义不变。
+  const fresh = opts?.fresh === true;
   const base = (): Promise<AdminData> =>
     cachedFetch(
       "admin/data",
@@ -602,7 +628,9 @@ export async function fetchAdminData(
           // 400（拒绝 fields）→ 回退不带 fields 的完整列表；strong（写后
           // 立即读）带 consistency=strong 且读后记 consistency tracker，
           // P1 同源。
-          listWorkerSummaries(strong ? { strong: true } : undefined),
+          listWorkerSummaries(
+            strong ? { strong: true } : fresh ? { fresh: true } : undefined,
+          ),
           fetchControllerJson<unknown>("/teams", strong).then(normalizeList),
           // humans/managers
           // 失败不再拖垮 workers/teams（fetchL2AdminData 同款语义）——旧版
@@ -618,8 +646,19 @@ export async function fetchAdminData(
           managers: managers as ManagerInfo[],
         };
       },
-      { tags: ["admin"], swrMs: 30000, ...(strong ? { force: true } : {}) },
+      {
+        tags: ["admin"],
+        swrMs: 30000,
+        ...(strong || fresh ? { force: true } : {}),
+      },
     );
+  if (fresh) {
+    // 回源后同步 LRU（保持「fresh 之后 lruReadThrough 不再回旧值」）。
+    return base().then((data) => {
+      lruSet("crd:admin", data, 120_000);
+      return data;
+    });
+  }
   if (!opts?.lru || opts?.strong) return base();
   return lruReadThrough("crd:admin", 120_000, base) as Promise<AdminData>;
 }
@@ -659,20 +698,21 @@ export async function fetchL2AdminData(): Promise<AdminData> {
     "admin/l2",
     30000,
     async () => {
-      const [workers, teams, humans, managers] = await Promise.all([
+      // L2 无 L1 管理面权限：humans/managers 恒 403/空（旧版仍发两路给
+      // fetchListSafe 吞掉）→ 直接跳过，L2 启动少 2 路白请求（审计 F6）。
+      // 消费方（SkillCenter/TaskResourceSections）只用 workers/teams。
+      const [workers, teams] = await Promise.all([
         // R1（回灌 dashboard #179，同 fetchAdminData）：slim parallel polling
         // （spec 条件复验 + status 恒重新读 + 按 name 合并）；L2 技能中心正源
         // 同样投影瘦身，400 回退完整列表。
         listWorkerSummaries(),
         fetchControllerJson<unknown>("/teams").then(normalizeList),
-        fetchListSafe("/humans"),
-        fetchListSafe("/managers"),
       ]);
       return {
         workers: workers as WorkerInfo[],
         teams: teams as TeamInfo[],
-        humans: humans as HumanInfo[],
-        managers: managers as ManagerInfo[],
+        humans: [] as HumanInfo[],
+        managers: [] as ManagerInfo[],
       };
     },
     { tags: ["admin"], swrMs: 30000 },
@@ -698,3 +738,65 @@ export async function fetchWorkerDetail(
     { tags: ["admin"], ...(strong ? { force: true } : {}) },
   );
 }
+
+/** Harness 健康报告（GET /workers|managers/{name}/health；Controller 1.3.0）。
+ * status ∈ ok/failed/unknown + reason（machine-readable）；checked_at 可能为
+ * 零值（0001-…）由调用方渲染为「—」。旧 Controller 404 → null。 */
+export interface WorkerHealthReport {
+  version: number;
+  runtime?: string;
+  member?: string;
+  configuration?: string;
+  status: string;
+  reason?: string;
+  checked_at?: string;
+  request_id?: string;
+}
+
+export async function fetchWorkerHealth(
+  name: string,
+): Promise<WorkerHealthReport | null> {
+  try {
+    const r = (await controllerRequest(
+      "GET",
+      `workers/${encodeURIComponent(name)}/health`,
+    )) as unknown;
+    if (r && typeof r === "object" && "status" in (r as object)) {
+      return r as WorkerHealthReport;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export const probeWorkerHealth = (name: string) =>
+  controllerRequest(
+    "POST",
+    `/workers/${encodeURIComponent(name)}/health/probe`,
+    {},
+  ) as Promise<GatewayProbeResult>;
+
+export async function fetchManagerHealth(
+  name: string,
+): Promise<WorkerHealthReport | null> {
+  try {
+    const r = (await controllerRequest(
+      "GET",
+      `managers/${encodeURIComponent(name)}/health`,
+    )) as unknown;
+    if (r && typeof r === "object" && "status" in (r as object)) {
+      return r as WorkerHealthReport;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export const probeManagerHealth = (name: string) =>
+  controllerRequest(
+    "POST",
+    `/managers/${encodeURIComponent(name)}/health/probe`,
+    {},
+  ) as Promise<GatewayProbeResult>;

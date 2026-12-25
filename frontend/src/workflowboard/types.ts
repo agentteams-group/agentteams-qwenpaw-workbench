@@ -2,6 +2,7 @@
 // 逐字自 components/WorkflowBoard.tsx 搬移（仅加 `export`）。
 
 import type { WorkflowEvent } from "../api";
+import type { TaskBoardFilter } from "./filter";
 
 export interface WorkflowBoardProps {
   events: WorkflowEvent[]; // 由父组件通过 api.ts fetchWorkflowEvents 获取
@@ -22,6 +23,10 @@ export interface WorkflowBoardProps {
   onTopoRunChange?: (runId: string) => void;
   /** P0 人工介入闭环：干预操作「去房间」深链（父组件=聊天 tab 开房间）。 */
   onGotoRoom?: (roomId: string, eventId?: string) => void;
+  /** 语音导航（#425）：任务看板筛选（状态/负责人/关键词）——受控；未传=无筛选。 */
+  taskFilter?: TaskBoardFilter | null;
+  /** 语音导航（#425）：看板内「清除筛选」/逐 chip 清除回写；未传=组件内自持。 */
+  onTaskFilterChange?: (next: TaskBoardFilter | null) => void;
 }
 
 /** 10/26：工作流只留看板/拓扑两视图——list/card 退役；

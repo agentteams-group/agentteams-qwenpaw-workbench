@@ -14,6 +14,8 @@ import {
   TrashIcon,
 } from "./icons";
 import { fetchRoomInfo, type RoomInfo, type RoomInfoMember } from "../api";
+import type { TaskRoomArchiveAction } from "../api/domains/taskRoomArchive";
+import { TaskRoomArchiveSection } from "./TaskRoomArchive";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
 import { copyText } from "../util";
@@ -51,6 +53,9 @@ interface RoomInfoDrawerProps {
   onToggleMute?: () => Promise<void> | void;
   /** 刷新信号：重命名完成后父侧 bump → 本 Drawer 重拉房间信息。 */
   refreshTick?: number;
+  /** 任务房归档动作成功（归档/删除 → 父侧关闭当前房间并刷新列表；
+   * 取消归档 → 刷新列表）。 */
+  onRoomArchived?: (action: TaskRoomArchiveAction) => void;
 }
 
 export default function RoomInfoDrawer(props: RoomInfoDrawerProps) {
@@ -64,6 +69,7 @@ export default function RoomInfoDrawer(props: RoomInfoDrawerProps) {
     muted = false,
     onToggleMute,
     refreshTick,
+    onRoomArchived,
   } = props;
   const t = useThemeColors();
   const tr = useT();
@@ -269,6 +275,15 @@ export default function RoomInfoDrawer(props: RoomInfoDrawerProps) {
               </div>
             </div>
           ) : null}
+
+          {/* 任务房归档（AgentTeams 1.3.1 /task-rooms/*，Dashboard #427）：
+              非任务房 / 旧 Controller → 组件自身不渲染；归档/删除/取消归档
+              能力只认 Controller 回传的 can_archive / can_delete。 */}
+          <TaskRoomArchiveSection
+            roomId={roomId}
+            roomName={name}
+            onChanged={onRoomArchived}
+          />
 
           {/* 主题（空显 —）。 */}
           <div style={{ display: "flex", gap: 8 }}>

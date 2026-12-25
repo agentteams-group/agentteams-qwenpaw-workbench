@@ -45,8 +45,13 @@ export interface ThemeColors {
    * 亮色档=现状硬编码值（观感不变）；暗色档取更亮一档。 */
   ok: string;
   /** 失败语义色（工具 ❌、错误详情、任务异常）。
-   * 亮色档=现状硬编码值（观感不变）；暗色档取更亮一档。 */
+   * 亮色档=antd red-6 #cf1322（原硬编码红；对白底 5.57:1、卡片底 5.39:1）；
+   * 暗色档取更亮一档 #f87171（对 #141414 6.66:1、cardBg 5.89:1）——两档小字均 ≥4.5:1。 */
   fail: string;
+  /** 警告语义色（未设 Team Admin、持续模式受阻、重新执行待核对、预览警示）。
+   * 亮色档=antd orange-8（原硬编码 #fa8c16 对白底仅 2.38:1，小字不达标）；
+   * 暗色档=金橙 #faad14（与 RoomChatComposer 待回复态同档）。 */
+  warn: string;
 }
 
 const LIGHT: ThemeColors = {
@@ -65,7 +70,10 @@ const LIGHT: ThemeColors = {
   toolBg: "rgba(0,0,0,0.03)",
   accentBg: "color-mix(in srgb, var(--app-accent, #FF7F16) 10%, transparent)",
   ok: "#30a46c",
-  fail: "#e5484d",
+  fail: "#cf1322",
+  // 亮色警告：对 #ffffff 5.43:1、对卡片底(白 72% 叠米白 ≈#fcfbfa) 5.25:1、
+  // 对 antd warning 浅底 #fffbe6 5.22:1、对 toolBg(#f7f7f7) 5.07:1——均 ≥4.5:1。
+  warn: "#ad4e00",
 };
 
 const DARK: ThemeColors = {
@@ -88,6 +96,9 @@ const DARK: ThemeColors = {
   // toolBg(叠后≈#222) 9.1:1 / 5.8:1——均 ≥4.5:1。
   ok: "#4ade80",
   fail: "#f87171",
+  // 暗色警告：对 #141414 9.70:1、对 cardBg(白 5% 叠黑 ≈#202020) 8.58:1、
+  // 对 toolBg(白 6% 叠黑 ≈#222222) 8.37:1、对 popoverBg #2a2a2a 7.55:1——均 ≥4.5:1。
+  warn: "#faad14",
 };
 
 /** 读取宿主主题（host.useTheme，插件组件内调用）。

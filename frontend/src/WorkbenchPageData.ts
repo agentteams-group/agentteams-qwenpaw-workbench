@@ -34,13 +34,47 @@ import { useT } from "./i18n";
 import { usePoller } from "./usePoller";
 import { sameSnapshot, useCachedPolling } from "./hooks/useCachedPolling";
 import { usePendingStore } from "./pending/store";
-import { attentionPendingKind, detectMultiSelect } from "./pending/parse";
+import {
+  attentionPendingKind,
+  detectMultiSelect,
+  roomMessageShadowIds,
+} from "./pending/parse";
 import type { PendingItem } from "./pending/types";
+import {
+  clearOriginals,
+  currentOriginalsSession,
+  setOriginalsSession,
+} from "./lib/mediaOriginals";
+import {
+  createControllerAuthSync,
+  type ControllerAuthSync,
+} from "./lib/controllerAuthSync";
+import {
+  controllerAuthScope,
+  readCachedControllerAuth,
+} from "./lib/controllerAuthCache";
+import { ADMIN_RETRY_DELAYS, retryDelayFor } from "./lib/retryBackoff";
 
 const host = window.QwenPaw.host;
 const React = host.React;
 const antd = host.antd;
 const { message } = antd;
+
+/**
+ * 同步媒体原文件缓存的账号维度（#407）：账号 = config.matrix.user_id。
+ * 登录 / 导入配置 / 改配置后 refreshConfig 都会回到这里；账号变化 → 撤销
+ * 旧账号的原文件缓存（避免换号后旧附件占盘，新账号用新 key 天然隔离）。
+ * 取不到 user_id → 传空串停用缓存（fail-open：不猜账号、不把新账号附件
+ * 写进旧账号键）。
+ */
+function applyOriginalsAccount(
+  payload: WorkbenchConfig | null | undefined,
+): void {
+  const next = String(payload?.matrix?.user_id || "").trim();
+  const previous = currentOriginalsSession();
+  if (previous && previous !== next) void clearOriginals(previous);
+  setOriginalsSession(next);
+}
 
 export interface WorkbenchPageDataCtx {
   activeRoom: TeamRoom | null;
@@ -61,6 +95,8 @@ export interface WorkbenchPageDataCtx {
   setWorkerTree: React.Dispatch<React.SetStateAction<WorkerTreeTeam[]>>;
   setTreeSource: (v: string) => void;
   setSpawnLoading: (v: boolean) => void;
+  /** 管理（team）tab 是否激活；spawns 预取仅在管理页需要时触发。 */
+  manageActiveRef: React.MutableRefObject<boolean>;
   tab: string;
   messages: RoomMessage[];
   setWorkflowEvents: React.Dispatch<React.SetStateAction<WorkflowEvent[]>>;
@@ -78,7 +114,7 @@ export interface WorkbenchPageDataCtx {
 }
 
 export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
-  const { activeRoom, config, setConfig, configRef, configLoadState, setConfigLoadState, setAuthStatus, setMatrixNoneDismissed, setRooms, setRoomsLoading, setInvites, setMutedRooms, setActiveRoom, initialUi, refreshMessages, setWorkerTree, setTreeSource, setSpawnLoading, tab, messages, setWorkflowEvents, setWorkflowLoading, setWorkflowSource, setWorkflowFailReason, setWorkflowFailDetail, setAdminData, setAdminLoading, setAdminFailCount, setSelectedRunId, setTabState, writeUiState, tr } = ctx;
+  const { activeRoom, config, setConfig, configRef, configLoadState, setConfigLoadState, setAuthStatus, setMatrixNoneDismissed, setRooms, setRoomsLoading, setInvites, setMutedRooms, setActiveRoom, initialUi, refreshMessages, setWorkerTree, setTreeSource, setSpawnLoading, manageActiveRef, tab, messages, setWorkflowEvents, setWorkflowLoading, setWorkflowSource, setWorkflowFailReason, setWorkflowFailDetail, setAdminData, setAdminLoading, setAdminFailCount, setSelectedRunId, setTabState, writeUiState, tr } = ctx;
 
   // P0 人工介入闭环：attention / workflow 两个取数面同步喂 pending store
   // （顶栏 banner / 通知中心「待处理」/ 系统通知统一口径）。actions 走
@@ -130,6 +166,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
       for (let attempt = 0; attempt <= backoffs.length; attempt++) {
         try {
           const payload = await requestJson("/agentteams-proxy/config");
+          applyOriginalsAccount(payload as WorkbenchConfig);
           if (attempt > 0) {
             // eslint-disable-next-line no-console
             console.info(
@@ -171,6 +208,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
           if (configRef.current !== null) return;
           try {
             const payload = await requestJson("/agentteams-proxy/config");
+            applyOriginalsAccount(payload as WorkbenchConfig);
             configRef.current === null
               ? setConfig(payload as WorkbenchConfig)
               : React.startTransition(() =>
@@ -261,6 +299,11 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // 30s tick 重叠双拉）；树首帧不再被 spawn 拖累。
   const spawnsInFlightRef = React.useRef(false);
   const loadSpawns = React.useCallback(async () => {
+    // spawns 只服务管理页（团队子会话徽标，TeamSection countSpawnNodes）：
+    // 旧行为是挂载 + 任意 tab 切换都无条件打 20 路 /worker-spawns（首屏
+    // 风暴）。现仅在管理页激活时拉；切到管理页时 tab effect 会以 silent
+    // refreshTree 补载一次，不丢数据。
+    if (!manageActiveRef.current) return;
     if (spawnsInFlightRef.current) return;
     spawnsInFlightRef.current = true;
     try {
@@ -285,10 +328,10 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
     } finally {
       spawnsInFlightRef.current = false;
     }
-  }, []);
+  }, [manageActiveRef]);
 
   const refreshTree = React.useCallback(
-    async (silent = false, force?: boolean) => {
+    async (silent = false, force?: boolean): Promise<boolean> => {
       const useForce = force ?? !silent;
       if (!silent) setSpawnLoading(true);
       try {
@@ -313,8 +356,13 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
           });
         });
         void loadSpawns();
+        return true;
       } catch (e) {
         if (!silent) message.error(e instanceof Error ? e.message : tr("获取团队结构失败"));
+        // 失败上报（task-18）：返回 false 供 ManagePage 的 usePoller 计失败并
+        // 退避（旧实现内部 catch 后 resolve void，失败恒被当成功）；静默轮询
+        // 仍不弹错（保留旧语义），手动刷新保持 message.error。
+        return false;
       } finally {
         if (!silent) setSpawnLoading(false);
       }
@@ -340,8 +388,9 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // 必新对象，登录态却几乎不变，无条件 set 会让 3400 行本组件每 30s
   // 空转重渲一次。
   const authPollerFn = React.useCallback(async () => {
+    // fetchAuthStatus 失败原样抛 → usePoller 计失败并退避；不 setState =
+    // 保留旧横幅（不因瞬时抖动闪变）。成功才走值门更新。
     const s = await fetchAuthStatus();
-    if (!s) return; // 取数失败保旧值（横幅状态不因瞬时抖动闪变）
     setAuthStatus((prev) => {
       const same =
         prev !== null &&
@@ -483,30 +532,45 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   );
 
   // Controller 双认证能力（#1573+ Matrix L1 vs 旧版管理员 token）：
-  // 登录/配置就绪后各探测一次；loading 期回退旧的「显式 token」判定，
-  // 避免面板先隐藏再出现（不闪 token 框也是同一原则）。
+  // 乐观 SWR + 短退避重试 + 60s 低频刷新（见 lib/controllerAuthSync.ts）。
+  // config ready 时先恢复上次能力（L1 项秒出）再后台重探；unreachable 保留
+  // 旧有效能力并按 2s→4s→8s→15s 重试（不再一次瞬时失败把 L1 隐藏 30s）。
   const [controllerAuth, setControllerAuth] =
     React.useState<ControllerAuthStatus | null>(null);
-  const refreshControllerAuth = React.useCallback(async () => {
-    try {
-      const status = await fetchControllerAuth();
-      setControllerAuth(status);
-      return status;
-    } catch {
-      // 连接器重载窗口/端点暂不可用：保旧值（不把未知当 none）。
-      return null;
-    }
+  const authSyncRef = React.useRef<ControllerAuthSync | null>(null);
+  React.useEffect(() => {
+    const sync = createControllerAuthSync({
+      probe: async () => {
+        try {
+          return await fetchControllerAuth();
+        } catch {
+          // 连接器重载窗口/端点暂不可用：按本次探测失败处理（保留旧值 + 重试）。
+          return null;
+        }
+      },
+      getConfig: () => configRef.current,
+      onUpdate: (status) => setControllerAuth(status),
+    });
+    authSyncRef.current = sync;
+    return () => {
+      sync.stop();
+      if (authSyncRef.current === sync) authSyncRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // 立即重探（手动「刷新」/ token 验证成功）——恢复缓存 + 探测（失败自动重试）。
+  const refreshControllerAuth = React.useCallback(() => {
+    authSyncRef.current?.kick();
   }, []);
   React.useEffect(() => {
     if (configLoadState !== "ready") return;
-    void refreshControllerAuth();
+    authSyncRef.current?.kick();
     // config_rev 变化 = 保存/验证/登录落盘 → 能力可能翻转，重新探测。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     configLoadState,
     config?.matrix?.user_id,
     config?.config_rev,
-    refreshControllerAuth,
   ]);
 
   // 两个概念分开：hasControllerAuth = 有任何可用 Controller 凭证（L2/L3
@@ -515,6 +579,11 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
     ? controllerAuth.admin || controllerAuth.state === "matrix_scoped"
     : hasExplicitCtlToken;
   const isAdmin = controllerAuth ? controllerAuth.admin : hasExplicitCtlToken;
+  // 鉴权是否已有结论（ManagePage 深链/门控用）：config 就绪且能力已到或
+  // 显式 token 已配置。未定前不误踢深链、不误判为非 L1。
+  const authReady =
+    configLoadState === "ready" &&
+    (controllerAuth !== null || hasExplicitCtlToken);
 
   // attention 决策面（读聚合）——30s 静默轮询，hasControllerAuth 门控
   // （无任何 Controller 凭证时后端恒 502，轮询无意义）。badge/全局弹窗/P2「待
@@ -522,11 +591,14 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // 不清已渲染数据）；deployed=false（旧 controller）→ 无 badge 无入口
   // （诚实降级）。
   // P0 人工介入闭环：attention 面 → pending store（source=attention）。
-  // kind 与房间消息同一口径（attentionPendingKind：有 question=干预、
-  // 无=审批）——跨源去重/匹配一致。消失项：id 命中 answered_history
-  // = 已答（带答案记入）；否则过期。room_message 影子（同 taskId 同
-  // kind）expire——attention 项是规范源（有 options/expiresAt），
-  // 同一请求不双计。
+  // kind 与房间消息同一口径（attentionPendingKind：rawKind=approval 直接
+  // 判 approval；其余有 question=干预、无=审批）——跨源去重/匹配一致。
+  // 消失项：id 命中 answered_history
+  // = 已答（带答案记入）；否则过期。room_message 影子（同 taskId，
+  // 无论 kind）expire——attention 项是规范源（有 options/expiresAt），
+  // 同一请求不双计；room 影子 kind 来自问句/绑定启发式，验收文案变化
+  // 可能与 canonical 不一致，故不能要求同 kind 才对账（见
+  // roomMessageShadowIds）。
   const syncPendingAttention = React.useCallback(
     (payload: AttentionPayload) => {
       const store = pendingRef.current;
@@ -536,7 +608,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
         if (it.resolved || it.answered_locally) continue;
         const taskId = String(it.task_id || "");
         if (!taskId) continue;
-        const kind = attentionPendingKind(it.question);
+        const kind = attentionPendingKind(it.question, it.submissionId, it.kind);
         live.push({
           id: `${taskId}:${it.kind || "other"}:${it.attempt ?? 1}`,
           source: "attention",
@@ -547,6 +619,10 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
           question: it.question || undefined,
           options: (it.options || []).map((o) => ({ id: o.id, label: o.label })),
           multiSelect: detectMultiSelect(it.question),
+          submissionId:
+            typeof it.submissionId === "string" && it.submissionId
+              ? it.submissionId
+              : undefined,
           expiresAt: it.expires_at
             ? Date.parse(it.expires_at) || undefined
             : undefined,
@@ -556,18 +632,12 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
         });
       }
       store.upsertMany(live);
-      // room_message 影子去重（同一任务请求已由 attention 项承载）。
-      const liveByTask = new Map<string, PendingItem["kind"]>();
-      for (const p of live) if (p.taskId) liveByTask.set(p.taskId, p.kind);
-      const shadows = store.items
-        .filter(
-          (p) =>
-            p.source === "room_message" &&
-            (p.kind === "intervention" || p.kind === "approval") &&
-            p.taskId != null &&
-            liveByTask.get(p.taskId) === p.kind,
-        )
-        .map((p) => p.id);
+      // room_message 影子去重（同一任务请求已由 attention 项承载——无论
+      // kind；防文案变化造成 room 项误判为 intervention 并与 API approval
+      // 双计）。
+      const liveTaskIds = new Set<string>();
+      for (const p of live) if (p.taskId) liveTaskIds.add(p.taskId);
+      const shadows = roomMessageShadowIds(store.items, liveTaskIds);
       if (shadows.length > 0) store.expire(shadows);
       // 消失的 attention 项（已答 / 过期 / 被清理）。
       const liveIds = new Set(live.map((p) => p.id));
@@ -608,6 +678,25 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
     onFetched: (payload) => { if (payload) syncPendingAttention(payload); },
   });
 
+  // ── admin 数据（L1 全量）取数：fresh + 预取 + 失败自动重试 ──────────
+  const adminRetryTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const adminRetryAttemptRef = React.useRef(0);
+  const adminPrefetchRef = React.useRef<{
+    scope: string;
+    at: number;
+    data: AdminData;
+  } | null>(null);
+  const adminRefreshRef = React.useRef<
+    (silent?: boolean, strong?: boolean) => Promise<boolean>
+  >(async () => true);
+  // 预取作用域 = 账号 + Controller 地址 + config_rev（配置/账号变了旧预取作废）。
+  const adminWarmKey = `${controllerAuthScope(config)}|${config?.config_rev || ""}`;
+  const adminWarmKeyRef = React.useRef(adminWarmKey);
+  adminWarmKeyRef.current = adminWarmKey;
+  const hasAdminWarmIdentity = Boolean(
+    config?.matrix?.user_id || hasExplicitCtlToken,
+  );
+
   // L1 admin view: only when the caller is admin (Matrix L1 or a Controller
   // admin token — the capability endpoint decides).
   // strong（#1407 写后立即读）：CRD 保存/团队设置提交后调用方传
@@ -615,27 +704,86 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // 是否真强一致由 X-Consistency 响应头判定记入 tracker（普通轮询
   // 不带、不更新标记）。
   const refreshAdmin = React.useCallback(
-    async (silent = false, strong = false) => {
-      if (!isAdmin) return;
-      if (!silent) setAdminLoading(true);
+    async (silent = false, strong = false): Promise<boolean> => {
+      // 非 admin（L2/L3）不取管理数据 = 本轮成功（不参与轮询失败退避）。
+      if (!isAdmin) return true;
+      if (!silent) {
+        setAdminLoading(true);
+        // 手动刷新：清待执行的自动重试并重新计次（本次失败会重新排程）。
+        if (adminRetryTimerRef.current !== null) {
+          clearTimeout(adminRetryTimerRef.current);
+          adminRetryTimerRef.current = null;
+        }
+        adminRetryAttemptRef.current = 0;
+      }
       try {
-        const data = await fetchAdminData(
-          strong ? { strong: true } : { lru: true },
-        );
+        // 预取（config ready 时与鉴权探测并行）刚落地的结果直接复用——避免
+        // 鉴权到达后再串行等一轮 admin 四端点（~0.9s）。strong（写后强读）
+        // 绝不复用预取。
+        const pre = adminPrefetchRef.current;
+        const usePre =
+          !strong &&
+          !!pre &&
+          pre.scope === adminWarmKeyRef.current &&
+          Date.now() - pre.at <= 5000;
+        let data: AdminData;
+        if (usePre && pre) {
+          data = pre.data;
+          adminPrefetchRef.current = null;
+        } else {
+          adminPrefetchRef.current = null;
+          // 场景分流（审计 F6）：
+          // - strong（写后立即读）：4 腿 consistency=strong 强制回源；
+          // - manual（silent=false，手动刷新/登录）：fresh 绕 LRU+TTL 取最新
+          //   并同步 LRU（下拉选项即时更新）；
+          // - background（silent=true：切 tab/30s 轮询）：走 cachedFetch
+          //   30s TTL+SWR——TTL 内零请求，过期先回旧值再条件复验
+          //   （If-None-Match/304），不再每轮 5 路无差别强拉。
+          data = await fetchAdminData(
+            strong ? { strong: true } : silent ? undefined : { fresh: true },
+          );
+        }
+        if (adminRetryTimerRef.current !== null) {
+          clearTimeout(adminRetryTimerRef.current);
+          adminRetryTimerRef.current = null;
+        }
+        adminRetryAttemptRef.current = 0;
         // 数据波 setState 转 transition。
         React.startTransition(() => {
           setAdminFailCount(0);
           setAdminData((prev) => (prev && sameSnapshot(prev, data) ? prev : data));
         });
+        return true;
       } catch (e) {
         setAdminFailCount((n) => n + 1);
         if (!silent) message.error(e instanceof Error ? e.message : tr("获取管理视图失败"));
+        // 初始/轮询失败自动重试（2s→3s→5s→8s→15s，最多 5 次）：不再等 30s
+        // 轮询才恢复；成功/手动刷新/30s 轮询会重置或覆盖（isAdmin 降级时
+        // 下方的 effect 会清掉待执行重试）。
+        if (
+          adminRetryAttemptRef.current < ADMIN_RETRY_DELAYS.length &&
+          adminRetryTimerRef.current === null
+        ) {
+          const delay = retryDelayFor(
+            adminRetryAttemptRef.current,
+            ADMIN_RETRY_DELAYS,
+          );
+          adminRetryAttemptRef.current += 1;
+          adminRetryTimerRef.current = setTimeout(() => {
+            adminRetryTimerRef.current = null;
+            void adminRefreshRef.current(true, false);
+          }, delay);
+        }
+        // 失败上报（task-18）：返回 false 供 ManagePage 的 usePoller 计失败并
+        // 退避；上面的 2–15s 自动重试、adminFailCount 与手动刷新报错语义不变。
+        return false;
       } finally {
         if (!silent) setAdminLoading(false);
       }
     },
     [isAdmin],
   );
+  adminRefreshRef.current = refreshAdmin;
 
   // isAdmin false→true 翻转（config 异步就绪/能力探测晚于挂载）触发首次
   // admin 取数。此前该翻转无任何重触发——token 未就绪窗口内所有 admin
@@ -651,6 +799,62 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
     adminArmedRef.current = true;
     void refreshAdmin(true);
   }, [isAdmin, refreshAdmin]);
+
+  // admin 自动重试清理：isAdmin 落回 false（登出/降级）→ 清掉待执行重试；
+  // 组件卸载同理（避免卸载后 setState）。
+  React.useEffect(() => {
+    if (isAdmin) return;
+    if (adminRetryTimerRef.current !== null) {
+      clearTimeout(adminRetryTimerRef.current);
+      adminRetryTimerRef.current = null;
+    }
+    adminRetryAttemptRef.current = 0;
+  }, [isAdmin]);
+  React.useEffect(
+    () => () => {
+      if (adminRetryTimerRef.current !== null) {
+        clearTimeout(adminRetryTimerRef.current);
+        adminRetryTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
+  // 预取（并行化串行链）：config ready 且有身份（Matrix 登录或显式 token）
+  // 时提前 warm admin 四端点，与鉴权探测并行；鉴权到达后 refreshAdmin 直接
+  // 复用（见 refreshAdmin 的 pre 分支；在飞去重兜底并发重复）。
+  // L2 也会 warm，但结果只放 adminPrefetchRef / 请求缓存，**不会**在非 L1 时
+  // 写进 adminData（refreshAdmin 首行 if (!isAdmin) return）。
+  React.useEffect(() => {
+    if (configLoadState !== "ready" || !hasAdminWarmIdentity) return;
+    // 预热门（审计 F6）：只在「当前已确认 L1」或「上次能力快照为 L1」时
+    // warm。L2/L3 永远不会写 adminData（refreshAdmin 首行 if (!isAdmin)
+    // return），旧行为却给所有已登录身份 warm 5 路（L2 另加 4 路），纯浪费。
+    // 首次登录且无缓存的 L1：等能力探测 isAdmin 翻转后由 isAdmin effect
+    // 触发首拉；cachedFetch 在飞去重，与 warm 并发也只回源一轮。
+    const cachedAdmin =
+      readCachedControllerAuth(configRef.current)?.admin === true;
+    if (!isAdmin && !cachedAdmin) return;
+    adminPrefetchRef.current = null;
+    let alive = true;
+    void (async () => {
+      try {
+        const data = await fetchAdminData({ fresh: true });
+        if (!alive) return;
+        adminPrefetchRef.current = {
+          scope: adminWarmKeyRef.current,
+          at: Date.now(),
+          data,
+        };
+      } catch {
+        /* 预取失败静默：正式取数/自动重试兜底 */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [configLoadState, adminWarmKey, hasAdminWarmIdentity, isAdmin]);
 
   // 记忆 tab=models 但当前非管理员（config/能力已就绪）→ 回首页。
   // config ready 前不判——管理员配置异步窗口内 isAdmin 短暂为 false，
@@ -668,24 +872,40 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // 上一个账号的房间/树/管理数据，要等下一轮静默刷新（真机反馈：
   // 「点刷新看起来是刷新了，但团队管理和产物没有刷新」）。
   const onLoginSuccess = React.useCallback(() => {
+    // 切账号 = 媒体缓存换账号维度：先按旧账号撤销原文件缓存并停用缓存键
+    // （新 config 就绪前不把新账号附件写进旧账号键）；refreshConfig 拿到
+    // 新 config.matrix.user_id 后再激活。
+    void clearOriginals(currentOriginalsSession() || "");
+    setOriginalsSession("");
     setRooms([]);
     setWorkerTree([]);
     setTreeSource("");
     setAdminData(null);
+    adminPrefetchRef.current = null;
+    if (adminRetryTimerRef.current !== null) {
+      clearTimeout(adminRetryTimerRef.current);
+      adminRetryTimerRef.current = null;
+    }
+    adminRetryAttemptRef.current = 0;
     setWorkflowEvents([]);
     resetAttention();
     // 换账号：旧账号的待办/已裁决不带走（localStorage 也一并清）。
     pendingRef.current.clear();
     void refreshConfig();
     // 新 Matrix 身份 = 新的 Controller 能力（L1/L2/L3 可能翻转）——
-    // 登录后立即重探，门控/弹窗据此更新。
+    // 清旧账号能力缓存 + 立即重探，门控/弹窗据此更新。
+    authSyncRef.current?.reset();
     void refreshControllerAuth();
     void refreshRooms();
     void refreshTree();
-    void refreshAdmin();
+    // admin 数据等鉴权态落定后再取：reset 后 isAdmin 会先降级/翻转，此处
+    // 延迟到下一拍用新的 isAdmin 判定（L1→L2 切换时不会把 scoped 数据当
+    // adminData 写入；显式 token 模式下 isAdmin 保持 true 仍会补取）。
+    // 与 isAdmin 翻转 effect 并发时由 fetchAdminData 在飞去重合并。
+    setTimeout(() => void adminRefreshRef.current(), 0);
     void refreshWorkflow();
     void refreshAttention(true);
-  }, [refreshConfig, refreshControllerAuth, refreshRooms, refreshTree, refreshAdmin, refreshWorkflow, refreshAttention, resetAttention]);
+  }, [refreshConfig, refreshControllerAuth, refreshRooms, refreshTree, refreshWorkflow, refreshAttention, resetAttention]);
   return {
     dismissMatrixNone,
     handleOpenProject,
@@ -697,6 +917,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
     refreshControllerAuth,
     hasControllerAuth,
     isAdmin,
+    authReady,
     refreshAdmin,
     attention,
     refreshAttention,

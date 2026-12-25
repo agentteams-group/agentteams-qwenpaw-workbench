@@ -35,6 +35,11 @@ import { useWbViewport } from "../WbViewportContext";
 import FieldLabel from "./FieldLabel";
 import { WorkerRowSelects } from "./WorkerRowSelects";
 import type { CfgBatchModel, TeamCfgForm, TrFn, WorkerRow } from "./types";
+import {
+  draftAdminMxid,
+  teamAdminName,
+  teamAdminOptions,
+} from "./teamAdmin";
 
 const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;
@@ -65,6 +70,12 @@ interface CrdCfgModalProps {
   doCfg: () => void | Promise<void>;
   /** 在服 Workers（成员行换人时取现值模型做基线）。 */
   workers: AdminData["workers"];
+  /** 员工列表（Team Admin 下拉候选；与人员管理同一份 admin.humans）。 */
+  humans?: AdminData["humans"];
+  /** 是否可编辑 Team Admin（缺省 true；非 L1 调用方传 false = 只读展示）。 */
+  canEditAdmin?: boolean;
+  /** Team Admin 保存基线（打开时 team.admin.name；缺省回退 cfgTeam.admin）。 */
+  adminBase?: string;
   workerNames: string[];
   modelOptions: { value: string }[];
   modelCandidates: string[];
@@ -246,6 +257,15 @@ export interface CrdCfgFormProps {
   cfgBatchWorkerCount: number;
   /** 在服 Workers（成员行换人时取现值模型做基线）。 */
   workers: AdminData["workers"];
+  /** 员工列表（Team Admin 下拉候选 + 查 MXID；与人员管理同一份
+   * admin.humans）。 */
+  humans: AdminData["humans"];
+  /** 是否可编辑 Team Admin（缺省 true；「团队设置」按 L1 传 canControl，
+   * 非 L1 只读展示，避免提交必然被 Controller 拒绝的写）。 */
+  canEditAdmin?: boolean;
+  /** Team Admin 保存基线（useTeamCrd.adminBase；缺省回退 team.admin.name
+   * ——「未保存」标记与 doCfg 的 diff 基线同源）。 */
+  adminBase?: string;
   workerNames: string[];
   modelOptions: { value: string }[];
   modelCandidates: string[];
@@ -274,6 +294,9 @@ export function CrdCfgForm({
   cfgBatchLeaderCount,
   cfgBatchWorkerCount,
   workers,
+  humans,
+  canEditAdmin = true,
+  adminBase,
   workerNames,
   modelOptions,
   modelCandidates,
@@ -372,6 +395,26 @@ export function CrdCfgForm({
 
   // 窄屏（<800 与聊天单栏同判据）：批量画笔网格单列、摘要/输入不钉死宽度。
   const { narrow } = useWbViewport();
+  // Team Admin 展示/编辑态（纯逻辑见 ./teamAdmin.ts）：
+  // - 草稿名 = cfg.admin（空 = 未设置）；
+  // - MXID：humans 里查到 → Human.matrixUserID；否则当前团队 admin 名时
+  //   回退 Team.admin.matrixUserId；都没有 → 只显示名字；
+  // - changed = 草稿名 ≠ 团队当前 admin.name（未保存标记）。
+  const adminName = (cfg.admin || "").trim();
+  const adminMxid = draftAdminMxid(cfgTeam, adminName, humans);
+  const adminChanged = adminName !== (adminBase ?? teamAdminName(cfgTeam));
+  const adminSummary = adminName ? (
+    <span style={{ color: t.textSecondary }}>
+      {adminMxid
+        ? tr("当前团队管理员：{name}（{mxid}）", {
+            name: adminName,
+            mxid: adminMxid,
+          })
+        : tr("当前团队管理员：{name}", { name: adminName })}
+    </span>
+  ) : (
+    <span style={{ color: t.warn }}>{tr("未设置 Team Admin")}</span>
+  );
   // 分区头几何：minHeight 48 + 整行可点（rc-collapse header 本身就是
   // role=button 行）；段间用 1px 分隔线代替 Card 边框/阴影（ghost 风格）。
   const sectionHead = (i: number): ReactNS.CSSProperties => ({
@@ -417,6 +460,66 @@ export function CrdCfgForm({
             styles: { header: sectionHead(0), body: sectionBody },
             children: (
               <div style={{ display: "grid", gap: 8 }}>
+                {/* Team Admin（Team.spec.admin）：Leader 只接受团队管理员
+                    私聊。可编辑（L1）= 下拉选人类 + 可清空；只读（非 L1）=
+                    仅展示，不渲染下拉。与人员管理「访问与权限」的
+                    permissionLevel/accessibleTeams 是两套概念。 */}
+                <FieldLabel>{tr("团队管理员（Team Admin）")}</FieldLabel>
+                {canEditAdmin ? (
+                  <div
+                    style={{
+                      display: "grid",
+                      gap: 6,
+                      width: "100%",
+                      maxWidth: narrow ? "100%" : 420,
+                    }}
+                  >
+                    <antd.Select
+                      showSearch
+                      allowClear
+                      optionFilterProp="label"
+                      aria-label={tr("团队管理员（Team Admin）")}
+                      placeholder={tr("未设置（Leader 仅接受团队管理员私聊）")}
+                      value={adminName || undefined}
+                      options={teamAdminOptions(humans)}
+                      disabled={cfgBusy}
+                      onChange={(v: string | undefined) =>
+                        setCfg((c) => ({ ...c, admin: v || "" }))
+                      }
+                      style={{ width: "100%" }}
+                    />
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                        flexWrap: "wrap",
+                        fontSize: 11,
+                      }}
+                    >
+                      {adminSummary}
+                      {adminChanged ? (
+                        <antd.Tag color="orange" style={{ marginInlineEnd: 0 }}>
+                          {tr("未保存")}
+                        </antd.Tag>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 11.5, display: "grid", gap: 4 }}>
+                    {adminSummary}
+                  </div>
+                )}
+                <div style={{ fontSize: 11, color: t.textSecondary }}>
+                  {tr(
+                    "Team Admin 是 Leader 私聊的人类负责人（仅团队管理员可对话），不同于「人员管理 → 访问与权限」里的权限级别 / 可访问团队。未设置时 Leader 可能不响应私聊。",
+                  )}
+                </div>
+                {!canEditAdmin ? (
+                  <div style={{ fontSize: 11, color: t.textSecondary }}>
+                    {tr("当前账号只读：仅管理员（L1）可设置团队管理员")}
+                  </div>
+                ) : null}
                 <FieldLabel>{tr("描述（留空 = 保持不变）")}</FieldLabel>
                 <antd.Input.TextArea
                   rows={2}
@@ -506,7 +609,7 @@ export function CrdCfgForm({
                 {(() => {
                   const e = findLlmTuningError(cfg.llm);
                   return e ? (
-                    <div style={{ fontSize: 11, color: "#e5484d" }}>
+                    <div style={{ fontSize: 11, color: t.fail }}>
                       {tr("{label}：{message}", { label: e.label, message: e.message })}
                     </div>
                   ) : null;
@@ -813,6 +916,9 @@ export default function CrdCfgModal({
   cfgBatchWorkerCount,
   doCfg,
   workers,
+  humans = [],
+  canEditAdmin = true,
+  adminBase,
   workerNames,
   modelOptions,
   modelCandidates,
@@ -870,6 +976,9 @@ export default function CrdCfgModal({
         cfgBatchLeaderCount={cfgBatchLeaderCount}
         cfgBatchWorkerCount={cfgBatchWorkerCount}
         workers={workers}
+        humans={humans}
+        canEditAdmin={canEditAdmin}
+        adminBase={adminBase}
         workerNames={workerNames}
         modelOptions={modelOptions}
         modelCandidates={modelCandidates}

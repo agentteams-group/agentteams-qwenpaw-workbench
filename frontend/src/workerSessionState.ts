@@ -195,15 +195,12 @@ export function useWorkerSessionStates(
 ): WorkerSessionStates {
   const React = window.QwenPaw.host.React;
   const [tick, setTick] = React.useState(0);
-  // 旧定时器 → usePoller（15s 老化 tick，
-  // !document.hidden 内置——页面隐藏时暂停 tick）。
-  usePoller({ fn: () => setTick((t) => t + 1), intervalMs: TICK_MS });
   // 15s tick 每轮产出**新引用**（byName/
   // byRoom/byMxid/workerMxids 全新对象）→ 下游 memo（RoomChat 等）每 15s
   // 被击穿一次——即使三态值一个都没变（空闲也全量重渲染）。值未变时复用
   // 上轮对象引用，值翻转才换新。
   const prevRef = React.useRef<WorkerSessionStates | null>(null);
-  return React.useMemo(() => {
+  const states = React.useMemo(() => {
     const now = Date.now();
     const rs = rooms || [];
     const byName: Record<string, WorkerSessionState> = {};
@@ -256,4 +253,16 @@ export function useWorkerSessionStates(
     prevRef.current = next;
     return next;
   }, [rooms, workerTree, workers, chatStatuses, tick]);
+  // 老化 tick 条件化（审计 F8）：只有存在 done 态（10min 窗口内可能老化
+  // 翻转）时才 15s 重派生；全员 idle/running 的稳态不 tick → 根组件不再
+  // 每 15s 无意义整根重渲。新数据使某 Worker 进入 done 时 active 假→真，
+  // usePoller 立即 poke 补拍（窗口边界不丢）。!document.hidden 仍由
+  // usePoller 内置。
+  const hasDone = Object.values(states.byName).some((s) => s === "done");
+  usePoller({
+    fn: () => setTick((t) => t + 1),
+    intervalMs: TICK_MS,
+    active: hasDone,
+  });
+  return states;
 }

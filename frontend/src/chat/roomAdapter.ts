@@ -54,6 +54,7 @@ export function roomMessagesToIR(messages: RoomMessage[]): ChatMessage[] {
       ...(m.runBlocks && m.runBlocks.length > 0
         ? { runBlocks: m.runBlocks }
         : {}),
+      ...(m.taskArtifact ? { taskArtifact: m.taskArtifact } : {}),
       ...(m.pending ? { pending: true } : {}),
     });
   }

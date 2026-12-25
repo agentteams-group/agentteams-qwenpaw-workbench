@@ -3,7 +3,8 @@
 // import type，strip-types 擦除后不加载 humanFiles 实体），不碰 UI、不进
 // vitest 面（文件名不带 .vitest.）。
 // 直跑：node --experimental-strip-types frontend/tests/files-v3-4.test.ts
-//（node:assert/strict）。
+//（node:assert/strict；末尾 FilesSection(.tsx) 列分档断言经 esbuild 现场打包，
+// 同 files-v3-3：node strip-types 本身不加载 TSX / 资源 import）。
 //
 // 覆盖（任务书 ≥8 条）：
 // ① parseFilesView 三态："tree"→tree；"list"→list；空/缺省→list；
@@ -20,7 +21,9 @@
 // ⑫ 源码接线断言：FilesSection 含 filesView === "grid" 分支 + gridMinCols
 //    接线 + 网格模板字面量 + 「网格」分段按钮文案 + 缩略图懒加载接线。
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { buildSync } from "esbuild";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -187,15 +190,44 @@ console.log("files-v3-4: all assertions passed");
       },
     },
   };
-  const { fileTypeLabel, columnsFor, listGrid } = await import("../src/manage/FilesSection.tsx");
-  assert.equal(fileTypeLabel({ name: "a.PNG", type: "file", size: 1 }), "PNG");
-  assert.equal(fileTypeLabel({ name: "docs", type: "dir" }), "文件夹");
-  // 轨道数 = 列数（显式列，无隐式 auto 轨）；操作轨 152px 含 3 个触控按钮。
-  assert.equal(listGrid(["name", "size", "type", "modified", "actions"]), "minmax(0, 1fr) 72px 84px 120px 152px");
-  assert.equal(listGrid(["select", "name", "more"]), "44px minmax(0, 1fr) 44px");
-  // 列分档按**列表列宽**：≥900 全列 / <900 收「修改」/ <700 只留名称 + 更多。
-  assert.equal(columnsFor(950, false).showUpdatedAt, true);
-  assert.equal(columnsFor(680, false).showUpdatedAt, false);
-  assert.equal(columnsFor(680, false).compactActions, true);
-  assert.equal(columnsFor(950, false).compactActions, false);
+  // FilesSection 是 .tsx：node --experimental-strip-types 不加载 TSX（ERR_UNKNOWN_
+  // FILE_EXTENSION），且其 import 图含 .svg/.webp 资源 → 与 files-v3-3 同法用
+  // esbuild 现场打包成 ESM 再 import（仅资源 loader 内联，不改任何断言；只取 3 个
+  // 纯函数，不渲染组件）。
+  const tmp = mkdtempSync(path.join(tmpdir(), "files-v3-4-"));
+  try {
+    const entry = path.join(tmp, "entry.mts");
+    writeFileSync(
+      entry,
+      `export { fileTypeLabel, columnsFor, listGrid } from ${JSON.stringify(
+        path.join(here, "..", "src", "manage", "FilesSection.tsx"),
+      )};\n`,
+    );
+    buildSync({
+      entryPoints: [entry],
+      bundle: true,
+      format: "esm",
+      platform: "node",
+      jsx: "transform",
+      loader: { ".svg": "text", ".webp": "dataurl" },
+      outfile: path.join(tmp, "bundle.mjs"),
+    });
+    const { fileTypeLabel, columnsFor, listGrid } = (await import(
+      path.join(tmp, "bundle.mjs")
+    )) as typeof import("../src/manage/FilesSection.tsx");
+    assert.equal(fileTypeLabel({ name: "a.PNG", type: "file", size: 1 }), "PNG");
+    // 目录判定按 HumanFileEntry 契约：type === "directory"（旧断言用 "dir" 与
+    // isEntryDir 实际口径不符，属陈旧 fixture；非源码行为变化）。
+    assert.equal(fileTypeLabel({ name: "docs", type: "directory" }), "文件夹");
+    // 轨道数 = 列数（显式列，无隐式 auto 轨）；操作轨 152px 含 3 个触控按钮。
+    assert.equal(listGrid(["name", "size", "type", "modified", "actions"]), "minmax(0, 1fr) 72px 84px 120px 152px");
+    assert.equal(listGrid(["select", "name", "more"]), "44px minmax(0, 1fr) 44px");
+    // 列分档按**列表列宽**：≥900 全列 / <900 收「修改」/ <700 只留名称 + 更多。
+    assert.equal(columnsFor(950, false).showUpdatedAt, true);
+    assert.equal(columnsFor(680, false).showUpdatedAt, false);
+    assert.equal(columnsFor(680, false).compactActions, true);
+    assert.equal(columnsFor(950, false).compactActions, false);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 }

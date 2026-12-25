@@ -2,9 +2,22 @@
  * pathMove.ts — 文件区重命名 / 移动的纯模型 + 复制-删除编排。
  *
  * 控制器没有 move 端点：移动 = readFileSync(old) → writeFileSync(new)
- * → deleteFile(old)（先写后删；任一步失败保留原文件；删除失败时回滚已写入
- * 的新文件）。本文件不含 React / window 依赖，可 vitest 直测（deps 注入）。
+ * → 读回目标 SHA-256 校验 → deleteFile(old, digest)（#428：先校验后删；
+ * 校验失败保留原文件、不删源；删除失败时回滚已写入的新文件）。本文件
+ * 不含 React / window 依赖，可 vitest 直测（deps 注入）。
  */
+import { sha256Hex } from "../../lib/sha256";
+import { readBackMatches, removeEachWithDigest } from "../../lib/verifiedTransfer";
+import {
+  baseName,
+  isSubPath,
+  joinRelPath,
+  normalizeRelPath,
+  parentDir,
+} from "../../lib/relPath";
+
+// 原语从 lib/relPath 复用；对既有调用面保留同名 re-export。
+export { baseName, isSubPath, joinRelPath, parentDir };
 
 export type PathIssue = "absolute" | "dotdot" | "badchar";
 
@@ -28,7 +41,8 @@ export function validateRelPath(raw: string): ValidPath | InvalidPath {
   if (segs.some((seg) => seg === "." || seg === "..")) {
     return { ok: false, issue: "dotdot" };
   }
-  return { ok: true, path: segs.join("/") };
+  // 归一化与 join/parent/base/isSubPath 共用 lib/relPath 的唯一实现。
+  return { ok: true, path: normalizeRelPath(segs.join("/")) };
 }
 
 /** 单段名称校验（重命名输入框）：非空、不含 "/" "\\"、不是 "."/".."。 */
@@ -37,38 +51,6 @@ export function validateFileName(raw: string): ValidPath | InvalidPath {
   if (!s || s === "." || s === "..") return { ok: false, issue: "dotdot" };
   if (s.includes("/") || s.includes("\\")) return { ok: false, issue: "badchar" };
   return { ok: true, path: s };
-}
-
-/** 目录 + 名称 → 相对路径（任一段为空自动折叠）。 */
-export function joinRelPath(dir: string, name: string): string {
-  const a = String(dir ?? "").replace(/^\/+|\/+$/g, "");
-  const b = String(name ?? "").replace(/^\/+|\/+$/g, "");
-  if (!a) return b;
-  if (!b) return a;
-  return `${a}/${b}`;
-}
-
-/** 父目录（根目录 → ""）。 */
-export function parentDir(p: string): string {
-  const s = String(p ?? "").replace(/^\/+|\/+$/g, "");
-  const i = s.lastIndexOf("/");
-  return i < 0 ? "" : s.slice(0, i);
-}
-
-/** 末段名称。 */
-export function baseName(p: string): string {
-  const s = String(p ?? "").replace(/^\/+|\/+$/g, "");
-  const i = s.lastIndexOf("/");
-  return i < 0 ? s : s.slice(i + 1);
-}
-
-/** child 是否等于 parent 或位于 parent 之下（根目录 = 任意路径都在其下）。 */
-export function isSubPath(parent: string, child: string): boolean {
-  const a = String(parent ?? "").replace(/^\/+|\/+$/g, "");
-  const b = String(child ?? "").replace(/^\/+|\/+$/g, "");
-  if (!a) return true;
-  if (a === b) return true;
-  return b.startsWith(`${a}/`);
 }
 
 export type MoveIssue =
@@ -151,14 +133,15 @@ export function findExistingEntry(
 export interface MoveDeps {
   read(path: string): Promise<Blob>;
   write(path: string, blob: Blob): Promise<{ etag?: string }>;
-  remove(path: string): Promise<void>;
+  /** digest = X-File-SHA256（删除源/回滚目标时透传给 DELETE）。 */
+  remove(path: string, digest?: string): Promise<void>;
 }
 
 export type MoveStep = "copying" | "deleting" | "done";
 
 export interface MoveFailure {
   ok: false;
-  step: "read" | "write" | "delete" | "rollback";
+  step: "read" | "write" | "verify" | "delete" | "rollback";
   error: unknown;
   /** delete 失败后回滚删新文件是否成功（write 前失败恒 false）。 */
   rolledBack: boolean;
@@ -168,36 +151,84 @@ export interface MoveFailure {
 
 export type MoveResult = { ok: true; etag?: string } | MoveFailure;
 
-/** 执行移动：read → write（不带 If-Match，覆盖语义由调用方确认）→ remove。
- *  读/写失败：原文件未动，直接返回失败；
- *  删旧失败：删除刚写入的新文件回滚（保留原文件），返回 step="delete"；
- *  回滚也失败：step="rollback"（新文件残留 + 原文件仍在）。 */
-export async function runMove(
+export interface MoveBatchPlan {
+  from: string;
+  to: string;
+}
+
+export type MoveBatchResult =
+  | { ok: true; results: Array<{ from: string; to: string; etag?: string }> }
+  | (MoveFailure & { from: string; to: string });
+
+/** 执行一批移动（#428）：**所有**目标先读回 SHA-256 校验通过，再逐个带
+ *  摘要删源。校验阶段任一失败 → 原件全部保留、不发送任何 DELETE；
+ *  删源失败 → 回滚该目标（原文件保留），之前的源已删（无法回滚，失败
+ *  诚实上报）。 */
+export async function runMoves(
   deps: MoveDeps,
-  plan: { from: string; to: string },
+  plans: readonly MoveBatchPlan[],
   opts?: { onStep?: (s: MoveStep) => void },
-): Promise<MoveResult> {
+): Promise<MoveBatchResult> {
+  if (plans.length === 0) return { ok: true, results: [] };
   opts?.onStep?.("copying");
-  let blob: Blob;
-  try {
-    blob = await deps.read(plan.from);
-  } catch (error) {
-    return { ok: false, step: "read", error, rolledBack: false };
-  }
-  let etag: string | undefined;
-  try {
-    const w = await deps.write(plan.to, blob);
-    etag = w?.etag;
-  } catch (error) {
-    return { ok: false, step: "write", error, rolledBack: false };
-  }
-  opts?.onStep?.("deleting");
-  try {
-    await deps.remove(plan.from);
-  } catch (deleteError) {
+  const verified: Array<{ from: string; to: string; hash: string; etag?: string }> = [];
+  for (const plan of plans) {
+    let blob: Blob;
     try {
-      await deps.remove(plan.to);
-      return { ok: false, step: "delete", error: deleteError, rolledBack: true };
+      blob = await deps.read(plan.from);
+    } catch (error) {
+      return { ok: false, step: "read", error, rolledBack: false, from: plan.from, to: plan.to };
+    }
+    let hash: string;
+    try {
+      hash = await sha256Hex(blob);
+    } catch (error) {
+      return { ok: false, step: "verify", error, rolledBack: false, from: plan.from, to: plan.to };
+    }
+    let etag: string | undefined;
+    try {
+      const w = await deps.write(plan.to, blob);
+      etag = w?.etag;
+    } catch (error) {
+      return { ok: false, step: "write", error, rolledBack: false, from: plan.from, to: plan.to };
+    }
+    // 读回目标并比对 SHA-256：失败绝不进入删源阶段。
+    const verifiedBack = await readBackMatches(
+      { read: (p) => deps.read(p), digest: sha256Hex },
+      plan.to,
+      hash,
+    );
+    if (!verifiedBack) {
+      return {
+        ok: false,
+        step: "verify",
+        error: new Error("目标文件校验失败，原文件已保留"),
+        rolledBack: false,
+        from: plan.from,
+        to: plan.to,
+      };
+    }
+    verified.push({ from: plan.from, to: plan.to, hash, etag });
+  }
+
+  opts?.onStep?.("deleting");
+  const removed = await removeEachWithDigest(verified, {
+    key: (item) => item.from,
+    digest: (item) => item.hash,
+    remove: (key, digest) => deps.remove(key, digest),
+  });
+  if (!removed.ok) {
+    const { item, error: deleteError } = removed;
+    try {
+      await deps.remove(item.to, item.hash);
+      return {
+        ok: false,
+        step: "delete",
+        error: deleteError,
+        rolledBack: true,
+        from: item.from,
+        to: item.to,
+      };
     } catch (rollbackError) {
       return {
         ok: false,
@@ -205,11 +236,38 @@ export async function runMove(
         error: rollbackError,
         rolledBack: false,
         deleteError,
+        from: item.from,
+        to: item.to,
       };
     }
   }
   opts?.onStep?.("done");
-  return { ok: true, etag };
+  return {
+    ok: true,
+    results: verified.map(({ from, to, etag }) => ({ from, to, etag })),
+  };
+}
+
+/** 执行单文件移动：read → write（不带 If-Match，覆盖语义由调用方确认）→
+ *  读回 SHA-256 校验 → remove（带摘要）。
+ *  读/写/校验失败：原文件未动，直接返回失败；
+ *  删旧失败：删除刚写入的新文件回滚（保留原文件），返回 step="delete"；
+ *  回滚也失败：step="rollback"（新文件残留 + 原文件仍在）。 */
+export async function runMove(
+  deps: MoveDeps,
+  plan: { from: string; to: string },
+  opts?: { onStep?: (s: MoveStep) => void },
+): Promise<MoveResult> {
+  const r = await runMoves(deps, [plan], opts);
+  if (r.ok) return { ok: true, etag: r.results[0]?.etag };
+  const failure: MoveFailure = {
+    ok: false,
+    step: r.step,
+    error: r.error,
+    rolledBack: r.rolledBack,
+  };
+  if (r.deleteError !== undefined) failure.deleteError = r.deleteError;
+  return failure;
 }
 
 // ── 目录移动：递归枚举文件（空目录 → 无可移动文件，直接跳过）──────────

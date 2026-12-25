@@ -35,6 +35,10 @@ export const attentionDict: Record<string, { en: string }> = {
   "答案将以当前登录身份（人类）发回任务房间": {
     en: "The answer is sent back to the task room as the logged-in human.",
   },
+  "该提交需在任务房的审批卡上批准或拒绝；文本答复不会生效。": {
+    en: "This submission must be approved or declined on the task-room approval card; a text reply has no effect.",
+  },
+  "去任务房审批": { en: "Open task room to approve" },
 
   // ── P2 聚合页 ──
   "回答": { en: "Answer" },

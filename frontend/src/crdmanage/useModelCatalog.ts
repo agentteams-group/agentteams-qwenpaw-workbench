@@ -142,6 +142,13 @@ export function useModelCatalog({ workers, tr }: UseModelCatalogArgs) {
   /** ：gateway alias 此前只在打开配置团队/新建 Worker 弹窗时拉
  * → 建队卡（常驻视图）模型下拉首开必平铺、无 alias 组。挂载即拉一次，
  * 三入口（建队卡行/新建 Worker 弹窗/配置团队行）开屏即有 alias 组。 */
+  // 注（管理页「选项刷新慢」评估）：本次提速只把 admin 四端点
+  // （humans/teams/workers/managers 下拉数据源）改成 fresh 刷新；这里的
+  // gateway providers/alias 走 120s 内存 LRU（stale-first：立即回旧值 +
+  // 后台再验证），页面 reload 时 LRU 为空仍会回源，不会拖慢「出现」；
+  // 仅在同一 SPA 会话内外部改了 Higress 配置时可能旧 ≤120s。不在此处
+  // force：避免管理页每次手动/30s 刷新都打 Higress Console，也避免把刷新
+  // 令牌从 ManagePage 透传到 CrdSection/TeamSettingsPane/本 hook 的多层改面。
   React.useEffect(() => {
     if (!gatewayLoaded) void loadGatewayAliases();
   }, [gatewayLoaded, loadGatewayAliases]);

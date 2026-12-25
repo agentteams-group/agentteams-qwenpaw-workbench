@@ -28,7 +28,7 @@ export interface ForceReload {
 }
 
 export function useForceReload(
-  load: () => void | Promise<void>,
+  load: () => void | boolean | Promise<void | boolean>,
   tags: readonly string[],
 ): ForceReload {
   // ref 透传：load/tags 每次渲染可新，hook 不重订阅（reload 身份恒定，

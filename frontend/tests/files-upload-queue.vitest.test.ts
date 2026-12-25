@@ -21,12 +21,30 @@ describe("makeUploadItems — 多选入队", () => {
     const items = makeUploadItems(FILES, "docs", "q0-");
     expect(items.map((i) => i.status)).toEqual(["waiting", "waiting", "waiting"]);
     expect(items.map((i) => i.path)).toEqual(["docs/a.txt", "docs/b.txt", "docs/c.txt"]);
+    // 上传目标基目录（供成功回调判断「刷新当前目录」还是「进入目标目录」）。
+    expect(items.map((i) => i.dir)).toEqual(["docs", "docs", "docs"]);
     expect(items[0].id).toBe("q0-0-a.txt");
   });
 
   it("根目录（dir = \"\"）→ 直接文件名", () => {
     const items = makeUploadItems([{ name: "a.txt", size: 1 }], "");
     expect(items[0].path).toBe("a.txt");
+    expect(items[0].dir).toBe("");
+  });
+
+  it("dir 带尾斜杠 / 多斜杠 → 归一（不拼出 docs//a.txt）", () => {
+    const items = makeUploadItems(
+      [{ name: "a.txt", size: 1 }, { name: "b.txt", size: 2, relPath: "sub/b.txt" }],
+      "docs//",
+      "q1-",
+    );
+    expect(items.map((i) => i.dir)).toEqual(["docs", "docs"]);
+    expect(items.map((i) => i.path)).toEqual(["docs/a.txt", "docs/sub/b.txt"]);
+    // 树目录 rowPath 带尾斜杠（"1/"）同样归一。
+    expect(makeUploadItems([{ name: "x.txt", size: 1 }], "1/")[0]).toMatchObject({
+      dir: "1",
+      path: "1/x.txt",
+    });
   });
 });
 

@@ -9,6 +9,7 @@ import {
   conditionalValue,
 } from "../../requestCache";
 import { fetchProjectSummaries } from "./workflow";
+import { fetchFile, resolvePluginUrl } from "./chat";
 
 // ── Team data (page shells render these; adapters fill them) ───────────
 
@@ -104,6 +105,9 @@ export interface SpawnNode {
 
 export interface WorkerSpawnGroup {
   worker_name: string;
+  /** /teams/structure 从 Controller /workers 透传的显示名与 IDENTITY.md（#287）。 */
+  workerName?: string;
+  identity?: string;
   mxid: string;
   role: "leader" | "worker" | "critic" | "unknown";
   is_self?: boolean;
@@ -170,32 +174,52 @@ async function loadWorkerSpawnsRaw(): Promise<{
     let okCount = 0;
     let notFound = 0;
     let otherFail = 0;
-    await Promise.all(
-      projects.slice(0, 20).map(async (proj) => {
-        const pid = String(proj.project_id || "");
-        if (!pid) return;
-        // project_id 跨团队歧义时控制器返回 409
-        // 「retry with ?team=」（project_handler.go）——带上 team_id 消歧。
-        const team = String(proj.team_id || "");
-        try {
-          const resp = (await requestJson(
-            `/agentteams-proxy/controller/api/v1/projects/${encodeURIComponent(pid)}/spawns` +
-              (team ? `?team=${encodeURIComponent(team)}` : ""),
-          )) as { workers?: { worker?: string; spawns?: Record<string, unknown>[] }[] };
-          okCount += 1;
-          for (const w of resp.workers || []) {
-            const name = String(w.worker || "");
-            if (!name) continue;
-            const nodes = (w.spawns || []).map((s) => mapSpawnInfo(s, pid));
-            if (!byWorker[name]) byWorker[name] = [];
-            byWorker[name].push(...nodes);
-          }
-        } catch (e) {
-          // 单项目失败跳过；404 计数用于「端点整体缺失」判定（老控制器）。
-          if (httpErrorStatus(e) === 404) notFound += 1;
-          else otherFail += 1;
+    // spawns 是后台装饰数据（结构树先渲染，本函数经 fetchWorkerSpawns 异步
+    // 合并）——不能 20 路并发：浏览器同源 HTTP/1.1 只有 ~6 条连接，刷新时
+    // 20 个 spawns + 头像 404 + sglang 轮询会把连接占满，鉴权/admin/workers
+    // 等关键请求被排队（实测 workers?fields=status 0.9s → 4–8s，管理数据
+    // 拖到 ~12s）。限并发 2：释放连接给关键路径，spawns 线性完成（无正确性
+    // 变化，只影响 spawn 树出现的先后）。
+    const SPAWN_FETCH_CONCURRENCY = 2;
+    const targets = projects.slice(0, 20);
+    let nextIndex = 0;
+    const fetchOne = async (proj: (typeof targets)[number]) => {
+      const pid = String(proj.project_id || "");
+      if (!pid) return;
+      // project_id 跨团队歧义时控制器返回 409
+      // 「retry with ?team=」（project_handler.go）——带上 team_id 消歧。
+      const team = String(proj.team_id || "");
+      try {
+        const resp = (await requestJson(
+          `/agentteams-proxy/controller/api/v1/projects/${encodeURIComponent(pid)}/spawns` +
+            (team ? `?team=${encodeURIComponent(team)}` : ""),
+        )) as { workers?: { worker?: string; spawns?: Record<string, unknown>[] }[] };
+        okCount += 1;
+        for (const w of resp.workers || []) {
+          const name = String(w.worker || "");
+          if (!name) continue;
+          const nodes = (w.spawns || []).map((s) => mapSpawnInfo(s, pid));
+          if (!byWorker[name]) byWorker[name] = [];
+          byWorker[name].push(...nodes);
         }
-      }),
+      } catch (e) {
+        // 单项目失败跳过；404 计数用于「端点整体缺失」判定（老控制器）。
+        if (httpErrorStatus(e) === 404) notFound += 1;
+        else otherFail += 1;
+      }
+    };
+    const lane = async () => {
+      for (;;) {
+        const i = nextIndex++;
+        if (i >= targets.length) return;
+        await fetchOne(targets[i]);
+      }
+    };
+    await Promise.all(
+      Array.from(
+        { length: Math.min(SPAWN_FETCH_CONCURRENCY, targets.length) },
+        () => lane(),
+      ),
     );
     // root_session_id 链 → 树：root 指向另一个 spawn session 的挂为子节点；
     // 指向房间（matrix:）或空的为顶层。
@@ -343,17 +367,60 @@ export function fetchTeamFiles(
   team: string,
   prefix = "",
 ): Promise<TeamFileEntry[]> {
-  const q = new URLSearchParams({ team });
-  if (prefix) q.set("prefix", prefix);
   return cachedRequest(
     `team-files:${team}:${prefix}`,
     30_000,
-    async () => {
-      const data = await requestJson(`/agentteams-proxy/team-files?${q.toString()}`);
-      return Array.isArray(data) ? (data as TeamFileEntry[]) : [];
-    },
+    () => requestTeamFiles(team, prefix),
     { tags: ["team-files"] },
   );
+}
+
+/** 列取团队共享目录一层（无缓存；#429 受保护共享文件动作的写前冲突
+ * 检查/写后刷新用——不能拿 30s 旧快照判定同名）。 */
+export function fetchTeamFilesFresh(
+  team: string,
+  prefix = "",
+): Promise<TeamFileEntry[]> {
+  return requestTeamFiles(team, prefix);
+}
+
+async function requestTeamFiles(
+  team: string,
+  prefix: string,
+): Promise<TeamFileEntry[]> {
+  const q = new URLSearchParams({ team });
+  if (prefix) q.set("prefix", prefix);
+  const data = await requestJson(`/agentteams-proxy/team-files?${q.toString()}`);
+  return Array.isArray(data) ? (data as TeamFileEntry[]) : [];
+}
+
+/** 读取团队共享文件原始字节（#429 写后读回 SHA-256 校验；二进制/大文件
+ * 也可读，文本预览仍走 `/team-file`）。错误沿用 `HTTP <status>: <detail>`
+ * 形态，调用方按状态码映射文案。 */
+export async function fetchTeamFileRaw(
+  team: string,
+  key: string,
+): Promise<Blob> {
+  const q = new URLSearchParams({ team, key });
+  const apiPath = `/agentteams-proxy/team-file-raw?${q.toString()}`;
+  const resp = await fetchFile(apiPath, resolvePluginUrl(apiPath));
+  if (!resp.ok) {
+    let detail = "";
+    try {
+      const text = await resp.text();
+      try {
+        const j = JSON.parse(text) as Record<string, unknown>;
+        if (typeof j.detail === "string") detail = j.detail;
+        else if (typeof j.message === "string") detail = j.message;
+      } catch {
+        detail = text.trim().slice(0, 200);
+      }
+    } catch {
+      /* body 读失败：保留裸状态码 */
+    }
+    throw new Error(`HTTP ${resp.status}${detail ? `: ${detail}` : ""}`);
+  }
+  return await resp.blob();
 }
 
 // ── 成员详情：某成员在房间内的最近消息（messages 翻页过滤）───
@@ -426,85 +493,5 @@ export function fetchRoomInfo(
         `/agentteams-proxy/matrix/rooms/${encodeURIComponent(roomId)}/info`,
       ) as Promise<RoomInfo>,
     { tags: ["rooms"] },
-  );
-}
-
-// ── Spawn 会话消息（项目 spawn 会话消息查看 · 只读）──────────────────
-// 契约（主控自 controller 源码逐字核对）：
-// GET /api/v1/projects/{id}/spawns/{sessionId}/messages?limit=N[&team=T]
-// 200 → {session_id, task?, messages:[{seq,kind,role,name,content,
-//   tool_state,headline,created_at}], has_more}（字段全部可选）。
-// 404 = spawn 会话不存在 / 不属于该项目 / 老控制器无此路由（UI 判空态，
-// 不报错）；403 = 无权（跨团队）。limit 默认由服务端定（有上限），
-// 前端按需传 200。
-
-export interface SpawnMessage {
-  seq?: number;
-  kind?: string;
-  /** user | assistant（容错：异常值原样透出由 UI 展示层处理）。 */
-  role?: string;
-  name?: string;
-  content?: string;
-  tool_state?: string;
-  headline?: string;
-  /** RFC3339。 */
-  created_at?: string;
-}
-
-export interface SpawnMessagesResponse {
-  session_id?: string;
-  /** 首条用户消息（可缺）。 */
-  task?: string;
-  /** 恒为数组（容错：服务端缺失/非数组 → []）。 */
-  messages: SpawnMessage[];
-  /** true = 还有更早消息未返回（limit 截断）。 */
-  has_more?: boolean;
-}
-
-/** 单条消息归一化（容错）：非对象/字段缺失/类型不符 → undefined（
- * content → ""）；不臆造字段。 */
-function normalizeSpawnMessage(m: unknown): SpawnMessage {
-  const o = (m && typeof m === "object" ? m : {}) as Record<string, unknown>;
-  const str = (v: unknown): string | undefined =>
-    typeof v === "string" && v !== "" ? v : undefined;
-  return {
-    seq: typeof o.seq === "number" && Number.isFinite(o.seq) ? o.seq : undefined,
-    kind: str(o.kind),
-    role: str(o.role),
-    name: str(o.name),
-    content: typeof o.content === "string" ? o.content : "",
-    tool_state: str(o.tool_state),
-    headline: str(o.headline),
-    created_at: str(o.created_at),
-  };
-}
-
-/** 读 spawn 会话最近消息（懒加载入口；30s 缓存，key 含
- * project/session/limit 全参数）。错误原样抛出（httpErrorStatus 可分流：
- * 404 空态 / 403 无权限 / 其余可重试）——不吞状态码。 */
-export function getSpawnMessages(
-  projectId: string,
-  sessionId: string,
-  limit?: number,
-): Promise<SpawnMessagesResponse> {
-  const q = limit && limit > 0 ? `?limit=${Math.floor(limit)}` : "";
-  return cachedRequest(
-    `spawn-messages:${projectId}:${sessionId}:${limit ?? ""}`,
-    30_000,
-    async () => {
-      const data = (await requestJson(
-        `/agentteams-proxy/controller/api/v1/projects/${encodeURIComponent(projectId)}/spawns/${encodeURIComponent(sessionId)}/messages${q}`,
-      )) as Partial<SpawnMessagesResponse> | null;
-      return {
-        session_id:
-          typeof data?.session_id === "string" ? data.session_id : undefined,
-        task: typeof data?.task === "string" ? data.task : undefined,
-        messages: Array.isArray(data?.messages)
-          ? data.messages.map(normalizeSpawnMessage)
-          : [],
-        has_more: data?.has_more === true,
-      };
-    },
-    { tags: ["spawn-messages"] },
   );
 }

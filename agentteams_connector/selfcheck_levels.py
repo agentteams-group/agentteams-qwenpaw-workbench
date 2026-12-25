@@ -16,12 +16,43 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from . import config as config_mod
+from . import entry_auth
 from . import matrix_client
 from . import selfcheck as selfcheck_mod
 from .dial_gate import sync_dial_slot
 from .selfcheck_probes import _classify_error
 
 logger = logging.getLogger("qwenpaw.plugins.agentteams_qwenpaw_workbench")
+
+
+def _version_key(v: str) -> tuple:
+    """「2.3.0.post1」→ (2, 3, 0)：取数字段；pre/post 后缀丢弃（门禁粒度足够）。"""
+    core = v.split("post")[0].split("-")[0]
+    parts: List[int] = []
+    for piece in core.split("."):
+        digits = "".join(ch for ch in piece if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts)
+
+
+def _within_host_version_constraint(host_version: str) -> bool:
+    """宿主版本是否落在 plugin.json 的 qwenpaw_version [min, max) 内。
+    plugin.json 缺失/不可解析时回退接受任意 2.x（门禁自身不得造成误红）。"""
+    try:
+        import json as _json
+
+        from pathlib import Path as _Path
+
+        plugin_json = _Path(__file__).resolve().parent.parent / "plugin.json"
+        spec = _json.loads(plugin_json.read_text(encoding="utf-8")).get("qwenpaw_version") or {}
+        lo = spec.get("min", "2.0.0")
+        hi = spec.get("max", "3.0.0")
+    except Exception:  # noqa: BLE001
+        return host_version.startswith("2.")
+    try:
+        return _version_key(lo) <= _version_key(host_version) < _version_key(hi)
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def run_l0() -> Dict[str, Any]:
@@ -32,9 +63,9 @@ def run_l0() -> Dict[str, Any]:
         qwenpaw_version = _dist_version("qwenpaw")
     except Exception as exc:  # noqa: BLE001
         qwenpaw_version = f"unknown ({exc!r})"
-    # 版本门禁放宽到 2.1/2.2（plugin.json min 2.1.0 max 2.2.0）——
-    # 此前写死 2.1 前缀，宿主跑 2.2.x 时 L0 误报红。
-    ver_ok = qwenpaw_version.startswith(("2.1", "2.2"))
+    # 版本门禁 = plugin.json 声明的 qwenpaw_version 约束（[min, max)）——
+    # 此前写死 2.1/2.2 前缀，宿主跑 2.3.x 时 L0 误报红（实际功能正常）。
+    ver_ok = _within_host_version_constraint(qwenpaw_version)
     return {
         "level": "L0",
         "ok": True,
@@ -50,7 +81,7 @@ def run_l0() -> Dict[str, Any]:
                 "detail": qwenpaw_version,
                 "hint": None
                 if ver_ok
-                else "需要 QwenPaw 2.1.x/2.2.x（plugin.json qwenpaw_version 约束）",
+                else "宿主版本不在 plugin.json 声明的 qwenpaw_version 范围内",
             },
         ],
     }
@@ -140,6 +171,29 @@ async def run_l1(cfg: Dict[str, Any]) -> Dict[str, Any]:
             )
         if effective is None:
             all_ok = False
+
+    # 统一入口（Core ≥1.2.8 / Dashboard v1.4.2）：Dashboard 挂在 <entry>/dashboard
+    # 子路径（可选路由）——信息行，不参与 ok 门控（路由未发布不代表不健康）。
+    entry_base_url = entry_auth.entry_base(cfg)
+    if entry_base_url:
+        _entry_slots = entry_auth.entry_slots(cfg)
+        _slot_auth = _entry_slots[0].get("auth") if _entry_slots else None
+        dash = await entry_auth.probe_dashboard(
+            entry_base_url, timeout=6.0, auth=_slot_auth
+        )
+        avail = dash.get("available")
+        if avail is True:
+            _detail = "可用（%s）" % (dash.get("url") or entry_base_url + "/dashboard")
+            _hint: str | None = None
+        elif avail is False:
+            _detail = "该入口未启用（可选路由）"
+            _hint = "需要 Dashboard 时请在部署侧开启统一入口的 dashboard 路由；不影响管理面"
+        else:
+            _detail = "探测不可达（超时或非 HTTP 响应）"
+            _hint = "不影响入口管理面使用"
+        checks.append(
+            {"name": "Dashboard (/dashboard)", "ok": True, "detail": _detail, "hint": _hint}
+        )
 
     return {"level": "L1", "ok": all_ok, "checks": checks}
 

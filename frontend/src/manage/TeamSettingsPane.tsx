@@ -25,12 +25,16 @@ import {
   SettingsIcon,
   TeamIcon,
   TrashIcon,
+  UserIcon,
+  WarnIcon,
 } from "../components/icons";
 import { useWbViewport } from "../WbViewportContext";
 import { WbTooltip } from "../components/WbTooltip";
 import { useCallerLevel } from "../hooks/useCallerLevel";
 import { canControlResources, resourceControlDeniedHint } from "../lib/resourceControl";
+import { teamAdminMatrixUserId, teamAdminName } from "../crdmanage/teamAdmin";
 import type { ManageData } from "./types";
+import AdminDataGate from "./AdminDataGate";
 
 const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;
@@ -57,13 +61,29 @@ export default function TeamSettingsPane({
     return (
       <div style={{ display: "grid", gap: 10, padding: 4 }}>
         <PaneHeader tr={tr} t={t} onBack={onBack} title={teamName || tr("团队设置")} />
-        <antd.Alert type="warning" showIcon message={tr("管理数据未就绪")} />
+        {data.hasToken ? (
+          // L1 鉴权已过、admin 数据还在路上 / 首探失败：加载中或失败可重试
+          // （不再显示「管理数据未就绪」这种无操作指引的提示）。
+          <AdminDataGate data={data} tr={tr} t={t} />
+        ) : (
+          // 非 L1（L2/L3）：团队设置是 L1 配置面（Controller PUT /teams 需
+          // 管理员）——直接给权限引导。
+          <antd.Alert
+            type="info"
+            showIcon
+            message={tr("团队设置需要管理员权限（L1）")}
+            description={tr(
+              "团队配置（成员 / 模型 / Team Admin）仅 L1 管理员可修改；请先完成 L1 登录或配置 Controller 管理员 token。",
+            )}
+          />
+        )}
       </div>
     );
   }
 
   const teams = data.admin.teams;
   const workers = data.admin.workers;
+  const humans = data.admin.humans;
   const team = teamName ? teams.find((x) => x.name === teamName) ?? null : null;
 
   return team ? (
@@ -71,6 +91,7 @@ export default function TeamSettingsPane({
       team={team}
       teams={teams}
       workers={workers}
+      humans={humans}
       canControl={canControl}
       onRefresh={data.onRefreshAdmin ?? (() => undefined)}
       onBack={onBack}
@@ -145,6 +166,7 @@ function TeamCfgInline({
   team,
   teams,
   workers,
+  humans,
   canControl,
   onRefresh,
   onBack,
@@ -152,6 +174,7 @@ function TeamCfgInline({
   team: TeamInfo;
   teams: TeamInfo[];
   workers: AdminData["workers"];
+  humans: AdminData["humans"];
   /** #1536：调用者是否 L1（资源控制 = 允许删除团队）。 */
   canControl: boolean;
   onRefresh: (silent?: boolean) => void;
@@ -162,7 +185,7 @@ function TeamCfgInline({
   const { narrow } = useWbViewport();
   const deniedHint = resourceControlDeniedHint(tr);
   const catalog = useModelCatalog({ workers, tr });
-  const crd = useTeamCrd({ teams, workers, onRefresh, tr, catalog });
+  const crd = useTeamCrd({ teams, workers, humans, onRefresh, tr, catalog });
 
   // 删除团队（危险区）：确认后走 useTeamCrd.doDeleteTeam——内部按快照
   // 6s「撤销」toast（createTeam 重建）+ 失效刷新；成功后返回团队列表。
@@ -201,6 +224,12 @@ function TeamCfgInline({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [team.name, crd.openCfg]);
 
+  // Team Admin 摘要（不随「基本信息」分区折叠隐藏）：Team Admin = Leader
+  // 私聊的人类负责人（AT 1.3.1：Leader 仅接受团队管理员私聊）。未设置时
+  // 直接提示——用户到本页即可看到「要去哪设、设没设」。
+  const adminName = teamAdminName(team);
+  const adminMxid = teamAdminMatrixUserId(team);
+
   return (
     <div style={{ display: "flex", flexDirection: "column", minHeight: "100%" }}>
       {/* 标题栏固定：返回 + 标题 + 保存（滚动内容只在下方区域滚动）。 */}
@@ -222,6 +251,45 @@ function TeamCfgInline({
             </antd.Button>
           }
         />
+      </div>
+      {/* Team Admin 当前值（服务端现值；保存后随 admin 刷新） */}
+      <div style={{ flex: "0 0 auto", padding: narrow ? "2px 4px 6px" : "2px 6px 6px" }}>
+        {adminName ? (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              flexWrap: "wrap",
+              fontSize: 11.5,
+              color: t.textSecondary,
+            }}
+          >
+            <UserIcon size={13} />
+            <span>
+              {adminMxid
+                ? tr("当前团队管理员：{name}（{mxid}）", {
+                    name: adminName,
+                    mxid: adminMxid,
+                  })
+                : tr("当前团队管理员：{name}", { name: adminName })}
+            </span>
+          </div>
+        ) : (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              flexWrap: "wrap",
+              fontSize: 11.5,
+              color: t.warn,
+            }}
+          >
+            <WarnIcon size={13} />
+            <span>{tr("未设置 Team Admin——Leader 仅接受团队管理员私聊")}</span>
+          </div>
+        )}
       </div>
       <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto" }}>
         <div
@@ -248,6 +316,9 @@ function TeamCfgInline({
               cfgBatchLeaderCount={crd.cfgBatchLeaderCount}
               cfgBatchWorkerCount={crd.cfgBatchWorkerCount}
               workers={workers}
+              humans={humans}
+              canEditAdmin={canControl}
+              adminBase={crd.adminBase}
               workerNames={crd.workerNames}
               modelOptions={catalog.modelOptions}
               modelCandidates={catalog.modelCandidates}

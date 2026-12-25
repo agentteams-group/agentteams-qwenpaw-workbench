@@ -23,4 +23,22 @@ describe("withJsonContentType", () => {
     const init = { method: "POST", body: fd } as RequestInit;
     expect(withJsonContentType(init)).toBe(init);
   });
+
+  it("returns plain-object headers so host.fetch forwards Content-Type", () => {
+    const init = withJsonContentType({ method: "POST", body: '{"a":1}' });
+    expect(init?.headers).not.toBeInstanceOf(Headers);
+    expect(init?.headers).toMatchObject({ "content-type": "application/json" });
+  });
+
+  it("merges an existing plain-object header without dropping it", () => {
+    const init = withJsonContentType({
+      method: "POST",
+      headers: { "X-Test": "1" },
+      body: "{}",
+    });
+    expect(init?.headers).toMatchObject({
+      "X-Test": "1",
+      "content-type": "application/json",
+    });
+  });
 });

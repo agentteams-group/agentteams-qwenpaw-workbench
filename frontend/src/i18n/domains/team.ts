@@ -150,4 +150,96 @@ export const teamDict: Record<string, { en: string }> = {
   "设置": { en: "Settings" },
   "房间操作": { en: "Room actions" },
   "房间信息加载失败": { en: "Failed to load room details" },
+  // ── #429 受保护团队共享文件动作（管理员）──
+  "团队共享文件": { en: "Team shared files" },
+  "团队共享文件加载失败": { en: "Failed to load team shared files" },
+  "团队共享文件服务暂不可用": { en: "Team shared-file service is unavailable" },
+  "团队共享文件读取通道不可用": { en: "Team shared-file read channel unavailable" },
+  "团队共享文件读取通道不可用（无法校验或读回）": {
+    en: "Team shared-file read channel unavailable (cannot verify or read back)",
+  },
+  "团队共享文件操作成功": { en: "Shared-file action completed" },
+  "团队管理员可管理共享文件": {
+    en: "Team administrators can manage shared files",
+  },
+  "当前账号只读：仅团队管理员可修改共享文件": {
+    en: "Read-only for this account: only team administrators can change shared files",
+  },
+  "写操作已停用": { en: "Write actions are disabled" },
+  "需要团队管理员权限": { en: "Team administrator permission required" },
+  "无法确认管理员权限，已停用共享文件操作": {
+    en: "Cannot confirm administrator permission; shared-file actions are disabled",
+  },
+  "团队名无效": { en: "Invalid team name" },
+  "路径无效或目录受保护": { en: "Invalid path or protected directory" },
+  "受保护目录，不可修改": { en: "Protected directory: read-only" },
+  "存在同名文件或文件夹，请选择其他位置": {
+    en: "A file or folder with that name already exists; choose another location",
+  },
+  "复制「{name}」": { en: "Copy “{name}”" },
+  "移动「{name}」": { en: "Move “{name}”" },
+  "删除共享文件「{name}」？": { en: "Delete shared file “{name}”?" },
+  "删除后不可恢复，请确认。": { en: "This cannot be undone. Continue?" },
+  "目录将递归删除，操作不可撤销。": {
+    en: "The folder will be deleted recursively. This cannot be undone.",
+  },
+  "目录为空或内容已变化，请刷新后重试": {
+    en: "Folder is empty or its contents changed; refresh and try again",
+  },
+  "目录结构异常，请刷新后重试": {
+    en: "Unexpected folder structure; refresh and try again",
+  },
+  "目标目录（留空 = 团队共享根目录）": {
+    en: "Destination folder (leave blank for the team shared root)",
+  },
+  "请输入目标目录": { en: "Enter the destination folder" },
+  "请选择其他目录": { en: "Choose another folder" },
+  "请选择要上传的文件": { en: "Choose a file to upload" },
+  "读取源文件失败，操作已取消": {
+    en: "Failed to read the source file; the action was cancelled",
+  },
+  "文件或目录不存在，请刷新后重试": {
+    en: "File or folder not found; refresh and try again",
+  },
+  "文件正忙，请稍后重试": { en: "File is busy; try again shortly" },
+  "文件过大或超出限制": { en: "File too large or over the limit" },
+  "缺少创建条件，请刷新后重试": {
+    en: "Missing create-only condition; refresh and try again",
+  },
+  "重名或原件已变化，请刷新后重试": {
+    en: "Name conflict or the source changed; refresh and try again",
+  },
+  "上传校验失败，请刷新确认": {
+    en: "Upload verification failed; refresh to confirm",
+  },
+  "新建文件夹校验失败，请刷新确认": {
+    en: "Folder creation verification failed; refresh to confirm",
+  },
+  "副本校验失败，原件已保留": {
+    en: "Copy verification failed; the original was kept",
+  },
+  // ── Team Admin（Team.spec.admin，团队管理员）设置/展示（AT 1.3.1）──
+  // Leader 只接受团队管理员的人类私聊；与人员管理「访问与权限」
+  // （permissionLevel / accessibleTeams）是两套概念，文案里明示区别。
+  "团队管理员（Team Admin）": { en: "Team admin (Team Admin)" },
+  "未设置（Leader 仅接受团队管理员私聊）": {
+    en: "Not set (Leader only accepts Team Admin DMs)",
+  },
+  "当前团队管理员：{name}（{mxid}）": {
+    en: "Current team admin: {name} ({mxid})",
+  },
+  "当前团队管理员：{name}": { en: "Current team admin: {name}" },
+  "未设置 Team Admin": { en: "Team Admin not set" },
+  "未设置 Team Admin——Leader 仅接受团队管理员私聊": {
+    en: "Team Admin not set — Leader only accepts DMs from the Team Admin",
+  },
+  "Team Admin 是 Leader 私聊的人类负责人（仅团队管理员可对话），不同于「人员管理 → 访问与权限」里的权限级别 / 可访问团队。未设置时 Leader 可能不响应私聊。": {
+    en: "The Team Admin is the human owner of Leader DMs (only the Team Admin can chat). It is separate from the permission level / accessible teams under People → Access & permissions. Without a Team Admin, the Leader may not respond to DMs.",
+  },
+  "当前账号只读：仅管理员（L1）可设置团队管理员": {
+    en: "Read-only: only an administrator (L1) can set the team admin",
+  },
+  "团队管理员必须是人员管理（Humans）中已存在的人类：{name}": {
+    en: "The team admin must be an existing human under People (Humans): {name}",
+  },
 };

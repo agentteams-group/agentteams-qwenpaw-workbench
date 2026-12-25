@@ -1,3 +1,119 @@
+## 0.5.2-beta2（AgentTeams 1.3.1 对齐 + 共享头像 + 任务房验收/持续/重试 + 房间用量/头像预设 + 归档/诊断/产物卡 · 2026-12-25）
+
+基于 `v0.5.2-beta1`（面向 AgentTeams 1.3.0）继续，**面向 AgentTeams 1.3.1**；不含 `feat/workbench-0.5.2`（0.5.2-beta9 未来版本线）的功能（如 R3 `project_uid`/`project_key`）。
+
+**AgentTeams 1.3.1 对齐（工作台相关 1.3.0→1.3.1 增量）**
+- **任务房人工验收卡**：`org.agentteams.approval` 的 `runtime:"task"` / `reply_format:"task_review"` 渲染「批准/拒绝」；`POST /api/v1/tasks/{id}/review-decision`（`{submissionId,requestId,eventId,decision}`，仅 2xx `status:"submitted"` 视为成功）；任务详情展示 `humanApproval`/`submissionId`/`candidate`/`review`，验收卡先显示提交标题与影响；attention 的 `kind=approval` 不再接受 DECISION/【干预答复】文本，改为引导到任务房审批卡；重复提交/终态/错误码（400/403/404/405/409）可读。
+- **任务详情资源 `GET /api/v1/tasks/{id}?team=`**：持久模式（Persist）、执行代次（`executionGeneration`）、恢复/重试上下文（`recovery`）、handoff 通知状态（`notifications.handoff`）等。`POST /tasks/{id}/persist`（L1/团队 admin；`{mode:"follow_up"|"off",goal}`）；`POST /tasks/{id}/retry-execution`（需 in_progress + active recovery + checkpoint；`{mainTaskId,generation,reason}`）；`POST /tasks/{id}/retry-handoff`（`{nativeId:"matrix:$..."}`）；均校验回执并刷新。本轮不消费 `/api/v1/tasks` 列表（任务列表 UI 不在范围）；实机该列表 503 已定位为上游单个坏 `meta.json` 使 `appendMainTasks` 全表失败（见 Known limitations/上游），不是“API 不存在”。
+- **任务房归档/恢复/删除**：`GET /api/v1/task-rooms/archived` + `POST /api/v1/task-rooms/{roomId}/archive|unarchive|delete`；聊天左栏「已归档任务房」入口、房间信息抽屉归档区（归档≠删除、15 天自动归档说明、权限门控）；归档/取消归档后强制刷新房间列表。
+- **Worker 运行诊断**（管理员按需）：`GET /api/v1/monitoring/worker/{name}`；显示 `lastExit`（存在时）与实时 CPU/内存采样；无轮询、无权限时不显示。
+- **任务产物下载卡**：`org.agentteams.task_artifact`（`m.notice`；大文件 / 敏感 / `referenceOnly`）；忽略 marker 自带 url，按校验字段走 `GET /tasks/{id}/files?team=&artifactId=&version=` 鉴权下载；敏感确认；`TaskFileTraceSections` 补下载入口。
+- **消息格式与提醒**：附件+报告单事件（`body` 作为报告 Markdown 渲染，不再当文件名丢弃）；`com.agentteams.image_album` 多图相册（`version=1`、2–20 图校验、异常回退单图、灯箱/说明/懒加载）；`org.agentteams.assistant_reminder` 结构化提醒卡；内部 `org.agentteams.coordination` 投影/摘要不进聊天正文。
+- **共享头像**（Controller 共享 OSS）：`GET/PUT/DELETE /api/v1/workers|teams|managers/{name}/avatar`（ETag、`matrixSynced`/`matrixError`）；Worker/Team 头像在聊天团队头、Worker 卡片、消息/成员详情/成员面板/@ 候选/线程摘要、Manage 行与详情统一显示（优先共享、回退 Matrix/首字母）；Worker/Team/Manager 编辑器（恢复默认、同步失败提示与「重试同步」）；objectURL 缓存与回收。
+- **头像预设画廊**：`GET /api/v1/avatars/presets?kind=human|agent` + `GET /api/v1/avatars/{kind}/{id}`（PNG 代理 + ETag/304、懒加载）；个人头像 6 系列 94 预设（默认 open-peeps 6×4）；Worker/Team/Manager 3 系列 30 预设（animal/pixelbot/model-girl）；接口不可用时回退上传/内置素材。
+- **房间 Token 用量**：`GET /api/v1/chat/usage?room_id=`（`input/output/cached/turns/updated/workers`）；浮层显示总量、输入/输出、缓存命中率、per-worker 占比与未归属；打开时 10s 轮询、隐藏页跳过；`404/405` → `{available:false}` 中性降级（老房间无用量数据时不报错）。
+- **模型目录**：补 `qwen3.8-flash` builtin alias（17 个，保留既有 16 个）。
+- **兼容/修复**：QwenPaw 2.3.x L0 版本门禁改为 `plugin.json` 声明范围（不再误报）；后台 dialer 拨号前主动探测 controller 能力（修 file-sync 每 5 分钟 401）；file-sync ETag 规范化 + presign 501 哨兵免重试；L2 会话恒用自身 Matrix token（`matrix_scoped`）；cluster-info 兼容 embedded 部署（回退 `embedded` 容器/镜像 tag）；sync 触发测试时序（轮询 `last_result`）。
+
+**P2 追加（2026-12-25 · Dashboard #407/#420/#421/#424/#425/#428/#429 + AT P2-5/7/8）**
+- **targeted secure inputs + 回执**（#420/AT P2-7）：`agent-env`/`mcp-header`/`model-key` 新 provider + `field`/`target` 绑定校验（非法绑定按「当前账号无权填写」处理）；用户回执（`m.reference`/`org.agentteams.secure_input_receipt`/txn）从聊天隐藏并在卡片显示「安全输入回执 · target · 你已提交/你已取消/未保存」；回执正文规范中文（不随 UI 语言翻译）。
+- **任务 meta 写保护提示**（AT P2-8）：`persist`/`task_archived`/`task_deleting`/review decision 等服务端字段只读显示 + 专用动作提示；改动只读字段阻止保存并列出字段；403 detail 分类可读文案。
+- **团队共享文件受保护写**（#429/AT P2-5）：管理员上传/新建文件夹/复制/移动/删除；`PUT` create-only（`If-None-Match:*`）+ 读回 SHA-256 校验；`DELETE` 带 `X-File-SHA256`；`tasks/`、`projects/` 保护、`L2`/非管理员 fail-closed；只读宿主读通道 403 时中性降级并禁用写入口。
+- **Agent 导出只读 + 副本校验**（#428）：默认个人列表/搜索/回收站过滤 `.agent-exports`，新增只读「Agent 文件」浏览/预览/下载；`.agent-exports` 下写/删/恢复 fail-closed（前端 + connector 403）；重命名/移动先读回校验每个目标 SHA-256 再删源；删除带 `X-File-SHA256`。
+- **助手独立会话**（#421/AT P2-4）：Manager/Leader 1:1 标题栏「独立会话」抽屉——进行中/已归档、新建（标题/首条消息）、打开、重命名、归档/恢复、永久删除（二次确认）；`/assistant/conversations` GET/POST/PATCH/DELETE（目录 `mainRoomId` 为权威）；401/403/404/409 隐藏入口、5xx 中性提示；不代发首条消息；不移植头像迁移/poses。
+- **语音导航**（#425/AT P2-3）：`POST /navigation/resolve` → 工作台动作（页签/房间/看板状态与负责人筛选/搜索/已归档任务房/文件搜索预填/房间内滚底·成员·搜索）；纯草稿指令只填不发；**语音路径零 handleSend**；502/503/失败回填草稿 + 限频提示；`continuous`/`AssistantRail` 不搬。
+- **完整原图缓存**（#407）：IndexedDB `agentteams-chat-originals`（512MiB/512 条 LRU、按账号+路径 key、无 token、切账号清理）；预览/下载/相册共享完整 200 响应；`/media/proxy?url=` 直链与工作区路径不缓存；range/206/部分响应不缓存；失败静默 fallback。
+- **文件/任务文件预览对齐**（#424 子集）：图片/视频首帧缩略图（网格/列表/树/详情、懒加载、≤16MiB、失败回退）；`FilePreview` 视频内播分支（≤128MiB 守卫、下载兜底）；任务文件按发布路径分组 + 任务文件「审稿预览」入口（敏感仅下载）；`previewable` 纳入视频。**未做**：artifact-library/任务文件夹（工作台无该子系统）、HTML 沙箱预览、文档封面、聊天气泡缩略图。
+- **#438 审片工作区**：AT 1.3.1 无 `preview/` producer（`preview/current.json`/草稿缺失）→ 不建专用工作区；提供 `reviewWorkspacePlan` 就绪判定 + 任务文件「审稿预览」入口，待 producer 后再接。
+
+**团队管理 / 私聊提示 / 管理页刷新（round-1647 追加）**
+- **Team Admin 设置/展示**：管理 → 团队管理 → 团队设置新增「团队管理员（Team Admin）」下拉（候选来自 `admin.humans`，可清空；显示名称 + MXID；非 L1 只读）；保存语义（未改动不发；`{name,matrixUserId?}`；清空发 `{admin:null}`）；发起任务·选择 Leader 弹窗新增「仅团队管理员可对话」提示 + 到团队设置的指引；未设 Team Admin 的 Leader 行有标记；Manager 跨团队入口不适用。
+- **管理页鉴权/刷新提速**：`/controller-auth` 去掉冗余 `/me` 探针（4.0–4.9s→~1.5s，缓存 4ms）；`unreachable` 2s 短缓存 + `/me` 单次重试；前端乐观 SWR、2/4/8/15s 重试、60s 低频刷新、admin `fresh` 强制回源；L1 门控与 adminData 解耦（AdminDataGate）；workers spec/status 并行、spawns 2 / avatar 3 并发限制、sglang 失败退避 15s（刷新风暴治理）。
+
+**审计修复（2026-12-25 hold 轮）**
+- **独立会话 store 生命周期**：只随 scope 重建（`openRoom`/`makeId`/`api` 经 ref 取最新值），修活动房每条消息/房间列表刷新导致 store 重建 → 抽屉被关、新建草稿丢失、目录重复拉取。
+- **发起任务弹窗**：Leader 行改 `role="radio"` + `aria-checked` + Tab/Enter/Space 可选；列表容器 `minmax(0,1fr)` + 行 `minWidth:0`，390px 下不再横向溢出；提示病句修正。
+- **其他**：Team Admin 下拉补 accessible name；安全输入/上下文用量轮询在后台标签页停止；错误 detail 提取收敛到 `httpErrorDetail`；发行包移除无效 sourcemap（`dist/*.map` 本就在 `.gitignore`）。
+- **请求编排根因修复（第二轮）**：`/attention` 并发 miss 单飞 + TTL 45s（严格大于前端 30s 轮询，避免每轮同拍穿透 1+N 扇出）；两路后台聚合器改**需求租约**（启动保留一轮 warm，120s 内无 `/workers-status`、`/projects-workflow` 请求则静默，端点调用续租）；修复 `asyncio.Event.wait(timeout)` 在 `BgTicker._run` 与 `address_probe._run` 两处后台循环的根因（Python 3.11 不接受 timeout → 任务首次调度 TypeError，tick 实际从未运行）；Team Admin 配置保存改为等页头 adminData 刷新完成后再提示「已保存」（消除 toast 已保存/页头仍「未设置」的相反结论）。
+- **首屏/后台请求与不可逆 UI 根因修复（第三轮）**：`/artifacts` 全量扫描改为一次扫描共享一个 `GatedAsyncClient`（此前每房新建连接；并发仍 `sem(6)`），首页产物首拉 4s→8s 让关键请求先完成；管理面 `fresh` 场景分流（写后 `strong` / 手动 `fresh` / 静默轮询与切 tab 走 `cachedFetch` 30s TTL+SWR，TTL 内零请求、过期先回旧值再 `If-None-Match` 条件复验）；预热门只对已确认/缓存的 L1 生效（L2/L3 不再白 warm 5 路），L2 取数跳过无权限的 `humans`/`managers`（每轮少 2 路）；`/worker-spawns` 20 路只在管理页激活时预取（此前挂载/任意 tab 切换即打，切到管理页补载）；根渲染 memo 修复（`HomePage`/`NotificationCenter` 两处内联回调 `useCallback` 稳定化；worker 会话 15s 老化 tick 仅在存在 `done` 态时运行）；验收卡「批准交付/拒绝交付」改两步入确认（首击不提交、确认区明示终态不可撤回、取消可退出、失败恢复按钮可重试；工具审批保持一步）。
+- **轮询退避与对象 URL 生命周期根因修复（第四轮）**：`usePoller` 新增「显式返回 `false` 即本轮失败」契约，`useCachedPolling` 在失败（抛错或 null/undefined）时保留旧值并上报失败 → 退避首次真正生效（按 2× 封顶 `backoffMaxMs`）；接入 HomePage 审批/SGLang（移除手工 15s 失败档）、登录态 `auth-status`（失败不再吞成 null）、`/health`、侧栏审批 backstop、NotificationCenter inbox；`RoomUsage`、`SecureInputCard`、`RoomContextUsage` 的 `setInterval` 全部迁到 `usePoller`（打开 poke、后台暂停、失败退避/防堆积）；新增 `lib/objectUrlPool.ts`（LRU + 挂载方引用计数延迟回收 + 在飞去重 + 失效版本），`useAvatarUrl` 超 300 条不再泄漏、`useWorkerAvatar` 修 FIFO 淘汰与淘汰/变更时误 revoke 在用 URL；新增对象池 8 项单测、`useCachedPolling` 真实定时器退避行为测试、poller 冒烟第 9 断言。
+- **原文件缓存 LRU 写放大根因修复（第五轮 / 审计 F10）**：DB schema v1→v2 增轻量 `meta` 仓（key → `{session,size,time}`），首次使用从 `files` 一次回填（兼容存量 v1 数据）；写入淘汰集从**内存 LRU 索引**一次算出，只写 blob+meta、只删待淘汰 key（不再每次写入全量游标扫描）；命中改**只读事务**（不再重写含 blob 的整行），LRU time 在内存更新并防抖批量落 `meta`（写事务也会合并脏命中）；清空/切账号时 files+meta 同事务删除并丢弃内存索引；测试用内存 IDB 支持版本升级，媒体原文件测试 27 项（新增「命中刷新 LRU：读过的旧条目优先保留、blob 行不重写」）。
+- **Controller/BFF 客户端单一实现（第六轮，审计 P1-4/P2-12）**：`ctl_client._ordered_request` 成为唯一拨号核心（ordered 地址、逐地址凭据覆盖、判障 failover、超时与注入点）；`ctl_json` 与新增 `ctl_request_raw` 共用它（`matrix_controller_get`、`secure_input_api._controller_request` 删除各自 failover 循环，只保留参数/错误映射）；`controller_auth.controller_bearer` 统一凭据兜底（审批透传与任务房共用）；BFF 的 `_json`/`_upstream_detail` 收拢到 `routers/_bff_common.py`（头像预设/房间用量）；`_if_none_match` 改用 `conditional.etag_matches`；`file_sync_engine` 的 `_canonical_etag`/`_current_user_localpart` 复用 `conditional.canonical_etag`/`entry_auth._user_localpart`。测试：`ctl_client` 新增 failover/凭据/单实现断言，新增 ETag 归一测试；pytest **947 passed**。
+- **团队共享文件读回/路径原语去重（第七轮，审计 P1-3）**：`team_files_api.py` 的 `/team-file` 与 `/team-file-raw` 抽出唯一 `_tf_read_shared`（token 校验、路径白名单、敏感 404、容器/共享目录定位、Docker 状态映射），两 handler 只保留各自的大小上限/二进制判定/文案；前端新增 `lib/relPath.ts`（`normalizeRelPath/joinRelPath/parentDir/baseName/isSubPath`），`manage/files/pathMove.ts` 与 `lib/teamFileActions.ts` 共用（`.keep`/`tasks/`/`projects/` 保护、覆盖策略仍留在各自模块）；新增 `rel-path.test.mts`；`team_files` 27 项、路径相关 vitest 全绿。
+- **头像 API 与编辑器逻辑收拢（第八轮，审计 P1-2）**：新增 `api/domains/avatarShared.ts`（`createAvatarApi(kind)` 统一 workers/teams/managers 的路径、GET 404→null/其他非 2xx 抛 `HTTP <status>`、PUT 原始字节与 Content-Type、DELETE；`matrixSynced`/`matrixError` 原样透传），`workerAvatar`/`managerAvatar`/`teamAvatar` 改薄包装且导出名/类型不变；新增 `lib/avatarDraft.ts`（文件校验先类型后 2MB、预设取图、错误映射、保存/删除的 Matrix 同步失败与重试提示、team>manager>worker 目标解析），Profile/Worker 编辑器共用，Matrix profile 与共享存储两条路径及 UI 差异保留；Worker 预览 effect 依赖补 `isManager` 修同名切换漏刷新；新增 `avatar-api.vitest.test.ts`（10）与 `avatar-draft.test.mts`（10）。
+- **团队共享文件校验/删除编排去重（第八轮，审计 P1-3 余项）**：新增 `lib/verifiedTransfer.ts`（`readBackMatches` 读回摘要比对、`removeEachWithDigest` 按序带摘要删除并回报首个失败）；`manage/files/pathMove.ts` 与 `lib/teamFileActions.ts` 共用这两步，两套上层语义保持不变（pathMove 批量先写后删+删源失败回滚新文件；teamFileActions create-only/全部校验通过后删源/失败保留原件；step/code/文案与 `.keep`/受保护路径策略仍在各自模块）；`files-batch2` 新增 2 个 `runMoves` 删源失败回滚与回滚失败用例（29 通过），新增 `verified-transfer.test.mts`（3）。
+- **语义色/对比度主题化（第八轮，审计 UI-06）**：`theme.ts` 新增 `warn`（亮 `#ad4e00` 对白 5.43:1、暗 `#faad14` 对 `#141414` 9.70:1），`fail` 亮色校准为 `#cf1322`（5.57:1；暗 `#f87171` 6.66:1）；未设 Team Admin、持久受阻、待核对、待人工验收等警告统一 `t.warn`；RuntimeApprovalCard/SecureInputCard/Worker OOM/错误提示换 `t.fail`；FilePreview/DocumentPreview 的 #666/#999 错误/空/加载文字换 `t.text`；不改文案/交互/布局，RuntimeApprovalCard 的 UI-03 二次确认保持。
+- **形状守卫与 task-id 单一实现（第八轮，审计 P2-6）**：新增 `lib/parse.ts`（`isRecord`/`optStr` 不 trim/`optTrimmedStr`/`optFiniteNumber`/`optNonNegNumber`）与 `lib/taskIds.ts`（对齐 Controller `isSafeTaskID`，首字符字母数字）；8 个 domain/lib 文件删本地 `isRecord` 并复用，`taskReview`/`runtimeHitl`/`taskArtifact` 的 task-id 校验统一（`context_id` 保留宽松字符集，不收紧协议）；新增 `parse-taskids.test.mts`（2）。Node 直测模块的相对 import 用 `.ts` 扩展名并启用 `allowImportingTsExtensions`（tsc `noEmit`），修复 `--experimental-strip-types` 下的模块解析。
+- **验证口径小修（第八轮）**：`vitest-gate` 默认集纳入 `avatar-api.vitest.test.ts` 与 `files-batch2.vitest.test.ts`（27/74 文件）；修正 `team-model-panel.test.ts` 中因 Team Admin 下拉而失效的「无 antd.Select」旧断言（限定唯一 Select 为 Team Admin）。
+- **看板筛选迁出语音模块（第九轮，审计 P2-5）**：新增 `workflowboard/filter.ts` 承载 `TaskBoardFilter`/`NODE_STATUS_GROUPS`/`TASK_FILTER_LABELS`/`filterBoardEvents`/`compactText` 等；`WorkflowBoard`、`workflowboard/types`、`WorkbenchPage` 改从看板模块导入；`lib/voiceNavigation.ts` 保留兼容 re-export 并复用 `compactText`，workflowboard 不再反向依赖语音导航；`voice-navigation` 测试补 4 项（迁移同一实现/筛选行为/状态口径差异/依赖方向）。
+- **媒体类型/扩展名判定单一来源（第九轮，审计 P2-9）**：新增 `lib/mediaKinds.ts`（图片/视频/音频/文本扩展集、`extOfName`/`extOfBaseName`、各判定、`previewKindFor`、缩略图预算、caption 白名单、last_body 标记）；`manage/files/mediaKinds.ts` 保留兼容 re-export；`mediaGallery`/`mediaCaption`/`TeamOverviewShared`/`ArtifactsShared`/`reviewWorkspace`/`FilePreview` 等改用单一来源，保留各口径差异（灯箱视频多 ogv/mkv、caption 文档/压缩包/heic、last_body 正则、Artifacts 图片集不含 avif、caption 点段边界）；新增 `media-kinds.test.mts`（14）。
+- **任务动作错误映射与归档编排统一（第九轮，审计 P2-10）**：新增 `lib/taskActionError.ts`（回执无效 → `byStatus` → 409 `conflict` → detail/fallback 固定顺序），`TaskExecutionRetry`/`TaskPersistSection`/`TaskHandoffRetry`/`RuntimeApprovalCard` 四处错误映射收敛（各自 400/403/404·405 文案、409 detail 特判、验收绑定前置校验保留）；新增 `lib/taskRoomArchiveAction.ts` 的 `runTaskRoomArchiveMutation`，两任务房归档组件共用 mutate→回执/错误/notice 编排，各自 busy key、刷新/onChanged 顺序保留；新增 `task-action-error.test.mts`（2）。a11y 静态门扩到 18 个 beta2 新组件（含 SecureInputCard 字段名、ProjectFiles 预览键盘可达）。
+- **文件浏览面板统一与 UI-09/10/11/04（第九轮，审计 P2-11 + UI）**：新增 `components/FileBrowserShared.tsx`（`FileBreadcrumb`/`FileRow`/`FileListStatus`，写操作由调用方传入）；`AgentExportsDialog`/`TeamSharedFiles`/`ProjectFiles` 共用，保留只读 vs 可写/受保护目录/403 语义；去掉重复标题/关闭/刷新（刷新项目文件/刷新共享文件各 1）；切目录 loading 清空旧条目并禁用操作；删除确认 danger、多文件上传 loading +「上传中…（n/m）」+ 锁行操作；主操作/行操作/关闭按钮触控 ≥44px（抽屉/弹窗关闭 X 在粗指针下补 44px）；新增 `file-browser-shared.vitest.test.ts`（14），更新 agent-exports/team-file-actions 断言。
+- **助手会话/相册/产物卡/诊断/验收状态 UI（第九轮，审计 UI-04/09/12/13/14/15）**：AssistantTopics 按钮 ≥44px、面板头去重、永久删除行内确认自动聚焦/ Esc 取消/ Tab 圈定/确认期间禁用同行恢复与删除；AlbumGallery 主图改原生 button（Enter/Space 开灯箱、aria-label 预览名）；TaskArtifactCard 大文件/敏感确认显示「下载中…」并 aria-busy/防双击；Worker 运行态与评审状态枚举中文映射（未知回退原文、去重、走 tr），Worker 诊断 404/405 合并不支持提示且不显示刷新；补 `assistant-topics-dom` 焦点行为测试、`album-gallery-a11y`（5）、`task-approval-status-ui`，扩展 task-artifact-ui/worker-diagnostics-ui。
+- **验证口径（第九轮，审计 P1-1/P1-2）**：新增 `scripts/test-all.mjs` 自动发现全部 76 个 vitest + 35 个 node:test 文件，显式排除 6 个（2 个需 jsdom：process-bar-ux/chat-room-isolation；4 个用 vi.mock/fake timers：ckpt-fallback/cluster-meta-api/cluster-meta-card/manage-checkpoint-card，均写明根因，依据失效会自动恢复执行）；`vitest-gate` 补 `.svg/.webp` dataurl loader、`import.meta.url` 指向测试源文件、top-level await 自动回退 ESM（banner 兜 createRequire/__dirname）且默认 CJS 路径不变；`vitest-shim-runner` 设 `__vitest_worker__`、加载失败明确 FAIL；`chat-parity-finish` 的 RoomChatBubbles formatted_body 接线断言更新为合法的 3 处（secure.before + ATTENTION + 主气泡）；`package.json` 增 `test`/`test:gate`。默认 27 文件门保持不变。
+- **知识图谱性能优化（第十轮；用户口径：只优化性能、默认 3D 不变）**：节点视觉共享单位几何（core/glow/orbit/pick 由每节点 4 个几何 → 全图 4 个；材质仍逐节点独立）；`SpriteText` 配置期间暂缓 `_genCanvas`，每标签 canvas 重绘 9→2；2070 节点 visual 构建实测约 401–417ms→84–106ms（−74%～−80%）、几何 8280→4、标签重绘 18630→4140；默认 3D 视图跳过 `clusterGridLayout`（切 2D 才算，2070 节点省 ~5.2ms + 布局中间结构），2D 缩放/聚焦/切回语义保留；>500 节点 DPR 封顶 1.5→1.25（dpr2 像素 −30.6%）、首次挂载先双 rAF 上遮罩再同步 warmup（warmup/物理/收敛/暂停策略未改）；新增 `graph3d-perf.test.mts`（7）与 `graph3dPerf.smoke.mjs`（与 19f568b7 基线同进程对比）。默认视图/交互/全节点标签/拾取/轨道环/光晕保持。
+- **PPT 预览对齐 Dashboard 可移植做法（第十轮；用户口径：看 Dashboard 怎么做）**：核实 Dashboard 用 `@extend-ai/react-pptx@0.6.2`（10.3MB wasm + ~5.3MB 字体动态分包 + worker + 动态 import + Next.js 静态资源），工作台单文件 Blob 插件受 `noModuleImportsGuard` 禁 import 且包仅 ~5MB → **不引入该依赖/动态 import**，继续 `@web-ppt/core@0.8.0`（纯 JS；支持 .ppt/.pptx）；采用 Dashboard 可移植做法：解析一次 + 每页 sanitize SVG 有界 LRU(32)（主画面/缩略图共用）、缩略图 IntersectionObserver 懒渲染（可见才 render、离开释放 DOM、当前项 aria-current 并滚动可见）、键盘（Arrows/Home/End/PageUp/Down，排除输入区/修饰键/长按 repeat）与画布滚轮翻页（400ms 节流/4px 惯性过滤/首末页不接管、不碰 Esc）、加载/错误/取消/不重复 onError；新增 `lib/pptxPreview.ts`、`pptx-preview.test.mts`（15）、`pptxPreviewPerf.smoke.mjs`（32 次访问/15 唯一页：render 32→15 −53%、耗时约 2.0×；首屏缩略图 6 次 vs eager 80）；缩略图/aria 文案补 i18n（DICT+2）；PDF 仍原生 embed；`document-preview.test.mts` 更新契约。
+- **P1-2 余项：头像回退链收拢（第十轮）**：`useWorkerAvatar.ts` 新增纯函数 `resolveMemberAvatarSrc`（team→leader→worker→manager→matrix→undefined）与 `useMemberAvatarSrc`（共享头像→Matrix mxc blob→首字母，共享已命中缓存时跳过 Matrix 请求）；替换 SharedMemberAvatar、ChatSwitcher.TeamAvatar、RoomChatComposer.MentionAvatar、RoomChatMessageRow.ThreadSummaryAvatar、MemberDetail 头部、RoomChatBubbles.SenderAvatar、TeamSection.MgAvatar/ManagerAvatarBadge、ManagerDetailPane.ManagerHeaderAvatar 的重复解析，渲染外壳/尺寸/样式/children/状态灯/选择器全保留；新增 `avatar-shell.test.mts`（21，真 hook+JSDOM）与 `avatar-shell.vitest.test.ts`（15）。
+- **UI-14 余项与 ManagePage 轮询失败退避（第十轮）**：RuntimeApprovalCard 新增 `severityLabel`（CRITICAL/HIGH/MEDIUM/LOW/INFO → 严重/高/中/低/提示，大小写无关、未知回退原文、走 tr；配色/Tag/UI-03 二次确认不变；i18n +5 键）；`refreshTree`/`refreshAdmin` 返回 `Promise<boolean>` 成败，新增纯 helper `managePoll.ts`（并发两路、任一 false/抛错→本轮 false），ManagePage poller 接回 `usePoller` 失败退避（30s→60s→120s，成功清零），admin 2–15s 重试/手动报错/非 admin 成功语义保留；新增 `manage-poll-report.test.mts`（5）+ task-review-ui severity 用例。tree 静默失败仍无可见横幅（保持旧语义，仅退避）。
+- **验证口径（第十轮）**：shim runner 支持 `@vitest-environment jsdom`（运行时从 node_modules 加载 jsdom，不打包），`process-bar-ux`、`chat-room-isolation` 从排除恢复并通过 → 排除 6→4（仅剩 vi.mock/fake timers 4 个）；gate/node 单文件 120s 超时兜底；legacy 独立脚本 4 败根因修复（陈旧 i18n 单源、webp loader/TSX 打包、目录 type fixture、#1544 304 缓存跟随接线）→ 31/31 通过；`jsdom@31.2.0` 声明为 devDependency 并更新 lockfile；a11y 静态门扩至 21 文件（GraphCard/Graph3D/DocumentPreview），Graph3D 自动旋转 Switch 补 aria-label。
+
+- **包体瘦身（第十一轮）：3D 依赖死路径 stub**：在既有 `three/webgpu` stub 上新增 7 个最小替身（`polished`、`tinycolor2`、`ngraph.graph`/`ngraph.forcelayout`、`TrackballControls`/`FlyControls`、`float-tooltip`）；每个候选先按 `Graph3DEngine`/three-forcegraph/three-render-objects 源码逐层确认调用面，默认 3D（orbit + d3 + 空 label/tooltip）不变。实测 `dist/index.js` 3,680,132→3,563,101 bytes（−3.18%）、`gzip -9` 1,112,174→1,077,839（−3.09%）、vite modules 846→749；sourcemap sources 615→544（ngraph/polished/tinycolor2/float-tooltip/preact/d3-selection/@babel runtime/Trackball/Fly 共 78 个真实模块出包）。新增 `tests/bundle-slim.test.mts`（11；含 polished/tinycolor 对真实包 148 命名色逐值对照 + 死路径契约守卫）。
+- **死代码与陈旧脚手架清理（第十一轮）**：删除 14 个 tracked 文件（133,111 bytes / 2,984 行）——无挂载点的 `SpawnMessages` 消息链路（组件 + `getSpawnMessages`/类型 + `foldMessageContent`/`classifySpawnMsgError`/`spawnHasMoreCount` + 16 个 vitest 用例）、`MyScopeCard`、退役的 `jumpContextWindow` + smoke、只被 `api.ts` re-export 且无消费者的 `templates` API 域、6 个旧 dev 审计页、2 份陈旧 TASK 任务书；`legacy-migrate` 去掉 4 个死 helper 用例（保留 17 个活断言）；另移除 `icons.tsx` 中未使用的 `AppIcon` export（非整文件删除）。新增 `tests/no-dead-source.test.mts`：AST 扫描 src 死文件 + API 域级“barrel-only 死域”门（入口/`.d.ts` 之外无 allowlist）；`src/pending/parse.test.ts` 的 26 个 check 迁为 `tests/pending-parse.test.mts`（node:test，26 用例）。
+- **可选 runtime 发布包（第十一轮）**：`tools/pack-plugin-zip.sh` 新增 `--runtime`（allowlist = 10 个根级运行时/合规文件 + `agentteams_connector/**`，输出 `...-runtime.zip`，不覆盖全量包）与 `--check`（只读 `git ls-files` 的防漏门：所有 tracked 文件必须显式归类，未知/新类型直接失败；校验 entry、connector 全量、顶层 `.py`、禁 pycache），**默认全量 tracked 规矩不变**；选择逻辑抽到 `tools/package_manifest.py`，新增 `tests/test_package_runtime.py`（48）。基于基线快照的试验包 75 条目 / 1,561,933 bytes（较 884 条目全量包 −69.29%）；`dist/index.js` 占 runtime 包压缩后 71.04%。
+- **验证口径（第十一轮）**：`test-all` 现为 vitest **72/76 文件、1022/1022 用例**（4 个 vi.mock/fake timers 显式排除）+ node:test **42/42 文件、304/304 用例**；默认 `vitest-gate` 27/467；`pytest` 947→**995**（+48 packaging 防漏门）。
+
+- **文件上传/详情修复（第十二轮）**：修复 2/3 栏布局下 files 域同时挂载 mid + right 双实例导致的「所选文件已不在最新数据中」（right 实例状态停在根目录；2/3 栏改为 mid 单实例持详情，4 栏保持不变；同时消掉重复 files/quota/trash 请求与轮询）；上传到树选中目标目录时不再只刷新当前根目录——队列项记录目标 `dir`，成功回调按 目标==当前 → 强制刷新当前目录 / 目标!=当前 → `enterDir(target,{force:true})`（树缓存随 dirPath 重置），并让新上传文件行 `scrollIntoView` 滚入视野 + 1.6s 高亮；`enterDir` 归一尾斜杠，上传队列 `path` 不再拼出 `docs//a.txt`；新增 `files-upload-target-refresh.vitest.test.ts`（13）并更新 files-layout/actions/upload-queue 测试。1366 下详情为 Drawer、1600 保持内联 split、1200 为 Drawer、1 栏 Sheet；3D/PPT/其余域未动。
+- **1.3.1 零遗留收口（第十三轮，审计 A1–A3）**：`.agent-exports` 写保护先做路径归一（反复 percent-decode、反斜杠/连续斜杠/`.`/`..` 折叠）再匹配，覆盖点段/编码绕过；回收站恢复 `POST .../trash/{id}/restore` 转发前查同上游 trash 列表确认原路径：`.agent-exports` 403、列表失败/无法确认 502 fail-closed、安全路径正常恢复（+38 pytest）；`RoomUsage` 图例与饼图共用 `sliceColor`，>6 Worker 不再取模错配（+3 node）；attention 两条房间路径透传 `submissionId`（事件 content/正文 `submissionId=`；1.3.1 事件/API 实际无该字段，Controller 未来补），`attentionPendingKind` 以 `APPROVAL` kind 为权威信号，canonical attention 按 taskId 覆盖 room 影子（不再要求同 kind；+22 node/+4 pytest）；发布文档（`docs/README`、`docs/01-install`、`docs/14-architecture` 中英）版本/安装 ZIP/兼容范围更新到 `v0.5.2-beta2` / QwenPaw 2.0–2.3。
+
+**范围外（未做/后续）**：R3 `project_uid`/`project_key`（未来 AgentTeams 版本，仍在 `feat/workbench-0.5.2` 线）；任务列表 UI（Controller 有 `GET /api/v1/tasks`，本轮不做）；#438 专用审片工作区（AT 1.3.1 无 `preview/` producer，仅就绪判定 + 任务文件审稿预览入口）；#424 的 artifact-library/任务文件夹/HTML 沙箱预览/文档封面；#425 的连续语音/AssistantRail；#421 的头像迁移/poses；视频 Range 播放（代理无 Range，仅完整 200 缓存）；其余可选 P2 见 PR/审计证据。
+
+**已知限制（摘要）**：4 个使用 vi.mock/fake timers 的 vitest 文件仍未在真实 vitest 下运行；本地 vitest 为 shim；2070 节点为 synthetic benchmark，真实 2070 KB 浏览器压力与 DPR 1.25 观感未验；触控/焦点未真机；tree 失败提示、WorkerDetailPane 头像入口、源码正则测试债保留；runtime 包可选、旧 loader 未验证且不含 docs/CHANGELOG；上游 1.3.1 既有问题（单个坏 meta 致 `GET /api/v1/tasks` 全表 503、legacy TeamAdmin initialPassword 脱节、无自助改密/重置、attention 事件/API 不返回 submissionId）转未来版本；A3 的文本答复门控仍依赖 submissionId/当前验收问句；审计 P2 代码健康债（secure marker 解析重复、`shared.ts` Headers 潜伏分支、`taskMetaGuard` 镜像、超长组件、`dist/index.js` tracked、两处本地 error-body 解析）保留为工程债。
+
+**验证**（最终 head）：`tsc --noEmit` 0；`i18n-gate` DICT=3508 缺 0 重 0；`vitest-gate` **27 文件 / 467 用例通过**（本地注册门）；`test-all`：vitest **73 文件 / 1036 用例通过**（77 个中显式排除 4 个，均为 vi.mock/fake timers）+ `node:test` **43 文件 / 329 用例通过**；`pytest` **1037 passed**；`vite build` OK（749 modules）；`dist/index.js` 3,566,032 bytes（`gzip -9` 1,078,767）；全量发行包 **884 条目**、可选 runtime 包 **75 条目**（不含 sourcemap）；QwenPaw 2.3.1 + AgentTeams 1.3.1 实机复验记录见 PR/证据；全量/runtime 资产的 bytes/sha256 见 GitHub Release（全量 884 条目；runtime 75 条目 / 1,532,091 bytes sha256 `a66f5fdd…`，不含 docs/CHANGELOG）。
+
+## 0.5.2-beta1（AgentTeams 1.3.0 对齐 + HITL/secure-input + PDF/PPT 预览 · 2026-12-18）
+
+基于统一入口/登录线，补齐 AgentTeams 1.3.0 适配、Dashboard 缺口，以及 P1 的 HITL/secure-input 与附件预览；版本号保持 `0.5.2-beta1`。
+
+**登录线基础**
+- 统一入口内外网双地址 / 每槽认证 / 多账号切换 / 单入口登录收口（入口与账号语义见登录线条目）。
+- 每次导出密码的 v4 密文信封导入导出、L2 隐藏管理域、TeamSection hooks 修复、凭据落盘加密与换人/L2 凭据卫生、宿主侧栏 AT工作台。
+
+**AgentTeams 1.3.0 对齐**
+- 入口管理员密码轮换 + LAN HTTPS；Worker/Manager Harness 健康报告与探测；任务文件/Trace（任务巡检抽屉）；聊天上下文用量/压缩/取消。
+- Agent 展示名（Dashboard #287）：Worker 树透传 `workerName`/`identity`；前端 `workerDisplayName()` 优先显式名，其次 `IDENTITY.md` 的 `Name:`，最后 CR 名；已接入 Worker 详情/团队树/Worker 会话/首页新任务/命令面板/上下文面板。
+- Steer / 停止单 Agent（AT 1.3.0）：解析 `com.agentteams.execution`；1:1 活跃执行时附带 `com.agentteams.control` steer，群聊按 @ 提及附带 `com.agentteams.group_control`；composer 显示执行中停止按钮并直发 stop 控制。
+
+**Dashboard 缺口与头像**
+- 个人头像：上传 → Matrix profile `avatar_url`，头部/账号卡显示；`/matrix/upload` 增加 `purpose=avatar` 服务端校验（≤2MB、PNG/JPEG/WebP/GIF、魔数）；前端共享 profile 缓存并去重请求，切账号/登录/导入后刷新；只改当前登录 human 的 Matrix profile（不改 Worker/Manager）。
+
+**P1：附件预览**
+- PDF 沿用 QwenPaw 宿主同款浏览器原生 `<embed>`；PPT/PPTX 使用 `@web-ppt/core` 0.8.0 纯前端解析 + SVG（支持 `.ppt`，50MB 上限，上一页/下一页，SVG 清理，下载兜底）；文件页 `previewable` 增加 pdf/ppt/pptx。
+- 说明：QwenPaw 宿主 FilePreview 仅支持 image/PDF/md/html/csv（无 PPT、无插件可调用预览 API）；PDF 复用宿主同款原生 embed，未引入 pdfjs；PPT 仅补最小前端库。
+
+**P1：HITL / secure-input**
+- `org.agentteams.approval` 工具审批卡：结构化 `com.agentteams.answer`（kind=tool_approval，带 context_id/agent_id/actor/tool_name）或旧 runtime 命令映射；审批终态与自己的提交按时间线归并，不把发送成功当 Agent 接受。
+- `org.agentteams.run` confirmation：questions/options/多选/自由输入/requested_of/reply_format/status/severity/risk_details；Ask User 选项+自由输入 → `com.agentteams.answer`（kind=ask_user，lossless `responses`）；支持终态回执与 `requested_of` 门控；结构化 attention 不再生成旧启发式 pending/决策卡。
+- secure-input：精确单行 `[secure_input:<32hex>]` 卡片（仅 Matrix L1）；浏览器 WebCrypto AES-256-GCM + RSA-OAEP-SHA256；BFF 固定路径 `GET/POST /agentteams-proxy/secure-inputs/{id}[/submit|cancel]` 始终用用户 Matrix token、32hex/无 query/no-store/65s/12KiB、拒绝 3xx、上游状态透传；聊天只发非敏感回执，凭据不进消息/日志。
+
+**兼容性与版本**
+- 新增 `@web-ppt/core` 0.8.0（MIT），`THIRD-PARTY-NOTICES` 与 bundle banner 已登记；无 PDF 第三方库；无 schema 迁移。
+- 本分支不包含未来开发分支上的其他功能（秘书任务工具/KB/产物等）。
+- 版本载体：`plugin.json`、`frontend/package.json`、`frontend/package-lock.json`、`README.md` / `README-en.md` = `0.5.2-beta1`；dist 已重建。
+
+**验证**
+- 后端 `pytest tests/` 847 passed；node 37/37；files-actions 6/6；a11y 13/13；chat-run-blocks 18/18；hitl-protocol 3/3；tsc；i18n 缺0 重0；`vite build`。
+
+## 0.5.2-alpha.1（D41 单一入口设置：一个入口地址 + 一个 L1 管理员账号 · 2026-11-17）
+
+AgentTeams 已收敛为单一入口（Higress 统一暴露一个地址：`/api` → Controller、`/_matrix` → Matrix、`/v1` → 模型网关，Console 不对外）。设置页从「多套地址 + 多套凭据」收敛为**一个入口地址 + 一个管理员账号**，其余地址由入口派生。
+
+- **设置页三字段**：AgentTeams 入口地址 / 管理员账号（L1）/ 管理员密码；「保存并验证入口」= 保存 + 自动登录 + `GET /api/v1/me` 确认 L1；「测试连接」可用草稿值直接验证（不落盘）
+- **后端 config 收敛**：新增 `entry_url`（`config_schema`: single/legacy）；入口存在时派生 `controller_urls`/`matrix_homeservers` 为同一 origin（Controller=`/api/v1`、Matrix=`/_matrix`），旧多地址字段保留读取、不硬删；旧配置迁移写回新字段并记 `legacy_migrated`（清空入口 = 回退旧形态）
+- **单账号自动会话**：管理员账密即 Matrix 账号（L1），保存后自动 `POST /_matrix/client/v3/login` 换 token 并落盘 `matrix.*`（脱敏，永不回前端），Controller 管理面/聊天/通知直接可用；旧 controller_token / console_session 仍作为高级兼容配置生效
+- **前端**：旧多地址/凭据配置收进「高级 / 兼容配置」折叠区（默认收起，字段与保存逻辑保留）；单入口草稿校验（URL/必填/账号密码）纯函数化并加 node 单测
+- **测试**：后端新增 `tests/test_single_entry_config.py`（归一/迁移/派生/redact/PUT 校验/自动登录/controller_auth 与 attention 经入口地址）与 `tests/test_entry_auth.py`（登录/me/L1 判定/token 复用/落盘）；前端 `tsc --noEmit` + `vite build` + `node --test tests/entryDraft.test.mts`
+
 ## 0.5.1（首个正式版：聊天对齐收口 · 模型成对写入 · 发版前审计清理 · 2026-11-17）
 
 首个正式版，脱离 `0.5.0-beta` 线：内容 = `0.5.0-beta.17.2`–`17.6` 聊天线 + 模型 provider/model 成对写入强制执行 + 发版前全量审计清理。逐版明细见下方各 `beta.17.x` 条目，发布说明见 `方案与设计/工作台插件/release/RELEASE-v0.5.1.md`。
@@ -86,6 +202,7 @@ Beta.17 汇总见 `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.1
 - 清理源码注释中剩余的真实内网示例地址（`httpUrl.ts`），统一为 `192.168.x.x` 占位；发布物零内网 IP/凭据。
 
 **测试**：tsc 0 · build 0；pytest 738（16.142 基线）。
+
 ## 0.5.0-beta.16.143（敏扫/文档收口 · 2026-11-08）
 
 **安全/文档**
@@ -93,6 +210,7 @@ Beta.17 汇总见 `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.1
 - README 当前线更新为 `release/16.69`（16.142→16.143），beta.17 release notes 进入 DRAFT 待验收。
 
 **测试**：pytest 738 · tsc 0 · build 0。
+
 ## 0.5.0-beta.16.142（CodingCLI 语音模型 · 2026-11-08）
 
 **新增**
@@ -102,6 +220,7 @@ Beta.17 汇总见 `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.1
   - 说明行标明「QwenCode 语音/转写模型」，与 vision/image 分区区分。
 
 **测试**：pytest 738 passed · tsc 0 · build 0。
+
 ## 0.5.0-beta.16.141（文件全局搜索 · 2026-11-08）
 
 **新增**
@@ -112,6 +231,7 @@ Beta.17 汇总见 `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.1
 - 端点不可用（404/403/501）降级为「全局搜索不可用」，当前目录过滤不受影响。
 
 **测试**：tsc 0 · build 0。
+
 ## 0.5.0-beta.16.140（文件详情卡圆角 · 2026-11-08）
 
 **样式**
@@ -119,6 +239,7 @@ Beta.17 汇总见 `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.1
 - 深色/浅色 token 适配；文件页三视图与详情栏内部布局不变。
 
 **测试**：tsc 0 · build 0。
+
 ## 0.5.0-beta.16.139（集群页控制器卡 · 2026-11-08）
 
 **新增**
@@ -126,6 +247,7 @@ Beta.17 汇总见 `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.1
 - 401/403 → 整卡隐藏；单端点失败只让对应格显示「—」；`dev` 版本标注「镜像未注入版本」。
 
 **测试**：tsc 0 · build 0。
+
 ## 0.5.0-beta.16.138（文件树高亮修复 · 2026-11-08）
 
 **修复**
@@ -134,6 +256,7 @@ Beta.17 汇总见 `方案与设计/工作台插件/release/RELEASE-v0.5.0-beta.1
 - 空白点击提升到页面根容器，详情栏（aside）内点击不误清。
 
 **测试**：tsc 0 · build 0。
+
 ## 0.5.0-beta.16.137（文件页收口 · 团队设置 UI · 模块更新/桥安装 · 2026-11-08）
 
 **文件管理**
@@ -170,6 +293,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - `RoomChatTurnParts.tsx` 抽出 TurnHeader/日期分隔/未读线，与消息组首行共用同一实现。
 
 **测试**：pytest 738 · vitest 394 · `tsc` 0 · build 0。
+
 ## 0.5.0-beta.16.134（思考折叠/文件二批/检查点卡/同步触发 · 2026-11-07）
 
 **新增**
@@ -179,6 +303,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - 同步：宿主 `watchfiles` 监听 `files/**`（2s 去抖）、Agent 回合结束触发、关机 ≤10s 小文件 flush、`sync_paused` 暂停开关（API+UI），优先级 手动>agent_stop>watch>定时。
 
 **测试**：pytest 738 · vitest 373 · `tsc` 0 · build 0。
+
 ## 0.5.0-beta.16.133（聊天 DB/文件 DnD/媒体灯箱/同步背压/管理灯/Tracing/语音 · 2026-11-07）
 
 **新增**
@@ -194,6 +319,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - `clampPan` -0 归一；聊天写库失败不污染内存窗口（失败静默且可重试）。
 
 **测试**：pytest 728 · vitest 314 · `tsc` 0 · build 0。
+
 ## 0.5.0-beta.16.132（mark-read 422 修复 · 2026-11-07）
 
 **修复**
@@ -201,6 +327,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - 同时保留 16.131 的 `Content-Type: application/json` 默认（其他 POST 少头时不再 422）。
 
 **测试**：pytest 681 · vitest 222 · build 0。
+
 ## 0.5.0-beta.16.130（#1544/#1545 适配 · 2026-11-07）
 
 **新增/适配**
@@ -211,6 +338,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - sync/status 调用不变（形状仍五字段，适配 #1545 元数据实现）。
 
 **测试**：pytest 680 · vitest 219 · `tsc` 0 · build 0。
+
 ## 0.5.0-beta.16.129（双地址空槽修复 · 2026-11-07）
 
 **修复**
@@ -218,6 +346,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - 凭据按槽位继承不变（`***` 占位仍取旧秘密），位置不迁移。
 
 **测试**：pytest 672 · vitest 213 · build 0。
+
 ## 0.5.0-beta.16.127（地址协议识别 · 2026-11-07）
 
 **修复**
@@ -228,6 +357,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 **依据**：浏览器地址栏 HTTPS-first（Chrome/Edge/Firefox）、curl `--proto-default https`、nginx 对 TLS 端口收明文返回 400；探测结果按 host:port 缓存 10 分钟。
 
 **测试**：pytest 9（新增协议解析）+ vitest 213 + `tsc` 0 + build 0。
+
 ## 0.5.0-beta.16.126（R4 静态 a11y 门 · 2026-11-07）
 
 **新增**
@@ -235,6 +365,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - 关键页修复：工作流看板（BoardView / blocks / panels）、文件区（FilesSection）、Worker 详情（WorkerDetailPane）、同步设置弹窗补 aria-label / 键盘可达性。
 
 **测试**：vitest 211 passed · `tsc --noEmit` 0 · `npm run build` 0。
+
 ## 0.5.0-beta.16.125（修复模块更新崩溃 · 2026-11-07）
 
 **修复**
@@ -243,6 +374,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - `moduleEntryVersions()` 增加对象 map 兜底；新增真实 beta 形状的回归测试（对象 modules + 对象 versions + bundle pluginId）。
 
 **测试**：vitest 198 passed · `tsc --noEmit` 0 · `npm run build` 0。
+
 ## 0.5.0-beta.16.124（千锻工作台重构 · 2026-11-07）
 
 **变更**
@@ -252,6 +384,7 @@ English version: [CHANGELOG-en.md](CHANGELOG-en.md)
 - 删除无挂载的 `CrdManage.tsx` 与 `ModuleUpdatesPanel` 转发壳；CRD 建队折叠区与行操作保持不变。
 
 **测试**：vitest 195 passed · `tsc --noEmit` 0 · `npm run build` 0。
+
 ## 0.5.0-beta.16.123（2026-11-07 · 上传队列 / 树视图批量）
 
 **新增**
@@ -773,7 +906,7 @@ Coding CLI 面板（安装/升级/settings）从「三行列表 + 单 settings �
 本批 = 15.29 使用反馈 3 件：① LLM 调优「首段输出超时 / 输出中断超时」**有的 Worker 预填充当前值、有的没有**；② Qwen Code settings **还是没法用**（没有结构化表单）；③ 另两个 coding CLI（opencode / qoder）配置**覆盖了吗**？三件全部按层归因、单点修复。
 
 **修复**
-- **流式超时「有的有有的没有」= 运行时 env 读 flaky（真根因，非配置差异）**：15.28 已把 stream 组预填链接到 `GET /workers/{name}/runtime-env` 实读容器 PID 1 实际值。但实测该端点**间歇性 flaky**——同镜像/同 runtime 的 29 个 Worker 里 5 个 `count=0`、24 个 `count=55`，同一 Worker 复测 55↔空抖动；深挖发现 flaky 形态是 **docker exec 挂起 ~20-30s 且成串突发**（连读 12 次 3 次挂 20s+、正常读 1.3s），不是简单的空读。空 env/挂起时预填退化为 QwenPaw 内置默认 30s（真实生效值却是 entrypoint 设的 300s），两种都错 → 用户见「有的有有的没有」。修（`runtime_env_api.py`，参考既有 `upgrade_api._probe_cache` 先例）：① **exec cap 8s**（正常 1.3s，挂起 8s 快速失败而非 30s）② **120s TTL 缓存**（env 值只在容器重建 / llm stream hot-apply 时变，首次成功后面板免疫 flaky）③ **stale 回退**（fresh 失败但有历史缓存 → 返旧值，永不返空/不挂——预填链永远拿到真值）④ **`?fresh=1` 绕过**（保存后确认 hot-applied 真值）。+4 回归测试（缓存命中零 re-exec / stale 回退 / 无缓存 502 / fresh 绕过）。**真机 E2E**：sysdev-lead 首次 fresh 1.65s→后续 11 次 ~0s 缓存命中；5 worker 实读最大延迟 8.01s（tech-writer 挂起被 8s cap 封顶 502，不 20-30s）。
+- **流式超时「有的有有的没有」= 运行时 env 读 flaky（真根因，非配置差异）**：15.28 已把 stream 组预填链接到 `GET /workers/{name}/runtime-env` 实读容器 PID 1 实际值。但实测该端点**间歇性 flaky**——同镜像/同 runtime 的 29 个 Worker 里 5 个 `count=0`、24 个 `count=55`，同一 Worker 复测 55↔空抖动；深挖发现 flaky 形态是 **docker exec 挂起 ~20-30s 且成串突发**（连读 12 次 3 次挂 20s+、正常读 1.3s），不是简单的空读。空 env/挂起时预填退化为 QwenPaw 内置默认 30s（真实生效值却是 entrypoint 设的 300s），两种都错 → 用户见「有的有有的没有」。修（`runtime_env_api.py`，参考既有 `upgrade_api._probe_cache` 先例）：① **exec cap 8s**（正常 1.3s，挂起 8s 快速失败而非 30s）② **120s TTL 缓存**（env 值只在容器重建 / llm stream hot-apply 时变，首次成功后面板免疫 flaky）③ **stale 回退**（fresh 失败但有历史缓存 → 返旧值，永不返空/不挂——预填链永远拿到真值）④ **`?fresh=1` 绕过**（保存后确认 hot-applied 真值）。+4 回归测试（缓存命中零 re-exec / stale 回退 / 无缓存 502 / fresh 绕过）。**真机 E2E**：alpha-lead 首次 fresh 1.65s→后续 11 次 ~0s 缓存命中；5 worker 实读最大延迟 8.01s（tech-writer 挂起被 8s cap 封顶 502，不 20-30s）。
 - **Coding CLI settings「没法用 / 没结构化表单」——真根因是两个存量 bug，不是没字段**：① **树编辑器渲染自 `base` 而非 `draft`**：`SettingsTreeEditor` 的 `topEntries=Object.entries(base)`，而输入框 `onChange` 写 `draft` → 受控值绑 base、编辑态写 draft，**改了值输入框不更新**；更致命的是 `base` 为空（全新 CLI 常态，controller 契约 `exists:false, settings:{}`）时 `topEntries` 恒空 → **表单只剩一行「模型」，没有任何结构化字段**（15.26 换内容驱动树编辑器时丢了 dashboard 的「JSON 补丁」兜底）。修：**改从 `draft` 渲染**（结构+值都反映编辑，首帧与 base 一致、编辑后真实更新）。② **浅合并 clobber**：保存时 `Object.assign(patch, buildSecretPatch(...))` 浅合并——secret 与同层非 secret 字段（qwen-code `security.auth` 的 `apiKey` + `baseUrl`、opencode `provider` 的 `apiKey` + `baseUrl`）互相覆盖，**编辑同层字段时另一个字段的改动被丢**。改 `deepMergePatch`。③ **空态结构化表单（seed 模板）**：base 空时按 CLI 预填常用字段成起点（qwen-code=`security.auth{selectedType/apiKey/baseUrl}`；opencode/qoder 模板留空靠 JSON 补丁）——保存即 PUT merge 创建文件；**恢复 dashboard 的「JSON 补丁」逃逸口**（任意字段，同键以补丁为准，非法即阻止）；seed-secret 路径渲染为密码框、留空保存时**剥离不写空串**（`stripEmptyLeavesNotInBase`：base 该处非空主动清空=保留 ""、seed 预填留空=丢弃）；用户主动清空 base 非空字段仍保留 ""（清除语义）。
 - **另两个 coding CLI 覆盖情况（对照 coding-cli-management SKILL.md 实证，非猜测）**：controller 写**全局** `~/.config/opencode/opencode.json`，但 **OpenCode 1.19.0 `run --dir` 只读项目级** `<workspace>/.config/opencode/opencode.json` → 全局配置对 headless 可能不生效；**Qoder 鉴权走 `QODER_PERSONAL_ACCESS_TOKEN` env（非 settings）**，表单只管 model/tools/mcp；**Qwen Code 0.25.1 默认模型 bug**（settings 的 model 可能仍请求 `qwen3.7-max`，自定义网关无此模型 → 403）。三坑以**选中 CLI 时顶部 warning Alert** 前置提示，不藏。
 
@@ -1818,7 +1951,7 @@ tsc 0 / poller 冒烟 8 断言 / i18n 1395 键 0 缺 0 重 / pytest 211（+6 新
 - SGLang 凭据行加悬停说明：本地推理服务通常无认证，仅公网网关 Basic 门才填，默认留空
 - 运维页「模型网关路由」卡移除——模型页已有同款「模型网关配置」（功能超集），重复视图删除
 
-## 知识库首渲竞态（反馈「知识库是 sysdev-team，可一开始显示 daily-* 等本机 agent，切 tab 才正常」）
+## 知识库首渲竞态（反馈「知识库是 alpha-team，可一开始显示 daily-* 等本机 agent，切 tab 才正常」）
 
 根因：初始探测（远端 worker 列表）在飞期间默认渲染"本机宿主 Agent"视图——首帧闪本机列表。现改：探测中一律 loading，探测结束才落远端/本机视图（手动切本机不受影响）。提示文案与实际权限对齐（L1 管理员见全部团队，L2 见自己团队）。
 

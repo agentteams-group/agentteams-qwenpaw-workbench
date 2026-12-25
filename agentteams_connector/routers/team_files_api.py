@@ -81,6 +81,11 @@ def build_team_files_router(
     _kb_is_sensitive = kb_shared["is_sensitive"]
     _kb_tar_entries = kb_shared["tar_entries"]
     _TF_MAX_FILE = kb_shared["max_file"]
+    # ── #429 原始字节读上限（复制/移动/上传的读回 SHA-256 校验走
+    # team-file-raw；文本预览仍走 team-file 的 512KB 上限，互不影响）。
+    # Docker archive 单文件读会整包进内存，32MiB 上限防大对象拖垮连接器；
+    # 超限诚实 413。 ──
+    _TF_RAW_MAX = 32 * 1024 * 1024
 
     # ── team→workers（GET /api/v1/workers 的 team 字段分组）──────
     async def _tf_team_workers(token: str) -> tuple:
@@ -245,8 +250,14 @@ def build_team_files_router(
     # ── GET /team-file?team=<name>&key=<k> ──────────────────────
     # 单文件文本预览；敏感 404（反探测）/ 不存在 404 / 二进制 415 /
     # 超 512KB 413（_KB_MAX_FILE 同源上限）。
-    @router.get("/team-file")
-    async def team_file_read(team: str = "", key: str = "") -> Response:
+    async def _tf_read_shared(team: str, key: str) -> tuple[str, bytes]:
+        """共享文件读回（text/raw 共用）：校验 → 敏感 404 → 定位 → Docker
+        archive → 返回 (name, archive_data)。
+
+        文本预览与原始字节读的差异（大小上限/二进制判定/文案）留给调用方；
+        token 校验、路径白名单、敏感反探测、容器/共享目录定位与 Docker 状态
+        映射只有这一份（审计 P1-3）。
+        """
         token, base = _kb_require_token()
         if not _tf_valid_segment(team):
             raise HTTPException(status_code=400, detail="非法 team 名")
@@ -277,6 +288,14 @@ def build_team_files_router(
         if st not in (200, 304):
             raise HTTPException(
                 status_code=502, detail=f"文件读取失败（Docker API {st}）")
+        return name, data
+
+    # ── GET /team-file?team=<name>&key=<k> ──────────────────────
+    # 单文件文本预览；敏感 404（反探测）/ 不存在 404 / 二进制 415 /
+    # 超 512KB 413（_KB_MAX_FILE 同源上限）。
+    @router.get("/team-file")
+    async def team_file_read(team: str = "", key: str = "") -> Response:
+        name, data = await _tf_read_shared(team, key)
         entries = await asyncio.to_thread(_kb_tar_entries, data)
         file_entry = next(
             (e for e in entries if not e.get("isdir")), None)
@@ -319,5 +338,24 @@ def build_team_files_router(
         except Exception:  # noqa: BLE001 - tar 损坏按不存在处理
             return None
         return None
+
+    # ── GET /team-file-raw?team=<name>&key=<k> ────────────────────
+    # 原始字节读（#429 受保护共享文件动作的读回校验通道）：二进制/大于
+    # 512KB 的文件也可读；同样受 team/key 路径校验 + 敏感 404 反探测 +
+    # Docker 通道 403 语义约束。返回 application/octet-stream。
+    @router.get("/team-file-raw")
+    async def team_file_raw(team: str = "", key: str = "") -> Response:
+        name, data = await _tf_read_shared(team, key)
+        # 只解需要的成员（不调 _kb_tar_entries 的 20MB tar 列表上限——原始
+        # 字节读的限额由下面的 _TF_RAW_MAX 单独裁决）。
+        payload = _tf_tar_member_bytes(data, name)
+        if payload is None:
+            raise HTTPException(status_code=404, detail="文件不存在或已删除")
+        if len(payload) > _TF_RAW_MAX:
+            raise HTTPException(
+                status_code=413,
+                detail=f"文件超过 {_TF_RAW_MAX // (1024 * 1024)}MB，无法读回校验",
+            )
+        return Response(content=payload, media_type="application/octet-stream")
 
     return router

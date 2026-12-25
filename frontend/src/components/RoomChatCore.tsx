@@ -17,6 +17,18 @@ import {
 } from "../threadWindow";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
+import { detectMentions } from "../WorkbenchPageShared";
+import {
+  CONTROL_KEY,
+  GROUP_CONTROL_EVENT,
+  directExecutionActive,
+  executionControl,
+  getDirectExecution,
+  getGroupExecutions,
+  groupControl,
+  groupSteerTargets,
+  groupStopTarget,
+} from "../lib/executionControl";
 import { useTabActive } from "../tabActivity";
 import { useWbViewport } from "../WbViewportContext";
 import { usePoller } from "../usePoller";
@@ -26,6 +38,7 @@ import {
   SearchIcon,
   TodoIcon,
   InfoIcon,
+  MessageIcon,
 } from "./icons";
 import { useStickToBottom } from "./useStickToBottom";
 import {
@@ -48,6 +61,11 @@ import {
 import { selectCompanionIds } from "../pending/tally";
 import { notifyPending } from "../pending/notify";
 import type { PendingItem } from "../pending/types";
+import {
+  buildHitlTimelineState,
+  type HitlTimelineEvent,
+} from "../lib/runtimeHitl";
+import { secureReceipts } from "../lib/secureInput";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -65,6 +83,8 @@ export function useRoomChatCore(props: RoomChatProps) {
     onSend,
     onSendFiles,
     onSendApproval,
+    onSendAddressed,
+    secureInputEnabled,
     onSendEdit,
     onRedact,
     onReact,
@@ -83,6 +103,7 @@ export function useRoomChatCore(props: RoomChatProps) {
     onThreadPanelLayout,
     memberRoles,
     memberWorkerNames,
+    memberManagerNames,
     workerRuntimeByMxid,
     workerBadge,
     sessionState,
@@ -97,6 +118,10 @@ export function useRoomChatCore(props: RoomChatProps) {
     rooms,
     teams,
     onSwitchRoom,
+    assistantTopicsAvailable,
+    onOpenAssistantTopics,
+    voiceRoomAction,
+    onVoiceRoomActionHandled,
   } = props;
  // 头像点击 → Worker 会话抽屉（只读，
   // #1295 端点；404 版本门占位）。团队管理不再挂会话 tab。
@@ -108,6 +133,29 @@ export function useRoomChatCore(props: RoomChatProps) {
     (liveWorkflows ?? []).forEach((ev) => m.set(ev.runId, ev));
     return m;
   }, [liveWorkflows]);
+  // 结构化 HITL 时间线（审批终态 / 提交证明 / 问题回执）：按 room messages
+  // 归并；卡片只渲染状态，不在发送成功时假装 Agent 已接受。
+  const hitlState = React.useMemo(() => {
+    const events: HitlTimelineEvent[] = messages.map((m) => ({
+      origin_server_ts: m.origin_server_ts,
+      runtimeApproval: m.runtimeApproval,
+      answerContent: m.answerContent,
+      confirmationReceipts: (m.runBlocks ?? [])
+        .filter(
+          (b): b is Extract<typeof b, { type: "confirmation" }> =>
+            b.type === "confirmation" &&
+            (b.status === "answered" ||
+              b.status === "cancelled" ||
+              b.status === "expired"),
+        )
+        .map((b) => ({
+          confirmation_id: b.confirmation_id,
+          status: b.status as "answered" | "cancelled" | "expired",
+        })),
+    }));
+    return buildHitlTimelineState(events);
+  }, [messages]);
+
   const [draft, setDraft] = React.useState("");
   // #87 团队共享文件引用——team 名从房间名推导（Controller 建团队房间
   // 命名 "Team: <name>"，provisioner 实锤）；推不出=非团队房间→
@@ -162,6 +210,8 @@ export function useRoomChatCore(props: RoomChatProps) {
   const [readTs, setReadTs] = React.useState(0);
   // 消息搜索面板。
   const [searchOpen, setSearchOpen] = React.useState(false);
+  // 语音导航（#425）预填的搜索词：打开搜索面板时作为初始查询。
+  const [searchInitial, setSearchInitial] = React.useState("");
   // 成员详情卡：选中成员的 MXID，null=关闭。
   const [detailMxid, setDetailMxid] = React.useState<string | null>(null);
   // 工具消息过滤开关（🔧 read_file 之类；默认折叠显示一行，可完全隐藏）。
@@ -385,19 +435,38 @@ export function useRoomChatCore(props: RoomChatProps) {
     void onLoadMore?.();
   }, [revealWindow, onLoadMore]);
 
+  // secure-input 回执归并（Dashboard #420）：Manager 的卡片 + 当前用户的
+  // 回执 → 隐藏回执消息（聊天列表/线程面板都不重复显示）、在卡片上显示摘要。
+  // 与卡片渲染同门控（仅 L1 会话）；Manager 名表缺省时退化为「卡片发送者」。
+  const secureInputReceipts = React.useMemo<ReturnType<typeof secureReceipts>>(
+    () => {
+      if (!secureInputEnabled || !user_id) {
+        return { receipts: new Map(), hidden: new Set() };
+      }
+      return secureReceipts(
+        messages,
+        Object.keys(memberManagerNames || {}),
+        user_id,
+      );
+    },
+    [messages, memberManagerNames, user_id, secureInputEnabled],
+  );
+
   // 过滤无正文无附件的行（Tuwunel 历史偶见空 body 的 m.text 事件）。
   // memo——此前每次渲染（含 hover/chatsTick 等非数据渲染）都重建数组 →
   // threadGroups useMemo 缓存失效（每渲染 O(n²) 重跑）。messages 不变复用引用。
   const visibleMessages = React.useMemo(
     () =>
       messages.filter((m) => {
+        // linked receipts 从列表隐藏（只留卡片上的回执摘要）。
+        if (secureInputReceipts.hidden.has(m.event_id)) return false;
         if (!(m.body || m.url) && m.msgtype === "m.text") return false;
         if (hideTools && m.msgtype === "m.text" && isToolMessage(m.body || "")) {
           return false;
         }
         return true;
       }),
-    [messages, hideTools],
+    [messages, hideTools, secureInputReceipts],
   );
 
   // worker 判定（§4.2 worker-run 内联门控）：成员名表 ∪ 会话状态表 ∪
@@ -458,6 +527,29 @@ export function useRoomChatCore(props: RoomChatProps) {
   const listRef = stick.listRef;
   const t = useThemeColors();
   const tr = useT();
+
+  // 语音导航（#425）：房间内一次性动作——回到底部/打开成员面板/搜索当前会话。
+  // 父组件下发后由本效果执行并回执（父侧清空，避免重复触发）。只读/定位类，
+  // 不发送消息。
+  React.useEffect(() => {
+    if (!voiceRoomAction) return;
+    const { scope, term } = voiceRoomAction;
+    if (scope === "latest_message") {
+      stick.pinToBottom();
+    } else if (scope === "members") {
+      setMemberPanelOpen(true);
+    } else if (scope === "search") {
+      setSearchInitial(term || "");
+      setSearchOpen(true);
+    }
+    onVoiceRoomActionHandled?.(voiceRoomAction.id);
+  }, [
+    voiceRoomAction,
+    onVoiceRoomActionHandled,
+    stick.pinToBottom,
+    setMemberPanelOpen,
+    setSearchOpen,
+  ]);
 
   // 引用跳转：滚动定位原消息 + 高亮闪烁（Element 同款 permalink 行为）。
   // data-jump-target 供验收/测试与滚动锚点观测（高亮 ~2s 后撤除）。
@@ -568,6 +660,28 @@ export function useRoomChatCore(props: RoomChatProps) {
     setRefPickerOpen(false);
   }, [room?.room_id]);
 
+  // AT 1.3.0 执行控制：1:1 直聊（com.agentteams.control）与群聊
+  // （com.agentteams.group_control）。只解析已加载消息里的 execution 信号；
+  // 发送时由 handleSend 把控制并入 content，停止按钮走独立回调（不重复 steer）。
+  const executionAgentIds = React.useMemo(
+    () => Array.from(workerMxids || []),
+    [workerMxids],
+  );
+  const directExecution = React.useMemo(
+    () =>
+      getDirectExecution(
+        messages,
+        user_id || null,
+        room ? Object.keys(room.members || {}) : [],
+        executionAgentIds,
+      ),
+    [messages, room, user_id, executionAgentIds],
+  );
+  const groupExecutions = React.useMemo(
+    () => getGroupExecutions(messages, user_id || null, executionAgentIds),
+    [messages, user_id, executionAgentIds],
+  );
+
   const handleSend = React.useCallback(async () => {
     const text = draft.trim();
     // #87：纯引用消息（无文本）也可发——空文本 + 无引用才拦截。
@@ -588,8 +702,39 @@ export function useRoomChatCore(props: RoomChatProps) {
     if (!onSend) return;
     const replying = replyTo;
     const refs = fileRefs.length ? fileRefs : undefined;
+    // steer：/ 开头 = 普通命令/斜杠命令，不抢占执行；1:1 房间优先直控；
+    // 群聊仅在 @ 到可 steer 的活跃 Agent（或房间只有唯一 Agent）时附带。
+    let controlExtra: Record<string, unknown> | undefined;
+    if (text && !text.startsWith("/")) {
+      if (directExecution && directExecutionActive(directExecution)) {
+        controlExtra = {
+          [CONTROL_KEY]: executionControl(directExecution, "steer"),
+        };
+      } else if (groupExecutions.size > 0 && room) {
+        const mentions = detectMentions(text, room.members);
+        const singleTarget =
+          !mentions.length && workerMxids?.size === 1
+            ? Array.from(groupExecutions.keys())
+            : [];
+        const targets = groupSteerTargets(
+          groupExecutions,
+          mentions.length ? mentions : singleTarget,
+        );
+        if (targets) {
+          controlExtra = {
+            [GROUP_CONTROL_EVENT]: groupControl("steer", targets),
+          };
+        }
+      }
+    }
     try {
-      await onSend(text, replying || undefined, undefined, refs);
+      await onSend(
+        text,
+        replying || undefined,
+        undefined,
+        refs,
+        controlExtra,
+      );
       setDraft("");
       setReplyTo(null);
       setFileRefs([]);
@@ -600,7 +745,49 @@ export function useRoomChatCore(props: RoomChatProps) {
     } catch {
       /* {tr("发送失败")}保留草稿与已选引用 */
     }
-  }, [draft, fileRefs, onSend, onSendEdit, replyTo, editing]);
+  }, [
+    draft,
+    fileRefs,
+    onSend,
+    onSendEdit,
+    replyTo,
+    editing,
+    directExecution,
+    groupExecutions,
+    room,
+    workerMxids,
+  ]);
+
+  // 停止当前执行：body 仅作人类可读回执；真正控制走 content 的
+  // com.agentteams.control / group_control（AT 1.3.0）。停止消息不重复
+  // 自动 steer（直调 onSend，不进 handleSend 的 controlExtra 分支）。
+  const handleStopDirect = React.useCallback(async () => {
+    if (!onSend || !directExecution || !directExecutionActive(directExecution)) {
+      return;
+    }
+    try {
+      await onSend("停止当前执行", undefined, undefined, undefined, {
+        [CONTROL_KEY]: executionControl(directExecution, "stop"),
+      });
+    } catch {
+      /* 失败保留原状态，可重试 */
+    }
+  }, [onSend, directExecution]);
+  const handleStopGroup = React.useCallback(
+    async (agentId: string) => {
+      if (!onSend) return;
+      const target = groupStopTarget(groupExecutions, agentId);
+      if (!target) return;
+      try {
+        await onSend("终止本轮执行", undefined, undefined, undefined, {
+          [GROUP_CONTROL_EVENT]: groupControl("stop", [target]),
+        });
+      } catch {
+        /* 失败保留原状态，可重试 */
+      }
+    },
+    [onSend, groupExecutions],
+  );
 
   // 审批动作：发带 @Worker 的审批命令 + 本地标记已处理。
   // 此前裸发 /approval approve（无 @）——群房间
@@ -784,7 +971,20 @@ export function useRoomChatCore(props: RoomChatProps) {
         }
         continue;
       }
-      const ap = parseAttentionMessage(m.body);
+      // 带结构化 confirmation 的新 attention 走 com.agentteams.answer，
+      // 不再创建旧 body 启发式 pending（避免双卡/双计数）。
+      if (
+        m.runBlocks?.some(
+          (b) =>
+            b.type === "confirmation" &&
+            (b.reply_format === "com.agentteams.answer" ||
+              !!b.question ||
+              !!b.questions?.length),
+        )
+      ) {
+        continue;
+      }
+      const ap = parseAttentionMessage(m.body, m.submissionId);
       if (ap) {
         const dup = store.items.some(
           (it) => it.source === "attention" && it.taskId === ap.taskId,
@@ -793,11 +993,12 @@ export function useRoomChatCore(props: RoomChatProps) {
           const pitem: PendingItem = {
             id: `${roomId}:${m.event_id}`,
             source: "room_message",
-            kind: attentionPendingKind(ap.question),
+            kind: attentionPendingKind(ap.question, ap.submissionId, ap.kind),
             roomId,
             eventId: m.event_id,
             taskId: ap.taskId,
             question: ap.question || undefined,
+            ...(ap.submissionId ? { submissionId: ap.submissionId } : {}),
             sender: m.sender || undefined,
             createdAt: m.origin_server_ts || Date.now(),
             raw: (m.body || "").slice(0, 500),
@@ -1132,11 +1333,15 @@ export function useRoomChatCore(props: RoomChatProps) {
         onJump={(eventId) => void handleSearchJump(eventId)}
         workerSessionByMxid={workerSessionByMxid}
         memberWorkerNames={memberWorkerNames}
+        memberManagerNames={memberManagerNames}
         workerRuntimeByMxid={workerRuntimeByMxid}
         workerMxids={workerMxidsTable}
         liveByRunId={liveByRunId}
         teamName={teamName}
         resolvedApprovals={resolvedApprovals}
+        hitlState={hitlState}
+        onSendAddressed={onSendAddressed}
+        secureInputEnabled={secureInputEnabled}
         onApprovalAction={handleApprovalAction}
         onDeliverable={handleDeliverable}
         onOpenProject={onOpenProject}
@@ -1163,6 +1368,9 @@ export function useRoomChatCore(props: RoomChatProps) {
     liveByRunId,
     teamName,
     resolvedApprovals,
+    hitlState,
+    onSendAddressed,
+    secureInputEnabled,
     handleApprovalAction,
     handleDeliverable,
     onOpenProject,
@@ -1211,6 +1419,15 @@ export function useRoomChatCore(props: RoomChatProps) {
       label:
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><SearchIcon size={13} /> {tr("搜索")}</span>,
     },
+    ...(assistantTopicsAvailable && onOpenAssistantTopics
+      ? [
+          {
+            key: "assistant-topics",
+            label:
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><MessageIcon size={13} /> {tr("独立会话")}</span>,
+          },
+        ]
+      : []),
     {
       key: "info",
       label:
@@ -1238,6 +1455,7 @@ export function useRoomChatCore(props: RoomChatProps) {
     else if (key === "info") setRoomInfoOpen(true);
     else if (key === "project") onOpenProjectFiles?.(room);
     else if (key === "search") setSearchOpen(true);
+    else if (key === "assistant-topics") onOpenAssistantTopics?.();
     else if (key === "tools") setHideTools(!hideTools);
     else if (key === "newtask") onNewTask?.();
   };
@@ -1326,6 +1544,10 @@ export function useRoomChatCore(props: RoomChatProps) {
     onSend,
     onSendFiles,
     onSendApproval,
+    onSendAddressed,
+    secureInputEnabled,
+    secureInputReceipts: secureInputReceipts.receipts,
+    hitlState,
     onSendEdit,
     onRedact,
     onReact,
@@ -1344,6 +1566,7 @@ export function useRoomChatCore(props: RoomChatProps) {
     onThreadPanelLayout,
     memberRoles,
     memberWorkerNames,
+    memberManagerNames,
     workerRuntimeByMxid,
     workerBadge,
     sessionState,
@@ -1384,6 +1607,8 @@ export function useRoomChatCore(props: RoomChatProps) {
     setReadTs,
     searchOpen,
     setSearchOpen,
+    searchInitial,
+    setSearchInitial,
     detailMxid,
     setDetailMxid,
     hideTools,
@@ -1433,6 +1658,10 @@ export function useRoomChatCore(props: RoomChatProps) {
     handleSearchJump,
     draftKey,
     handleSend,
+    directExecution,
+    groupExecutions,
+    handleStopDirect,
+    handleStopGroup,
     handleApprovalAction,
     handleDeliverable,
     seenApprovalsRef,

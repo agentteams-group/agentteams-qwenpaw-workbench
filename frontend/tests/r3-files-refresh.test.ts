@@ -48,8 +48,13 @@ ok("3xx 单跳跟随：仅 301/308 且带 Location，三路径全接入", () => 
   assert.match(hf, /resp\.headers\.get\("Location"\)/);
   // listFiles（rawJsonFetch——shared 通道 3xx 丢 Location，故自带 raw 通道）
   assert.match(hf, /followRedirectOnce\(await rawJsonFetch\(full\)\)/);
-  // readFileSync
-  assert.match(hf, /const resp = await followRedirectOnce\(resp0\);/);
+  // readFileSync（#1544 起走 readFileThroughCache 304 缓存通道，跟随在
+  // fetchFile 回调内且 init 透传；旧断言 `followRedirectOnce(resp0)` 已随
+  // 304/If-None-Match 改造过期，行为仍要求单跳跟随 + init 保留）
+  assert.match(
+    hf,
+    /fetchFile\(url, resolvePluginUrl\(url\), init\)\.then\(\(resp\) => followRedirectOnce\(resp, init\)\)/,
+  );
   // writeFileSync（带 init 透传）
   assert.match(hf, /const resp = await followRedirectOnce\(resp0, init\);/);
 });

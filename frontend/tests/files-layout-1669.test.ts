@@ -21,6 +21,8 @@
 //    1 列 mid + 选中 = 全屏 Sheet 浮层（data-drawer="bottom"）+ 详情降级
 //    文案恰 1 处；2 列 right 未选中 = 「此目录为空」+ 上传按钮恰 1 处；
 //    2 列 right + 选中 = 详情降级文案恰 1 处（右栏不空白、不重复）；
+//    2/3 列 mid + 选中 = 详情由 mid 单实例持有（全屏 Sheet 恰 1 处；ManagePage
+//    不再挂 right 兄弟——修复「所选文件已不在最新数据中」双实例 bug）；
 // ⑥ 源码接线——4 列 mid 旧特判已删、ResizeObserver 已接、
 //    window.innerWidth 无实际使用（仅注释）、panesFor 已接。
 import assert from "node:assert/strict";
@@ -250,6 +252,35 @@ try {
   assert.ok(!htmlRight2Sel.includes("此目录为空"), "选中 → 不叠空目录空态");
   ok("⑤d 渲染（2 列 right 选中）：详情恰 1 处（不重复、不叠空态）");
 
+  // 2/3 列 mid（ManagePage 对 files 只渲染 mid 单实例，不再有 right 兄弟）：
+  // mid 现在持有详情槽。首帧容器宽 0 = sheet 语义 → 选中时详情只在全屏
+  // Sheet 一处；旧实现 ownsDetail=false → mid 不出详情，选中后详情/报错由
+  // 停在根目录的 right 实例给出（双实例根因）。
+  for (const c of [2, 3] as const) {
+    const htmlUnsel = renderToStaticMarkup(
+      E(FilesSection as never, { nav, cols: c, data, variant: "mid" }),
+    );
+    assert.ok(htmlUnsel.includes("共 0 个条目"), `${c} 列 mid 未选中应出列表`);
+    assert.ok(!htmlUnsel.includes("选择文件查看详情"), `${c} 列 mid 未选中不出详情空态`);
+    assert.ok(!htmlUnsel.includes("此目录为空"), `${c} 列 mid 未选中不出空目录空态`);
+    assert.equal(count(htmlUnsel, ">上传文件<"), 1, `${c} 列 mid 上传按钮恰 1 处`);
+    const htmlSel = renderToStaticMarkup(
+      E(FilesSection as never, { nav: navSel, cols: c, data, variant: "mid" }),
+    );
+    assert.equal(
+      count(htmlSel, 'data-drawer="bottom"'),
+      1,
+      `${c} 列 mid 选中 → 详情 Sheet 恰 1 处（详情槽归 mid）`,
+    );
+    assert.equal(
+      count(htmlSel, "所选文件已不在最新数据中"),
+      1,
+      `${c} 列 mid 选中 → 详情降级文案恰 1 处`,
+    );
+    assert.ok(!htmlSel.includes("选择文件查看详情"), `${c} 列 mid 选中不叠空态`);
+  }
+  ok("⑤e 渲染（2/3 列 mid 选中/未选中）：详情槽由 mid 单实例持有（Sheet 恰 1 处、不叠空态）");
+
   // ── ⑥ 源码接线 ────────────────────────────────────────────────
   assert.ok(!src.includes('cols === 4 && variant === "mid"'), "4 列 mid 旧特判已删");
   assert.ok(src.includes("new ResizeObserver("), "容器宽度走 ResizeObserver");
@@ -262,7 +293,13 @@ try {
     `window.innerWidth 仅允许出现在注释（实际使用 ${innerWidthLines.length} 处）`,
   );
   assert.ok(src.includes("panesFor(mode, hasSelection)"), "mid 分支已接 panesFor");
-  ok("⑥ 源码接线：旧特判已删 / ResizeObserver 已接 / window.innerWidth 无实际使用 / panesFor 已接");
+  // 2/3 列 mid 持槽：ownsDetail 对 mid 恒 true（right 分支仅留给独立测试）。
+  assert.match(
+    src,
+    /const ownsDetail = variant === "full" \|\| variant === "mid"/,
+    "ownsDetail 对 mid 为 true（2/3 栏详情归 mid 单实例）",
+  );
+  ok("⑥ 源码接线：旧特判已删 / ResizeObserver 已接 / window.innerWidth 无实际使用 / panesFor 已接 / mid 持槽");
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

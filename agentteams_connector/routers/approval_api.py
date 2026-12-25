@@ -3,8 +3,9 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+import urllib.parse
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -22,8 +23,6 @@ from ..router import (
     _mark_working,
     _ordered_addresses,
     _pinned_note,
-    _resolve_controller_token,
-    TokenValidationError,
     logger,
 )
 
@@ -33,6 +32,223 @@ from ..router import (
 # worker could never read "confirmed" and a QR login would never complete
 # through the plugin. Same intent as the Controller's qrcodeStatusTimeout.
 _LONG_POLL_TIMEOUT = httpx.Timeout(connect=5.0, read=45.0, write=10.0, pool=5.0)
+
+# 控制器条件写请求头：仅在变更类方法上透传（#429 共享文件 create-only PUT
+# 需 If-None-Match:*、带 SHA 校验的 DELETE 需 X-File-SHA256；人工在线编辑
+# 的 If-Match 乐观并发同走这里）。GET/HEAD 不转发——既有读缓存/条件读
+# 语义不在本次变更面内，避免无意改变所有控制器 GET 的缓存行为。
+_CONTROLLER_FORWARD_HEADERS = ("If-Match", "If-None-Match", "X-File-SHA256")
+_CONTROLLER_MUTATING_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+
+# AgentTeams 1.3.1 的 `.agent-exports` 只是 workspaceAccess 的私有前缀，服务端
+# 不拒绝本人/管理员的直接写入；工作台侧统一 fail-closed（#428）：经 Controller
+# 代理写 human files 时，根级 `.agent-exports` 下的任何变更方法直接 403，不
+# 转发上游（读仍放行——只读 Agent 文件视图需要）。
+_AGENT_EXPORTS_WRITE_RE = re.compile(
+    r"^/api/v1/humans/[^/]+/files/\.agent-exports(?:/|$)"
+)
+
+# 回收站恢复 guard（A1）：恢复的原始路径只在 trash 列表里，URL 里只有 id。
+# 路由形状与 Controller `POST /api/v1/humans/{name}/trash/{id}/restore`
+# 对齐；name/id 取归一化后的路径段（与上游 Go mux 的 clean 语义同向）。
+_TRASH_RESTORE_RE = re.compile(
+    r"^/api/v1/humans/([^/]+)/trash/([^/]+)/restore$"
+)
+
+# trash 列表查询是 restore 前的低频只读拨号；比通用 6s 读超时宽松，避免
+# 回收站条目多/存储慢时把合法恢复误判成「无法确认」；连接/池仍短超时。
+_TRASH_GUARD_TIMEOUT = httpx.Timeout(
+    connect=5.0, read=30.0, write=10.0, pool=5.0
+)
+
+
+def _normalize_guard_path(path: str) -> str:
+    """安全判定用路径归一（纯函数）：反复 percent-decode、反斜杠视作分隔符、
+    压掉空段与 `.` 段、`..` 回退一段；越界 `..` 在根处丢弃（与 Go
+    path.Clean 同向）。返回以 `/` 开头的规范路径。
+
+    只用于匹配 guard 规则，不改写真正转发给上游的路径（尾斜杠/编码语义
+    保持原样）。decode 循环覆盖多重编码（`%252e` 等）。"""
+    raw = (path or "").split("?", 1)[0]
+    for _ in range(4):
+        decoded = urllib.parse.unquote(raw)
+        if decoded == raw:
+            break
+        raw = decoded
+    raw = raw.replace("\\", "/")
+    segs: List[str] = []
+    for seg in raw.split("/"):
+        if seg in ("", "."):
+            continue
+        if seg == "..":
+            if segs:
+                segs.pop()
+            continue
+        segs.append(seg)
+    return "/" + "/".join(segs)
+
+
+def _is_agent_exports_write(method: str, path: str) -> bool:
+    """变更方法 + 归一后根级 `.agent-exports` 路径 → True（纯函数，便于单测）。
+
+    归一化覆盖：`%2e`/`%2f`/`%5c` 等编码、连续 `/`、`.`/`..` 段、反斜杠
+    （视作分隔符）。例：`/files/docs/../.agent-exports/x`、
+    `/files/docs\\..\\.agent-exports\\x` 均命中。读方法恒 False。"""
+    if (method or "").upper() not in _CONTROLLER_MUTATING_METHODS:
+        return False
+    return bool(_AGENT_EXPORTS_WRITE_RE.match(_normalize_guard_path(path)))
+
+
+def _match_trash_restore(path: str) -> Optional[Tuple[str, str]]:
+    """归一后命中回收站恢复路由 → (human, trash_id)，否则 None。"""
+    m = _TRASH_RESTORE_RE.match(_normalize_guard_path(path))
+    if not m:
+        return None
+    return m.group(1), m.group(2)
+
+
+def _trash_entry_original_state(entries: Any, trash_id: str) -> str:
+    """在 trash 列表 entries 里按 id 判定原路径状态（纯函数，便于单测）。
+
+    返回：`protected`（归一后在根 `.agent-exports` 下）｜`safe`（在
+    `files/` 下且不在该前缀）｜`unknown`（条目在但 path 缺失/不可解析，
+    或不在 `files/` 下）｜`ambiguous`（同 id 重复条目）｜`absent`
+    （列表里没有该 id，交给上游按 404 处理）。"""
+    matches = [
+        item for item in entries
+        if isinstance(item, dict) and str(item.get("id") or "") == trash_id
+    ]
+    if not matches:
+        return "absent"
+    if len(matches) > 1:
+        return "ambiguous"
+    raw_path = matches[0].get("path")
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        return "unknown"
+    norm = _normalize_guard_path(raw_path)
+    if norm == "/files/.agent-exports" or norm.startswith("/files/.agent-exports/"):
+        return "protected"
+    if not norm.startswith("/files/"):
+        return "unknown"
+    return "safe"
+
+
+async def _guard_trash_restore(
+    cfg: Dict[str, Any],
+    base_urls: List[str],
+    headers: Dict[str, str],
+    human: str,
+    trash_id: str,
+) -> str:
+    """恢复前用同一上游凭据查 trash 列表，按 id 确认原路径（A1 guard）。
+
+    返回成功应答的 base（调用方据此把恢复请求优先钉到同一地址）。
+    - 原路径归一后位于根 `.agent-exports` 下 → 403（不转发恢复请求）；
+    - 列表查询失败（全部地址传输错误/非 200/响应不可解析）或条目在但
+      path 无法确认 → 502（fail-closed，不静默放行）；
+    - 列表成功且条目安全、或 id 不存在 → 正常返回，恢复请求继续转发
+      （id 不存在时由上游按 404 处理，取舍见证据）。
+
+    读探测沿用 proxy 的地址级 failover（可换下一地址）与同址传输层重试
+    一次；写请求的「不跨址重放」语义不变。"""
+    # 条件写头（If-Match/If-None-Match/X-File-SHA256）只属于恢复请求，
+    # 不带给列表 GET（可能触发 304/条件语义）；Authorization 照旧经
+    # _headers_for 按地址覆盖。
+    probe_headers = {
+        k: v for k, v in headers.items()
+        if k not in _CONTROLLER_FORWARD_HEADERS
+    }
+    list_path = (
+        f"/api/v1/humans/{urllib.parse.quote(human, safe='')}/trash"
+    )
+    last_error = "无可用地址"
+    for base in base_urls:
+        addr_headers = _headers_for(cfg, "controller", base, probe_headers)
+        url = f"{base.rstrip('/')}{list_path}"
+        resp = None
+        try:
+            for attempt in (1, 2):
+                try:
+                    async with GatedAsyncClient(
+                        timeout=_TRASH_GUARD_TIMEOUT, verify=False
+                    ) as client:
+                        resp = await client.get(url, headers=addr_headers)
+                    break
+                except (
+                    httpx.ConnectError,
+                    httpx.ConnectTimeout,
+                    httpx.ReadTimeout,
+                    httpx.ReadError,
+                    httpx.RemoteProtocolError,
+                ) as t_exc:
+                    if attempt == 2:
+                        raise
+                    logger.info(
+                        "trash guard GET %s via %s 传输层错误，同址重试: %s",
+                        list_path, base, selfcheck._classify_error(t_exc),
+                    )
+                    await asyncio.sleep(0.3)
+        except Exception as exc:  # noqa: BLE001 - try the next address
+            last_error = selfcheck._classify_error(exc)
+            logger.warning(
+                "trash guard GET %s failed via %s: %s",
+                list_path, base, last_error,
+            )
+            continue
+        if resp.status_code == 200:
+            try:
+                payload = resp.json()
+            except Exception:  # noqa: BLE001
+                payload = None
+            entries = (
+                payload.get("entries") if isinstance(payload, dict) else None
+            )
+            if not isinstance(entries, list):
+                raise HTTPException(
+                    status_code=502,
+                    detail=(
+                        "无法确认回收站条目原路径（trash 列表响应格式异常），"
+                        "已拒绝恢复"
+                    ),
+                )
+            state = _trash_entry_original_state(entries, trash_id)
+            if state == "protected":
+                logger.warning(
+                    "trash guard 拒绝恢复：原路径位于 .agent-exports"
+                    "（human=%s id=%s）",
+                    human, trash_id,
+                )
+                raise HTTPException(
+                    status_code=403,
+                    detail=(
+                        "Agent files are read-only：不能将回收站条目恢复到"
+                        " .agent-exports"
+                    ),
+                )
+            if state in ("unknown", "ambiguous"):
+                raise HTTPException(
+                    status_code=502,
+                    detail=(
+                        "无法确认回收站条目原路径（trash 条目缺少可解析的"
+                        " path 或存在重复 id），已拒绝恢复"
+                    ),
+                )
+            return base
+        last_error = f"HTTP {resp.status_code}"
+        if should_failover_status(resp.status_code):
+            logger.info(
+                "trash guard GET %s via %s -> %d（换下一地址）",
+                list_path, base, resp.status_code,
+            )
+            continue
+        break
+    raise HTTPException(
+        status_code=502,
+        detail=(
+            f"无法确认回收站条目原路径（trash 列表查询失败：{last_error}），"
+            "已拒绝恢复"
+        ),
+    )
 
 
 def _is_controller_file_io(method: str, path: str) -> bool:
@@ -618,23 +834,51 @@ def build_approval_router(kb_shared: Dict[str, Any]) -> APIRouter:
                     status_code=400,
                     detail="Controller 代理仅允许 /api/ 与 /healthz 路径",
                 )
+            if _is_agent_exports_write(request.method, full_path):
+                return Response(
+                    content=b'{"message":"Agent files are read-only"}',
+                    status_code=403,
+                    media_type="application/json",
+                )
             headers = {}
-            # 唯一凭据策略（controller_auth.preferred_controller_token）：
-            # Matrix L1 → Matrix token；否则显式 token > Matrix 兜底。
-            # 显式 token 内容非法（历史配置混入不可见字符）→ 仍按旧行为
-            # 回落 Matrix token（校验错误由 /config 的 tokenPath 显形）。
-            try:
-                cred, _src = _resolve_controller_token(cfg)
-            except TokenValidationError:
-                cred = (matrix_cfg.get("access_token") or "").strip()
+            # 唯一凭据策略（controller_auth.controller_bearer）：Matrix L1 /
+            # L2 scoped → Matrix token；否则显式 token > Matrix 兜底；非法显式
+            # token 回落 Matrix（校验错误由 /config 的 tokenPath 显形）。
+            from ..controller_auth import controller_bearer  # noqa: PLC0415
+
+            cred = controller_bearer(cfg)
             if cred:
                 headers["Authorization"] = f"Bearer {cred}"
+            # 条件写头透传（白名单，仅变更类方法）：共享文件 create-only /
+            # 摘要校验删除 / 人类文件 If-Match 等均由 Controller 最终裁决。
+            # 只透传客户端自带值，不覆盖上面的 Authorization。
+            if request.method in _CONTROLLER_MUTATING_METHODS:
+                for _hname in _CONTROLLER_FORWARD_HEADERS:
+                    _hval = request.headers.get(_hname)
+                    if _hval:
+                        headers[_hname] = _hval
 
         if not base_urls:
             raise HTTPException(
                 status_code=502,
                 detail="未配置任何地址" if target == "controller" else "未配置 Matrix 地址",
             )
+
+        # 回收站恢复 guard（A1）：恢复的原始路径不在 URL 里，转发前必须
+        # 用同一 Controller 凭据查同上游 trash 列表，按 id 确认原路径。
+        # 仅 controller target；只拦 POST restore，读请求/其它方法不查列表。
+        if target == "controller" and request.method.upper() == "POST":
+            _restore_match = _match_trash_restore(full_path)
+            if _restore_match is not None:
+                _restore_human, _restore_id = _restore_match
+                _guard_base = await _guard_trash_restore(
+                    cfg, base_urls, headers, _restore_human, _restore_id
+                )
+                # 恢复请求优先沿用以同一地址查到的 trash 列表（「同上游」），
+                # 其余地址保持原顺序作为传输层失败后备。
+                base_urls = [_guard_base] + [
+                    b for b in base_urls if b != _guard_base
+                ]
 
         # multipart/form-data
         # 原样透传——读原始字节 + 连同 boundary 的 Content-Type 一起转发；

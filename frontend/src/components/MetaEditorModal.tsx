@@ -22,17 +22,39 @@ import {
   fetchTeamsStructure,
   getProjectMeta,
   getTaskMeta,
+  httpErrorDetail,
+  httpErrorStatus,
   putProjectMeta,
   putTaskMeta,
   validateMetaJson,
   type MetaValidationError,
 } from "../api";
+import {
+  changedProtectedTaskMetaFields,
+  classifyTaskMeta403,
+  findProtectedTaskMetaFields,
+  groupProtectedTaskMetaFields,
+  type TaskMetaHint,
+  type TaskMetaProtectedField,
+} from "../lib/taskMetaGuard";
 import { useT } from "../i18n";
 import { useThemeColors } from "../theme";
 
 const host = window.QwenPaw.host;
 const React = host.React;
 const antd = host.antd;
+
+/** 解析编辑中的 meta 文本为对象；非法/非对象 → null（校验另由 validateMetaJson 负责）。 */
+function parseMetaObject(text: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    return value !== null && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 /** 校验错误码 → 行内红字文案（key 进 i18n 字典，动态 tr() 渲染）。 */
 const VALIDATION_TEXT: Record<MetaValidationError, string> = {
@@ -69,6 +91,12 @@ export default function MetaEditorModal(props: MetaEditorModalProps) {
   const [phase, setPhase] = React.useState<Phase>("loading");
   const [text, setText] = React.useState("");
   const [etag, setEtag] = React.useState("");
+  // 载入时的服务端原文（对象）：用于识别「只读字段被改」的基线；冲突重读
+  // 时更新为最新服务端版本（用户编辑文本保留）。
+  const [baseline, setBaseline] = React.useState<Record<
+    string,
+    unknown
+  > | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [msg, setMsg] = React.useState<{ ok: boolean; text: string } | null>(
     null,
@@ -118,6 +146,7 @@ export default function MetaEditorModal(props: MetaEditorModalProps) {
             : await getTaskMeta(id, effTeam);
         if (!opts?.keepText) setText(res.text);
         setEtag(res.etag);
+        setBaseline(parseMetaObject(res.text));
         setPhase("ready");
       } catch (e) {
         const why = classifyMetaError(e);
@@ -153,6 +182,7 @@ export default function MetaEditorModal(props: MetaEditorModalProps) {
     if (!open || !id) return;
     setText("");
     setEtag("");
+    setBaseline(null);
     setTeam("");
     setMsg(null);
     setTeamOptions([]);
@@ -164,8 +194,70 @@ export default function MetaEditorModal(props: MetaEditorModalProps) {
 
   const validation = React.useMemo(() => validateMetaJson(text), [text]);
 
+  // 服务端字段提示文案（key 在 i18n 字典；每项用 tr 字面量调用，供 i18n 门覆盖）。
+  const hintText = React.useMemo<Record<TaskMetaHint, string>>(
+    () => ({
+      persist: tr("持续模式（Persist）请在任务巡检抽屉修改。"),
+      archive: tr("归档/删除状态由服务端维护，请在任务操作中使用归档或删除。"),
+      plan: tr("任务计划与分配由服务端维护，请使用任务计划动作。"),
+      review: tr("验收/评审结果由服务端维护，请使用验收或驳回动作。"),
+      decision: tr("决策/待审批字段由服务端维护，请通过审批或验收动作处理。"),
+      notifications: tr("任务通知由服务端维护。"),
+      files: tr("任务文件索引由服务端维护，请使用任务文件接口。"),
+      submission: tr("任务提交信息由服务端维护，请使用任务提交动作。"),
+      completion: tr("任务完成信息由服务端维护，请使用任务完成动作。"),
+      cancelled: tr("已取消任务为终态，取消信息由服务端维护。"),
+      origin: tr("任务来源与回复路由由服务端维护。"),
+      status: tr("任务状态由生命周期动作维护，请使用审批/验收/取消等专用动作。"),
+    }),
+    [tr],
+  );
+
+  // 只读字段识别（仅 task；project meta 契约不同，行为保持原样）：当前
+  // meta 里出现的服务端字段 + 原文/编辑稿对比后改动的服务端字段。
+  const editedMeta = React.useMemo(
+    () => (validation.ok ? parseMetaObject(text) : null),
+    [text, validation.ok],
+  );
+  const protectedFields = React.useMemo<TaskMetaProtectedField[]>(() => {
+    if (kind !== "task") return [];
+    const seen = new Map<string, TaskMetaProtectedField>();
+    for (const source of [baseline, editedMeta]) {
+      if (!source) continue;
+      for (const item of findProtectedTaskMetaFields(source)) {
+        if (!seen.has(item.field)) seen.set(item.field, item);
+      }
+    }
+    return [...seen.values()];
+  }, [kind, baseline, editedMeta]);
+  const protectedChanges = React.useMemo<TaskMetaProtectedField[]>(
+    () =>
+      kind === "task" && editedMeta
+        ? changedProtectedTaskMetaFields(baseline, editedMeta)
+        : [],
+    [kind, baseline, editedMeta],
+  );
+  const protectedGroups = React.useMemo(
+    () => groupProtectedTaskMetaFields(protectedFields),
+    [protectedFields],
+  );
+  const protectedChangeGroups = React.useMemo(
+    () => groupProtectedTaskMetaFields(protectedChanges),
+    [protectedChanges],
+  );
+
   const save = React.useCallback(async () => {
     if (phase !== "ready" || !validation.ok || !etag || saving) return;
+    // 只读字段被改：不发请求，直接给出字段与专用动作提示（服务端也会 403）。
+    if (protectedChanges.length > 0) {
+      setMsg({
+        ok: false,
+        text: tr("以下只读字段被修改，保存已阻止：{fields}", {
+          fields: protectedChanges.map((f) => f.field).join(" / "),
+        }),
+      });
+      return;
+    }
     setSaving(true);
     setMsg(null);
     try {
@@ -196,6 +288,41 @@ export default function MetaEditorModal(props: MetaEditorModalProps) {
         void loadTeams();
         return;
       }
+      if (why === "forbidden") {
+        // 403 不是通用失败：把服务端 detail 映射为可读的专用动作提示
+        // （task meta 的服务端字段见 lib/taskMetaGuard）；401 单独提示登录。
+        const status = httpErrorStatus(e);
+        const detail = httpErrorDetail(e).trim();
+        const suffix = detail
+          ? tr("（服务端：{detail}）", { detail: detail.slice(0, 160) })
+          : "";
+        if (status === 401) {
+          setMsg({
+            ok: false,
+            text: `${tr("登录已失效（401）；请重新登录后再保存。")}${suffix}`,
+          });
+          return;
+        }
+        if (kind === "task") {
+          const hint = classifyTaskMeta403(detail);
+          setMsg({
+            ok: false,
+            text: `${
+              hint
+                ? tr("服务端拒绝了这次修改（403）：{hint}", {
+                    hint: hintText[hint],
+                  })
+                : tr("服务端拒绝了这次修改（403）：该字段由服务端维护或当前账号无权修改，请使用对应专用动作。")
+            }${suffix}`,
+          });
+          return;
+        }
+        setMsg({
+          ok: false,
+          text: `${tr("无权限修改 meta（403）；请检查登录身份或使用专用动作。")}${suffix}`,
+        });
+        return;
+      }
       setMsg({
         ok: false,
         text: e instanceof Error ? e.message : tr("保存失败"),
@@ -213,6 +340,8 @@ export default function MetaEditorModal(props: MetaEditorModalProps) {
     text,
     effTeam,
     tr,
+    hintText,
+    protectedChanges,
     onSaved,
     onClose,
     onUnsupported,
@@ -232,7 +361,11 @@ export default function MetaEditorModal(props: MetaEditorModalProps) {
       onOk={() => void save()}
       onCancel={() => onClose()}
       okButtonProps={{
-        disabled: phase !== "ready" || !validation.ok || !etag,
+        disabled:
+          phase !== "ready" ||
+          !validation.ok ||
+          !etag ||
+          protectedChanges.length > 0,
       }}
       width={640}
     >
@@ -288,6 +421,32 @@ export default function MetaEditorModal(props: MetaEditorModalProps) {
         ) : null}
         {phase === "ready" ? (
           <>
+            {kind === "task" && protectedGroups.length > 0 ? (
+              <div
+                data-task-meta-readonly=""
+                style={{
+                  fontSize: 11.5,
+                  color: t.textSecondary,
+                  background: t.toolBg,
+                  border: `1px solid ${t.border}`,
+                  borderRadius: 8,
+                  padding: "6px 8px",
+                  display: "grid",
+                  gap: 3,
+                  wordBreak: "break-word",
+                }}
+              >
+                <div>
+                  {tr("以下字段由服务端维护（只读），请在对应专用动作中修改：")}
+                </div>
+                {protectedGroups.map((group) => (
+                  <div key={group.hint}>
+                    · <code>{group.fields.join(" / ")}</code>：
+                    {hintText[group.hint]}
+                  </div>
+                ))}
+              </div>
+            ) : null}
             <antd.Input.TextArea
               ref={textAreaRef}
               value={text}
@@ -305,6 +464,33 @@ export default function MetaEditorModal(props: MetaEditorModalProps) {
             {!validation.ok ? (
               <div style={{ fontSize: 11.5, color: "#e5484d" }}>
                 {tr(VALIDATION_TEXT[validation.error])}
+              </div>
+            ) : null}
+            {protectedChanges.length > 0 ? (
+              <div
+                role="alert"
+                data-task-meta-protected-changes=""
+                style={{
+                  fontSize: 11.5,
+                  color: "#e5484d",
+                  display: "grid",
+                  gap: 3,
+                  wordBreak: "break-word",
+                }}
+              >
+                <div>
+                  {tr("以下只读字段被修改，保存已阻止：{fields}", {
+                    fields: protectedChanges
+                      .map((item) => item.field)
+                      .join(" / "),
+                  })}
+                </div>
+                {protectedChangeGroups.map((group) => (
+                  <div key={group.hint}>· {hintText[group.hint]}</div>
+                ))}
+                <div style={{ color: t.textSecondary }}>
+                  {tr("若是他人或服务端刚更新，请点「重新载入」获取最新版本。")}
+                </div>
               </div>
             ) : null}
             {!etag ? (

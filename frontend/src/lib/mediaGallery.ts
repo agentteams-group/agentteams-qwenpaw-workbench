@@ -6,6 +6,13 @@
  * 组件（MediaViewer）只做渲染与指针/键盘事件，规则全部从这里取。
  */
 
+import {
+  AUDIO_EXT,
+  GALLERY_VIDEO_EXT,
+  IMAGE_EXT,
+  extOfName,
+} from "./mediaKinds.ts";
+
 /** 分组只看这几个字段——RoomMessage 的超集即可直接传入。 */
 export interface GallerySourceMessage {
   event_id: string;
@@ -16,6 +23,9 @@ export interface GallerySourceMessage {
   filename?: string;
   mimetype?: string;
   redacted?: boolean;
+  /** 一条事件承载多图（com.agentteams.image_album，AT #2008）时，
+   * 已校验的相册条目；缺省 = 单图（沿用相邻图片兜底）。 */
+  album?: ImageAlbumItem[];
 }
 
 export interface GalleryItem {
@@ -25,6 +35,87 @@ export interface GalleryItem {
   url: string;
   name: string;
   mimetype?: string;
+  /** 相册内单图 caption（图片下方/灯箱展示；缺省不渲染）。 */
+  caption?: string;
+}
+
+/** `com.agentteams.image_album` 的单图条目（已校验）。 */
+export interface ImageAlbumItem {
+  url: string;
+  filename: string;
+  caption?: string;
+  mimetype?: string;
+  size?: number;
+}
+
+/** 一条事件可承载的相册图数（AT 上限 2–20；单图走普通 m.image）。 */
+export const IMAGE_ALBUM_MIN = 2;
+export const IMAGE_ALBUM_MAX = 20;
+export const IMAGE_ALBUM_CONTENT_KEY = "com.agentteams.image_album";
+
+/** AT 上传的媒体 URI 形状（mxc）；不信任任意 URL。 */
+const MXC_URL_RE = /^mxc:\/\/[A-Za-z0-9.:-]+\/[A-Za-z0-9_-]+$/;
+
+function albumItem(value: unknown, coverUrl: string, index: number): ImageAlbumItem | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const item = value as Record<string, unknown>;
+  const url = typeof item.url === "string" ? item.url.trim() : "";
+  const filename = typeof item.filename === "string" ? item.filename.trim() : "";
+  if (!MXC_URL_RE.test(url) || !filename || /[/\\\0]/.test(filename)) return undefined;
+  // 首图必须是消息封面（content.url）；不一致说明事件被拼改，整组丢弃回退单图。
+  if (index === 0 && url !== coverUrl) return undefined;
+  const caption = typeof item.caption === "string" ? item.caption.trim() : "";
+  const info =
+    item.info && typeof item.info === "object" && !Array.isArray(item.info)
+      ? (item.info as Record<string, unknown>)
+      : undefined;
+  const mimetype =
+    typeof info?.mimetype === "string" && info.mimetype.trim()
+      ? info.mimetype.trim()
+      : undefined;
+  const size =
+    typeof info?.size === "number" && Number.isFinite(info.size) && info.size >= 0
+      ? info.size
+      : undefined;
+  return {
+    url,
+    filename,
+    ...(caption ? { caption } : {}),
+    ...(mimetype ? { mimetype } : {}),
+    ...(size !== undefined ? { size } : {}),
+  };
+}
+
+/**
+ * 解析并校验 `com.agentteams.image_album`（AT #2008 / Dashboard #432）：
+ *   { version: 1, images: [{ url, filename, caption?, info? }, ...] }
+ * 校验失败（非 m.image / version≠1 / 图片数不在 2–20 / url 或 filename 非法 /
+ * 首图 ≠ content.url）→ undefined，调用方回退单图渲染。
+ */
+export function parseImageAlbum(
+  content: unknown,
+  coverUrl?: string,
+): ImageAlbumItem[] | undefined {
+  if (!content || typeof content !== "object" || Array.isArray(content)) return undefined;
+  const c = content as Record<string, unknown>;
+  if (c.msgtype !== "m.image") return undefined;
+  const cover = typeof coverUrl === "string" ? coverUrl.trim() : typeof c.url === "string" ? c.url.trim() : "";
+  if (!cover) return undefined;
+  const album = c[IMAGE_ALBUM_CONTENT_KEY];
+  if (!album || typeof album !== "object" || Array.isArray(album)) return undefined;
+  const envelope = album as Record<string, unknown>;
+  if (envelope.version !== 1) return undefined;
+  const images = envelope.images;
+  if (!Array.isArray(images) || images.length < IMAGE_ALBUM_MIN || images.length > IMAGE_ALBUM_MAX) {
+    return undefined;
+  }
+  const items: ImageAlbumItem[] = [];
+  for (let i = 0; i < images.length; i += 1) {
+    const parsed = albumItem(images[i], cover, i);
+    if (!parsed) return undefined;
+    items.push(parsed);
+  }
+  return items;
 }
 
 export interface PanOffset {
@@ -60,6 +151,21 @@ function toItem(msg: GallerySourceMessage): GalleryItem {
   };
 }
 
+function albumItems(msg: GallerySourceMessage): GalleryItem[] {
+  return (msg.album || []).map((item) => ({
+    eventId: msg.event_id,
+    url: item.url,
+    name: item.filename,
+    ...(item.mimetype ? { mimetype: item.mimetype } : {}),
+    ...(item.caption ? { caption: item.caption } : {}),
+  }));
+}
+
+/** 该消息是否是由相册承载的多图事件（相册是完整消息，不并入相邻画廊）。 */
+function isAlbumMessage(msg: GallerySourceMessage): boolean {
+  return Boolean(msg.album && msg.album.length >= IMAGE_ALBUM_MIN && isGalleryImage(msg));
+}
+
 /**
  * 以 eventId 为锚点取连续图片序列。
  *
@@ -70,21 +176,36 @@ function toItem(msg: GallerySourceMessage): GalleryItem {
 export function collectGallery(
   messages: readonly GallerySourceMessage[],
   eventId: string,
+  index?: number,
 ): { items: GalleryItem[]; index: number } | null {
   const at = messages.findIndex((m) => m.event_id === eventId);
   if (at < 0) return null;
   const target = messages[at];
   if (!isGalleryImage(target)) return null;
+  // 相册事件（com.agentteams.image_album）：灯箱直接展示整组图（含各自
+  // caption），不再把相邻消息拼进来。index = 气泡内点击的那张。
+  if (isAlbumMessage(target)) {
+    const items = albumItems(target);
+    if (items.length >= IMAGE_ALBUM_MIN) {
+      const wanted = typeof index === "number" && Number.isFinite(index) ? Math.trunc(index) : 0;
+      return { items, index: Math.max(0, Math.min(items.length - 1, wanted)) };
+    }
+  }
+  // 兜底：无相册的普通图片沿用「同 sender + 相邻」聚合；相册事件作为
+  // 完整消息自成一组，会打断相邻序列。
+  const standalone = (m: GallerySourceMessage): boolean =>
+    isGalleryImage(m) && !isAlbumMessage(m);
+  if (!standalone(target)) return null;
   const sender = target.sender;
   let lo = at;
-  while (lo > 0 && messages[lo - 1].sender === sender && isGalleryImage(messages[lo - 1])) {
+  while (lo > 0 && messages[lo - 1].sender === sender && standalone(messages[lo - 1])) {
     lo -= 1;
   }
   let hi = at;
   while (
     hi + 1 < messages.length &&
     messages[hi + 1].sender === sender &&
-    isGalleryImage(messages[hi + 1])
+    standalone(messages[hi + 1])
   ) {
     hi += 1;
   }
@@ -133,19 +254,10 @@ export function clampPan(
 
 export type MediaKind = "image" | "video" | "audio" | "file";
 
-const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "avif"]);
-const VIDEO_EXT = new Set(["mp4", "webm", "mov", "m4v", "ogv", "mkv"]);
-const AUDIO_EXT = new Set(["mp3", "wav", "ogg", "m4a", "aac", "flac", "opus"]);
-
-function extOf(name: string): string {
-  const base = name.split(/[?#]/)[0];
-  const i = base.lastIndexOf(".");
-  return i >= 0 ? base.slice(i + 1).toLowerCase() : "";
-}
-
 /**
  * 媒体大类判定（消息渲染分派 + 附件卡图标共用）：
  * mimetype 优先，缺 mimetype 时看 msgtype，再看文件名扩展名。
+ * 扩展集来自 lib/mediaKinds（灯箱视频集额外含 ogv/mkv，见 GALLERY_VIDEO_EXT）。
  */
 export function mediaKindOf(msg: {
   msgtype?: string;
@@ -160,9 +272,9 @@ export function mediaKindOf(msg: {
   if (msg.msgtype === "m.image") return "image";
   if (msg.msgtype === "m.video") return "video";
   if (msg.msgtype === "m.audio") return "audio";
-  const ext = extOf(msg.filename || msg.body || "");
+  const ext = extOfName(msg.filename || msg.body || "");
   if (IMAGE_EXT.has(ext)) return "image";
-  if (VIDEO_EXT.has(ext)) return "video";
+  if (GALLERY_VIDEO_EXT.has(ext)) return "video";
   if (AUDIO_EXT.has(ext)) return "audio";
   return "file";
 }

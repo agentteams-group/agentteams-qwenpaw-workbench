@@ -1,5 +1,7 @@
 import type * as ReactNS from "react";
 import AgentActivityTrack from "./AgentActivityTrack";
+import RoomContextUsage from "./RoomContextUsage";
+import RoomUsage from "./RoomUsage";
 import {
   CloseIcon,
   EditIcon,
@@ -22,6 +24,15 @@ import type {
   SpeechErrorKind,
   SpeechStatus,
 } from "../lib/speechInput";
+import {
+  draftContent,
+  handleVoiceTranscript,
+  readVoiceNavigationEnabled,
+  writeVoiceNavigationEnabled,
+} from "../lib/voiceNavigation";
+import type { NavigationFailureKind } from "../lib/voiceNavigation";
+import { resolveNavigation } from "../api/domains/navigation";
+import { useMemberAvatarSrc } from "../useWorkerAvatar";
 import type {RoomChatProps } from "./RoomChat";
 import type {RoomChatCoreState } from "./RoomChatCore";
 
@@ -68,6 +79,28 @@ function MicIcon({ size = 16 }: { size?: number }) {
     </svg>
   );
 }
+// @ 候选行的头像：与消息头像 / 成员详情卡同一口径——回退链统一走
+// useMemberAvatarSrc（Worker/Manager 共享头像 → 首字母）。
+function MentionAvatar(props: {
+  name: string;
+  workerName?: string;
+  managerName?: string;
+}) {
+  const src = useMemberAvatarSrc({
+    workerName: props.workerName,
+    managerName: props.managerName,
+  });
+  return (
+    <antd.Avatar
+      size={24}
+      src={src}
+      style={{ backgroundColor: PRIMARY, fontSize: 12, flexShrink: 0 }}
+    >
+      {props.name.slice(0, 1).toUpperCase()}
+    </antd.Avatar>
+  );
+}
+
 export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState }) {
   const { p, c } = props;
   const {
@@ -81,6 +114,7 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
     activityProject,
     onOpenProject,
     onWorkflowIntervened,
+    onVoiceNavigation,
   } = p;
   const {
     draft,
@@ -109,6 +143,10 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
     confirmMention,
     handleDraftChange,
     handleKeyDown,
+    directExecution,
+    groupExecutions,
+    handleStopDirect,
+    handleStopGroup,
     narrow,
   } = c;
 
@@ -123,6 +161,23 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
   // 识别回调闭包要读最新草稿：直接读 state 会捕获旧值，用 ref 同步。
   const speechDraftRef = React.useRef(draft);
   speechDraftRef.current = draft;
+  // 语音导航（Dashboard #425）：默认开（可关）；开启时最终文本先走
+  // navigation/resolve。失败/未映射回落草稿——绝不自动发送，也不丢识别结果。
+  const [voiceNavEnabled, setVoiceNavEnabled] = React.useState(() =>
+    readVoiceNavigationEnabled(),
+  );
+  const voiceNavEnabledRef = React.useRef(voiceNavEnabled);
+  voiceNavEnabledRef.current = voiceNavEnabled;
+  const [voiceNavBusy, setVoiceNavBusy] = React.useState(false);
+  const voiceNavSeqRef = React.useRef(0);
+  const voiceNavNoticeAtRef = React.useRef(0);
+  const toggleVoiceNav = React.useCallback(() => {
+    setVoiceNavEnabled((prev) => {
+      const next = !prev;
+      writeVoiceNavigationEnabled(next);
+      return next;
+    });
+  }, []);
   const roomId = room?.room_id;
 
   const applyDraftValue = React.useCallback(
@@ -153,6 +208,105 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
     [tr],
   );
 
+  // 失败提示限频（组件级 60s 一次）：AT 1.3.1 当前 /navigation/resolve 502，
+  // 避免每句语音都弹提示；识别结果仍回填草稿（不丢）。
+  const voiceNavNotice = React.useCallback(
+    (kind: NavigationFailureKind) => {
+      const now = Date.now();
+      if (now - voiceNavNoticeAtRef.current < 60000) return;
+      voiceNavNoticeAtRef.current = now;
+      antd.message.warning(
+        tr(
+          kind === "unauthorized"
+            ? "语音导航需要登录后使用，已回填草稿"
+            : kind === "forbidden"
+              ? "当前身份无权使用语音导航，已回填草稿"
+              : kind === "invalid"
+                ? "语音导航请求无效，已回填草稿"
+                : kind === "failed"
+                  ? "语音导航失败，已回填草稿"
+                  : "语音导航暂不可用，已回填草稿",
+        ),
+      );
+    },
+    [tr],
+  );
+
+  // 语音最终文本编排（lib/voiceNavigation.handleVoiceTranscript）：导航/筛选/
+  // 搜索 → 父级执行；草稿指令只填不发；失败/未映射 → 原样回填草稿。
+  const handleVoiceFinal = React.useCallback(
+    async (text: string) => {
+      const seq = voiceNavSeqRef.current + 1;
+      voiceNavSeqRef.current = seq;
+      if (voiceNavEnabledRef.current && draftContent(text) === undefined) {
+        setVoiceNavBusy(true);
+      }
+      const outcome = await handleVoiceTranscript({
+        text,
+        draft: speechDraftRef.current,
+        navEnabled: voiceNavEnabledRef.current,
+        page: "chat",
+        // 当前房间匹配到工作流项目 = 有当前任务（AT hasCurrentTask）。
+        hasCurrentTask: !!activityProject,
+        resolve: resolveNavigation,
+        execute: (intent) => {
+          // 「添加附件」由输入框本地处理（打开引用选择器），不清空草稿。
+          if (intent.kind === "locate" && intent.scope === "attach") {
+            setRefPickerOpen(true);
+            return true;
+          }
+          // 其余意图上抛 WorkbenchPage 执行；未传/未执行 → 回落草稿。
+          return onVoiceNavigation ? onVoiceNavigation(intent, text) : false;
+        },
+      });
+      // 切房/新指令已推进序号：丢弃陈旧结果（不能落到新房间）。
+      if (seq !== voiceNavSeqRef.current) return;
+      setVoiceNavBusy(false);
+      switch (outcome.kind) {
+        case "ignored":
+          return;
+        case "fill":
+          // 本地草稿指令：只填输入框，绝不发送。
+          speechCtrlRef.current?.stop();
+          applyDraftValue(outcome.draft);
+          composerRef.current?.focus();
+          antd.message.success(tr("已填入输入框，未发送"));
+          return;
+        case "clarify":
+          speechCtrlRef.current?.stop();
+          antd.message.info(
+            outcome.what === "task"
+              ? tr("请说出具体的任务名称")
+              : tr("请说出具体的助手或会话名称"),
+          );
+          return;
+        case "hint":
+          // 识别为导航指令但工作台暂不支持 → 中性提示，不回填原文。
+          speechCtrlRef.current?.stop();
+          antd.message.info(tr("暂不支持该语音指令"));
+          return;
+        case "handled":
+          // 已执行导航/筛选/搜索：停听，避免后续语音落进新页面。
+          speechCtrlRef.current?.stop();
+          return;
+        case "draft":
+          if (outcome.failure) voiceNavNotice(outcome.failure);
+          // 失败/未映射：保留原行为——识别结果追加进草稿，用户可编辑/手动发送。
+          applyDraftValue(outcome.draft);
+          return;
+      }
+    },
+    [
+      activityProject,
+      applyDraftValue,
+      composerRef,
+      onVoiceNavigation,
+      setRefPickerOpen,
+      tr,
+      voiceNavNotice,
+    ],
+  );
+
   const toggleSpeech = React.useCallback(() => {
     if (!speechSupported) return;
     if (!speechCtrlRef.current) {
@@ -167,8 +321,10 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
           onInterim: setSpeechInterim,
           onFinal: (text) => {
             setSpeechInterim("");
-            // 只填输入框，绝不自动发送。
-            applyDraftValue(appendTranscript(speechDraftRef.current, text));
+            // 语音导航（#425）：先尝试导航/筛选/搜索/填草稿；失败/未映射回落草稿
+            // （handleVoiceFinal 内 applyDraftValue 回填）。任何路径都不自动发送
+            // （发送只能由用户点击/回车触发）。
+            void handleVoiceFinal(text);
           },
           onError: (kind) => {
             setSpeechInterim("");
@@ -178,11 +334,12 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
       });
     }
     speechCtrlRef.current.toggle();
-  }, [applyDraftValue, speechSupported, speechToast]);
+  }, [handleVoiceFinal, speechSupported, speechToast]);
 
   // 卸载即停：识别器握着麦克风，组件消失还录着会让人以为在偷听。
   React.useEffect(
     () => () => {
+      voiceNavSeqRef.current += 1; // 在途导航结果作废（不再回填草稿）
       speechCtrlRef.current?.dispose();
       speechCtrlRef.current = null;
     },
@@ -192,6 +349,8 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
   React.useEffect(() => {
     speechCtrlRef.current?.stop();
     setSpeechInterim("");
+    voiceNavSeqRef.current += 1; // 切房：在途导航结果作废（不落到新房间）
+    setVoiceNavBusy(false);
   }, [roomId]);
   // 发送即停：这句已提交，继续听会把后续话叠进下一条草稿。
   React.useEffect(() => {
@@ -283,6 +442,57 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
           onOpenProject={onOpenProject}
           onWorkflowIntervened={onWorkflowIntervened}
         />
+        {(() => {
+          const directWorking =
+            directExecution &&
+            (directExecution.status === "running" ||
+              directExecution.status === "stopping");
+          const stopRuns = groupExecutions
+            ? Array.from(groupExecutions.values()).filter((run) => run.stop)
+            : [];
+          if (!directWorking && stopRuns.length === 0) return null;
+          return (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                flexWrap: "wrap",
+                fontSize: 12,
+                color: t.textSecondary,
+              }}
+            >
+              <span>{tr("执行中")}</span>
+              {directWorking ? (
+                <antd.Button
+                  size="small"
+                  danger
+                  disabled={sending || directExecution?.status === "stopping"}
+                  onClick={() => void handleStopDirect()}
+                >
+                  {tr(
+                    directExecution?.status === "stopping"
+                      ? "正在停止执行"
+                      : "停止执行",
+                  )}
+                </antd.Button>
+              ) : null}
+              {stopRuns.map((run) => (
+                <antd.Button
+                  key={run.agent_id}
+                  size="small"
+                  danger
+                  disabled={sending}
+                  onClick={() => void handleStopGroup(run.agent_id)}
+                >
+                  {tr("停止 {name}", {
+                    name: senderShortName(run.agent_id, room),
+                  })}
+                </antd.Button>
+              ))}
+            </div>
+          );
+        })()}
         {replyTo ? (
           <div
             style={{
@@ -447,12 +657,11 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
                           i === mentionIndex ? "color-mix(in srgb, var(--app-accent, #FF7F16) 10%, transparent)" : "transparent",
                       }}
                     >
-                      <antd.Avatar
-                        size={24}
-                        style={{ backgroundColor: PRIMARY, fontSize: 12, flexShrink: 0 }}
-                      >
-                        {name.slice(0, 1).toUpperCase()}
-                      </antd.Avatar>
+                      <MentionAvatar
+                        name={name}
+                        workerName={p.memberWorkerNames?.[c.mxid]}
+                        managerName={p.memberManagerNames?.[c.mxid]}
+                      />
                       {/* 候选行单行 nowrap+固定行高：此前 name 无 nowrap，
     窄屏长名换行→每行被纵向拉长。name flex:1 主占位、mxid 次级收缩，均 ellipsis。 */}
                       <span style={{ fontSize: 13, fontWeight: 600, flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
@@ -501,7 +710,11 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
             ) : null}
             {/* 输入框 + 按钮：窄屏 附件(左)|输入框(自动增高≤5行)|发送(右) 同行；宽屏输入框整行。
       拖拽手柄已删——改 autoSize 随内容自动增高（1~5 行封顶），无需手动拖；表情按钮已删。 */}
-            <div style={{ display: narrow ? "flex" : "block", alignItems: "flex-end", gap: narrow ? 6 : 0 }}>
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 6 }}>
+              <RoomContextUsage room={room} sending={!!sending} />
+              {/* 房间 Token 用量（Dashboard #434）：与上下文环并列；按需打开、
+                  打开期间 10s 轮询，无数据/无权限中性降级。 */}
+              <RoomUsage room={room} compact={narrow} />
               {narrow ? (
                 <div style={{ flexShrink: 0, paddingBottom: 2 }}>{composerAttachBtn}</div>
               ) : null}
@@ -613,7 +826,18 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
  只回填输入框，不自动发送；临时文本不提交（见 lib/speechInput.ts）。 */}
             {speechSupported ? (
               <>
-                {speechStatus === "listening" ? (
+                {voiceNavBusy ? (
+                  <span
+                    style={{
+                      fontSize: 12,
+                      color: PRIMARY,
+                      whiteSpace: "nowrap",
+                    }}
+                    aria-live="polite"
+                  >
+                    {tr("语音导航处理中…")}
+                  </span>
+                ) : speechStatus === "listening" ? (
                   <span
                     style={{
                       fontSize: 12,
@@ -625,6 +849,32 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
                     {tr("正在听…")}
                   </span>
                 ) : null}
+                {/* 语音导航开关（#425）：开启=最终文本先解析为导航/筛选/搜索指令；
+                    关闭=仍为纯听写。两种模式都只回填草稿，绝不自动发送。 */}
+                <WbTooltip
+                  title={
+                    voiceNavEnabled
+                      ? tr("语音导航已开启：执行导航/筛选/搜索，不自动发送")
+                      : tr("语音导航已关闭：仅回填草稿")
+                  }
+                >
+                  <antd.Button
+                    type="text"
+                    size="small"
+                    aria-label={tr("语音导航")}
+                    aria-pressed={voiceNavEnabled}
+                    onClick={toggleVoiceNav}
+                    style={{
+                      minHeight: 44,
+                      paddingInline: 6,
+                      fontSize: 12,
+                      color: voiceNavEnabled ? PRIMARY : undefined,
+                      fontWeight: voiceNavEnabled ? 600 : 400,
+                    }}
+                  >
+                    {tr("语音导航")}
+                  </antd.Button>
+                </WbTooltip>
                 <WbTooltip
                   title={
                     speechStatus === "listening"

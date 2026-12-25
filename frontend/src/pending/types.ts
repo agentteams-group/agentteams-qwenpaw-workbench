@@ -29,6 +29,8 @@ export interface PendingItem {
   multiSelect?: boolean;
   expiresAt?: number;
   sender?: string;
+  /** 任务交付人工审批绑定的提交（存在时只能走任务房审批卡）。 */
+  submissionId?: string;
   createdAt: number;
   raw?: string;
 }

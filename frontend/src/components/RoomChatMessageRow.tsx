@@ -10,6 +10,8 @@ import {
 } from "../api";
 import WorkerSessionDot from "./WorkerSessionDot";
 import { type WorkerSessionState } from "../workerSessionState";
+import type { AddressedSend, HitlTimelineState } from "../lib/runtimeHitl";
+import { useMemberAvatarSrc } from "../useWorkerAvatar";
 import {
   PRIMARY,
   TOUCH_ONLY,
@@ -36,6 +38,32 @@ import type { ThemeColors } from "../theme";
 const host = window.QwenPaw.host;
 const React = host.React;
 const antd = host.antd;
+
+// 线程摘要旁「最后回复人」角落头像：与消息气泡同口径，回退链统一走
+// useMemberAvatarSrc（Worker/Manager 共享头像 → 首字母）。
+function ThreadSummaryAvatar(props: {
+  name: string;
+  workerName?: string;
+  managerName?: string;
+}) {
+  const src = useMemberAvatarSrc({
+    workerName: props.workerName,
+    managerName: props.managerName,
+  });
+  return (
+    <antd.Avatar
+      size={18}
+      src={src}
+      style={{
+        backgroundColor: PRIMARY,
+        fontSize: 10,
+        flexShrink: 0,
+      }}
+    >
+      {props.name.slice(0, 1).toUpperCase()}
+    </antd.Avatar>
+  );
+}
 
 export interface RoomChatMessageRowProps {
   msg: RoomMessage;
@@ -65,11 +93,15 @@ export interface RoomChatMessageRowProps {
   tr: (text: string, vars?: Record<string, string | number>) => string;
   workerSessionByMxid?: Record<string, WorkerSessionState>;
   memberWorkerNames?: Record<string, string>;
+  memberManagerNames?: Record<string, string>;
   workerRuntimeByMxid?: Record<string, string>;
   visibleMessages: RoomMessage[];
   liveByRunId: Map<string, WorkflowEvent>;
   teamName: string | null;
   resolvedApprovals: Record<string, "approve" | "deny">;
+  hitlState?: HitlTimelineState;
+  onSendAddressed?: AddressedSend;
+  secureInputEnabled?: boolean;
   onReact?: (eventId: string, emoji: string) => Promise<void> | void;
   onDm?: (mxid: string, roomId?: string) => void;
   onOpenWorkerChats?: (worker: string) => void;
@@ -91,6 +123,8 @@ export interface RoomChatMessageRowProps {
     ReactNS.SetStateAction<{ event_id: string; sender: string; body: string } | null>
   >;
   setDraft: ReactNS.Dispatch<ReactNS.SetStateAction<string>>;
+  /** 输入框空闲且可发送（提醒卡草稿动作只在空输入框填入，不覆盖草稿）。 */
+  canFillDraft?: boolean;
   composerRef: ReactNS.MutableRefObject<HTMLTextAreaElement | null>;
   setActiveThread: (id: string | null) => void;
 }
@@ -118,11 +152,15 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
     tr,
     workerSessionByMxid,
     memberWorkerNames,
+    memberManagerNames,
     workerRuntimeByMxid,
     visibleMessages,
     liveByRunId,
     teamName,
     resolvedApprovals,
+    hitlState,
+    onSendAddressed,
+    secureInputEnabled,
     onReact,
     onDm,
     onOpenWorkerChats,
@@ -140,6 +178,7 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
     setReplyTo,
     setEditing,
     setDraft,
+    canFillDraft,
     composerRef,
     setActiveThread,
   } = props;
@@ -154,12 +193,21 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
     index: number;
   } | null>(null);
   const openMedia = React.useCallback(
-    (eventId: string) => {
-      const gallery = collectGallery(visibleMessages, eventId);
+    (eventId: string, index?: number) => {
+      const gallery = collectGallery(visibleMessages, eventId, index);
       if (gallery) setViewer(gallery);
     },
     [visibleMessages],
   );
+  // 助理提醒草稿动作：只填入空闲输入框并聚焦，绝不自动发送。
+  const fillReminderDraft = React.useCallback(
+    (text: string) => {
+      setDraft(text);
+      composerRef.current?.focus();
+    },
+    [setDraft, composerRef],
+  );
+  const onFillDraft = canFillDraft ? fillReminderDraft : undefined;
   const closeViewer = React.useCallback(() => setViewer(null), []);
   const changeViewerIndex = React.useCallback((index: number) => {
     setViewer((prev) => (prev ? { ...prev, index } : prev));
@@ -247,6 +295,7 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
                 showTime={showTime}
                 workerSessionByMxid={workerSessionByMxid}
                 memberWorkerNames={memberWorkerNames}
+                memberManagerNames={memberManagerNames}
                 workerRuntimeByMxid={workerRuntimeByMxid}
                 insertMention={insertMention}
                 openDetailMxid={openDetailMxid}
@@ -291,6 +340,10 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
                   mine={mine}
                   onApprovalAction={handleApprovalAction}
                   approvalResolved={resolvedApprovals[msg.event_id] || null}
+                  myUserId={myUserId}
+                  hitlState={hitlState}
+                  onSendAddressed={onSendAddressed}
+                  secureInputEnabled={secureInputEnabled}
                   onDeliverable={handleDeliverable}
                   onOpenProject={onOpenProject}
                   onWorkflowIntervened={onWorkflowIntervened}
@@ -298,6 +351,7 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
                   fileRefTeam={teamName}
                   room={room ?? null}
                   onOpenMedia={openMedia}
+                  onFillDraft={onFillDraft}
                 />
               </BubbleBoundary>
               <ReactionChips
@@ -376,16 +430,11 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
                 <>
                   {/* 线程摘要最后回复人头像角落灯。 */}
                   <span style={{ position: "relative", display: "inline-flex", flexShrink: 0 }}>
-                    <antd.Avatar
-                      size={18}
-                      style={{
-                        backgroundColor: PRIMARY,
-                        fontSize: 10,
-                        flexShrink: 0,
-                      }}
-                    >
-                      {name.slice(0, 1).toUpperCase()}
-                    </antd.Avatar>
+                    <ThreadSummaryAvatar
+                      name={name}
+                      workerName={memberWorkerNames?.[last.sender]}
+                      managerName={memberManagerNames?.[last.sender]}
+                    />
                     {workerSessionByMxid?.[last.sender] ? (
                       <WorkerSessionDot state={workerSessionByMxid[last.sender]} size={6} corner />
                     ) : null}

@@ -457,6 +457,25 @@ export function MediaViewer({
         </button>
       </div>
 
+      {/* 相册单图 caption（com.agentteams.image_album 的 images[].caption）：
+          跟随当前图显示在顶栏下方，切图时随 item 切换。 */}
+      {item?.caption ? (
+        <div
+          data-viewer-caption=""
+          style={{
+            padding: "0 16px 8px",
+            fontSize: 13,
+            lineHeight: 1.5,
+            textAlign: "center",
+            color: "rgba(255,255,255,0.86)",
+            flexShrink: 0,
+            overflowWrap: "anywhere",
+          }}
+        >
+          {item.caption}
+        </div>
+      ) : null}
+
       {/* 图像舞台：滚轮/双击/拖拽/捏合都挂这里；点空白（target===stage）关闭 */}
       <div
         ref={stageRef}

@@ -8,12 +8,14 @@ import * as THREE from "three";
 import ForceGraph3DImpl, { type ForceGraph3DInstance } from "3d-force-graph";
 import {
   alphaMinFor,
+  applyGraphPixelRatio,
   CLICK_DEDUP_MS,
   CLICK_TAP_MAX_MS,
   CLICK_TAP_MAX_MOVE_PX,
   fitGraphModel,
   GRAPH_ZOOM_MAX_DISTANCE_CEILING,
   GRAPH_ZOOM_MIN_DISTANCE_FLOOR,
+  shouldGateMountMask,
   WARMUP_TICKS_CAP,
 } from "./Graph3DShared";
 import type {
@@ -93,7 +95,30 @@ export function useGraph3DEngine(ctx: Graph3DEngineCtx): void {
     graphVisible,
     handleGraphEngineStop,
   } = ctx;
+  // 大图首次挂载：先双 rAF 让「3D 布局计算中…」遮罩（Graph3D 的 !ready）
+  // 上屏，再做同步 warmup（与换数据同策略）。passive effect 可能先于
+  // 首帧 paint 执行（React 18 Scheduler）→ 2070 节点 ~0.95s warmup 会变成
+  // 无遮罩冻结。小图（≤500）warmup 快，保持即时挂载避免 2 帧遮罩闪。
+  // warmup/物理收敛策略不变，只延后首个 blocking tick。rAF 缺失的环境
+  // （极简 jsdom）退回即时挂载，行为同旧实现。
+  const gateMountMask =
+    typeof window.requestAnimationFrame === "function" &&
+    shouldGateMountMask(nodes.length);
+  const [mountReady, setMountReady] = React.useState(!gateMountMask);
   React.useEffect(() => {
+    if (mountReady) return undefined;
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => setMountReady(true));
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
+  }, [mountReady]);
+  React.useEffect(() => {
+    if (!mountReady) return undefined;
     const el = containerRef.current;
     if (!el || nodes.length === 0) return;
     try {
@@ -254,19 +279,15 @@ export function useGraph3DEngine(ctx: Graph3DEngineCtx): void {
       const controls = graph.controls() as G3DControls;
       controls.minDistance = GRAPH_ZOOM_MIN_DISTANCE_FLOOR;
       controls.maxDistance = GRAPH_ZOOM_MAX_DISTANCE_CEILING;
- // 渲染像素比封顶 1.5——库初始化
+ // 渲染像素比封顶——库初始化
       // 固定 min(2, devicePixelRatio)：2x/3x 真机上 1242×480 画布=
       // 248/508 万物理像素，fillrate 为 1x 的 2.5/6.3 倍（真机 GPU
-      // 卡顿面）。1.5 封顶：2x 机省 44% 像素、3x 机省 78%；节点球/
-      // 标签在 1.5 下仍清晰（dpr2 截图对照自证）。后续 setSize 沿用
-      // 当前 pixelRatio，一次设置即持久（库仅 init 时调过一次）。
-      try {
-        graph.renderer().setPixelRatio(
-          Math.min(window.devicePixelRatio || 1, 1.5),
-        );
-      } catch {
-        /* noop */
-      }
+      // 卡顿面）。封顶规则见 Graph3DShared.pixelRatioFor：小图（≤500
+      // 节点）保持 1.5（2x 机省 44% 像素）；大图（>500）降为 1.25
+      // （再省 30.6% 像素；大图 fillrate 压力最大）。后续 setSize 沿用
+      // 当前 pixelRatio，一次设置即持久（库仅 init 时调过一次）；
+      // 换数据时 Graph3D.tsx 按新节点数同步（换 KB agent 大小图切换）。
+      applyGraphPixelRatio(graph, nodes.length, window.devicePixelRatio || 1);
       // 相机移动（缩放/平移/旋转 tween/fit tween）→ 拾取球
       // 半径自适应（屏幕命中区恒定）。
       controls.addEventListener("change", updatePickScales);
@@ -549,5 +570,5 @@ export function useGraph3DEngine(ctx: Graph3DEngineCtx): void {
       return undefined;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [mountReady]);
 }

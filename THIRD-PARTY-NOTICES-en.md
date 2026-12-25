@@ -20,6 +20,7 @@
 | 3d-force-graph | 1.80.0 | MIT | © 2017 Vasco Asturiano | 3D force-directed layout + orbit interaction (zoom / drag / rotate) | [vasturiano/3d-force-graph](https://github.com/vasturiano/3d-force-graph) |
 | three-spritetext | 1.10.0 | MIT | © 2018 Vasco Asturiano | 3D node text labels (SpriteText) | [vasturiano/three-spritetext](https://github.com/vasturiano/three-spritetext) |
 | fflate | 0.8.3 | MIT | © 2026 Arjun Barrett | xlsx file preview (zlib inflate, replacing a 400KB-class SheetJS dependency) | [nodeca/fflate](https://github.com/nodeca/fflate) |
+| @web-ppt/core | 0.8.0 | MIT | © 2026 unStone | PPT/PPTX preview (client-side parsing + SVG rendering) | [unStone/web-ppt](https://github.com/unStone/web-ppt) |
 
 <!-- mermaid (12.0.0, MIT, added for 13.21 ) removed in v0.5.0-beta.13.24
 with the DAG/Mermaid merge — same structure as the self-drawn DAG but
@@ -50,13 +51,22 @@ identical to the QwenPaw 2.2 official console's `console/package.json`
   + copyright + license); some upstream license headers are partially
   preserved by minify — this file remains authoritative.
 
+## Worker avatar presets (inlined images)
+
+The bundle inlines eight "model-girl" Worker avatar presets (`model-girl-{deepseek,gpt,qwen,claude,kimi,glm,gemini,grok}.webp`) from the AgentTeams Dashboard PR #275 `public/avatars/model-girl-*.png`, converted to 160×160 WebP for the workbench's single-file blob runtime. Attribution and license details are in [frontend/src/assets/avatars/README.md](frontend/src/assets/avatars/README.md).
+
+- The illustrations were created with ImageGen and draw on community character designs by zipzip; model names are trademarks of their respective owners.
+- `model-girl-deepseek` derives from the whale-girl character by 上善无形 and zipzip's "大肥鱼" artwork and is distributed under CC BY-NC-SA 4.0: https://creativecommons.org/licenses/by-nc-sa/4.0/
+- Icon artwork is credited to LobeHub, © 2023, under the MIT license; see [frontend/src/assets/avatars/LICENSE-lobe-icons.txt](frontend/src/assets/avatars/LICENSE-lobe-icons.txt).
+- The workbench includes only the eight model-girl presets; Dashboard's animal/pixelbot/other series are not copied into this bundle (the shared Controller API accepts any valid upload).
+
 ## Full license texts
 
 ### MIT License
 
-three.js / 3d-force-graph / three-spritetext / fflate are all
+three.js / 3d-force-graph / three-spritetext / fflate / @web-ppt/core are all
 MIT-licensed, with the copyright holders listed in the table above. MIT
-license full text (common to all four components):
+license full text (common to all five components):
 
 ```
 The MIT License (MIT)

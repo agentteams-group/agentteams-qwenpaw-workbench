@@ -13,7 +13,7 @@ export interface CrdManageProps {
   admin: AdminData;
   /** 写操作成功后静默刷新管理数据（strong=#1407 写后立即读强一致，
    * 由 X-Consistency 响应头判定记入 tracker）。 */
-  onRefresh?: (silent?: boolean, strong?: boolean) => void;
+  onRefresh?: (silent?: boolean, strong?: boolean) => void | Promise<void>;
   /** L1 走 controller_token（无 admin 账号密码 → 无 Higress Console 会话
  * → 网关 alias 层不可见）——为 true 且网关拉取完成仍无会话时显示提示。 */
   l1TokenMode?: boolean;
@@ -144,6 +144,11 @@ export interface TeamCfgForm {
   /** 团队级 LLM 调优 draft（10 字段，留空=继承 registry；保存=字段级 diff，
    * ""=清除覆盖。基线 llmBase 在 useTeamCrd 独立持有）。 */
   llm: LlmTuningRecord;
+  /** Team Admin（Team.spec.admin）draft：人类名，空串 = 未设置。
+   * 基线 adminBase 在 useTeamCrd 独立持有；保存=名字级 diff（未改不发 /
+   * 空=发 `admin:null` 清空 / 选人=发 `admin:{name,matrixUserId?}`）。
+   * 纯逻辑见 ./teamAdmin.ts。 */
+  admin: string;
 }
 
 /** 批量画笔（两把独立画笔：Leader 批 / Workers 批）。C1a-1：每把画笔

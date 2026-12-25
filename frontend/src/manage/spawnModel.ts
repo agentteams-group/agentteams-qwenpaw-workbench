@@ -1,6 +1,6 @@
 // spawnModel.ts — 「子会话」树的纯派生函数（无 React / 无 window 依赖，
 // node 环境直测）。旧拓扑 WorkerManageTree.SpawnRow 的递归渲染迁入 manage
-// 后，树展开/计数/折叠阈值判定收敛在此，UI 只做呈现。
+// 后，树展开/计数/行名判定收敛在此，UI 只做呈现。
 
 import type { SpawnNode } from "../api";
 
@@ -47,12 +47,4 @@ export function countSpawnNodes(nodes: SpawnNode[] | undefined): number {
 /** 行展示名：name 优先，缺失回退 session_id（旧 SpawnRow 同款）。 */
 export function spawnRowName(node: SpawnNode): string {
   return node.name || node.session_id || "?";
-}
-
-/** has_more=true 且确有展示条数时给出提示用的 N（0 = 不显示提示）。 */
-export function spawnHasMoreCount(
-  hasMore: boolean | undefined,
-  shown: number,
-): number {
-  return hasMore === true && shown > 0 ? shown : 0;
 }

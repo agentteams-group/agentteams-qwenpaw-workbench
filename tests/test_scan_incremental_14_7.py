@@ -296,6 +296,7 @@ def test_artifacts_incremental_skip_and_rescan(client):
     r = client.get("/artifacts")
     assert r.status_code == 200 and len(r.json()["items"]) == 1
     assert _msgs_total() == 2  # 首扫全量（两房各 1 次；无 end token 即单页）
+    assert len(_FakeClient.instances) == 1  # 共享 client：不是每房新建
     # 无推进 → 复用（零拨号）
     t0 = _msgs_total()
     router_mod._artifacts_cache["ts"] = 0.0

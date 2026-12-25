@@ -521,6 +521,15 @@ export const WB_MAIN_CSS = `
         /* sheet 内 small 按钮（表单「保存改动」等）触屏高度底线 32px
    （antd small=24px 低于触控底线；仅窄 sheet 内放大，宽屏内联不变）。 */
         .wbc-narrow .ant-btn-sm, .wbc-narrow .qwenpaw-btn-sm { min-height: 32px; }
+        /* 抽屉/弹窗关闭 X（authored DialogShell 与 antd Drawer/Modal 均
+   portal 到 body，不在 .wb-main 作用域内）：粗指针下扩到 44×44 命中区，
+   图标视觉尺寸不变（UI-04「新建抽屉主操作 + 关闭按钮」验收）。 */
+        @media (any-pointer: coarse) {
+          .ant-modal-close, .ant-drawer-close {
+            min-width: 44px;
+            min-height: 44px;
+          }
+        }
         /* 6) 纯触屏设备（hover:none）：hover-only 装饰态不渲染
   （hover 显现的操作按钮改常显——T5 逐处收口后统一由该类控制）。 */
         @media (hover: none) {

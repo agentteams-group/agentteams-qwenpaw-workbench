@@ -1,4 +1,5 @@
-import { PageIcon, CloseIcon } from "./icons";
+import type * as ReactNS from "react";
+import { PageIcon } from "./icons";
 import {
   downloadViaHost,
   fetchProjectWorkflow,
@@ -13,6 +14,8 @@ import { useThemeColors } from "../theme";
 import { pickIcon } from "../lib/antdIcons";
 import { FilePreview, type PreviewFile } from "./FilePreview";
 import { ActionBtn } from "./ActionBtn";
+import TeamSharedFiles from "./TeamSharedFiles";
+import { TOUCH_MIN } from "./FileBrowserShared";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -119,11 +122,18 @@ async function fetchProjectFiles(ev: WorkflowEvent): Promise<TaskFile[]> {
 export default function ProjectFiles(props: {
   room: TeamRoom | null;
   workflowEvents: WorkflowEvent[];
+  /** Drawer 自带关闭 X；保留入参兼容旧调用方，面板内不再渲染内联关闭按钮（UI-09）。 */
   onClose?: () => void;
 }) {
-  const { room, workflowEvents, onClose } = props;
+  const { room, workflowEvents } = props;
   const t = useThemeColors();
   const tr = useT();
+
+  // #429 团队共享空间（仅 "Team: <name>" 房间；推不出 = 非团队房间不挂载）。
+  const teamName = React.useMemo(() => {
+    const m = /^Team:\s*(.+)$/.exec(room?.name || "");
+    return m ? m[1].trim() : "";
+  }, [room?.name]);
 
   // 只显示当前房间项目（13.13 的「其他项目」折叠区
   // 按移除——聊天上下文只讲本群）。
@@ -240,8 +250,8 @@ export default function ProjectFiles(props: {
             size="small"
             type="text"
             loading={isLoading}
+            style={{ ...TOUCH_MIN, fontSize: 11, padding: "0 4px" }}
             onClick={() => void loadOne(ev, true)}
-            style={{ fontSize: 11, padding: "0 4px" }}
           >
             {tr("刷新")}
           </antd.Button>
@@ -299,24 +309,44 @@ export default function ProjectFiles(props: {
  打开）；下载=独立按钮（blob 下载带鉴权）。 */}
                       <span
                         role="button"
+                        tabIndex={0}
                         style={{
                           flex: 1,
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
+                          // UI-04：行内预览命中区 ≥44px（原 11.5px 文本难以点中）。
+                          minWidth: 0,
+                          minHeight: 44,
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 2,
                           color: "#1677ff",
                           cursor: "pointer",
                         }}
                         title={`${f.path}（${tr("预览")}）`}
                         onClick={() => openFile(f)}
+                        onKeyDown={(e: ReactNS.KeyboardEvent<HTMLSpanElement>) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            openFile(f);
+                          }
+                        }}
                       >
-                        <PageIcon size={12} style={{ verticalAlign: "-1px", marginRight: 2 }} /> {basenameOf(f.path) || f.path}
+                        <PageIcon size={12} style={{ verticalAlign: "-1px", marginRight: 2 }} />
+                        <span
+                          style={{
+                            minWidth: 0,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {basenameOf(f.path) || f.path}
+                        </span>
                       </span>
                       {/* 下载统一 ActionBtn（图标+文字+可见规格）。 */}
                       <ActionBtn
                         icon={<DownloadIcon />}
                         label={tr("下载")}
-                        style={{ flexShrink: 0 }}
+                        style={{ flexShrink: 0, ...TOUCH_MIN }}
                         onClick={() => {
                           void (async () => {
                             const ok = await downloadViaHost(
@@ -340,20 +370,23 @@ export default function ProjectFiles(props: {
 
   return (
     <div style={{ display: "grid", gap: 10, padding: 12 }}>
-      {/* 标题行只留房间标签+操作（Drawer 标题已带
- 文件夹 SVG +「项目文件」，这里不再重复）。 */}
+      {/* 标题行只留房间标签+操作（Drawer 标题已带文件夹 SVG +「项目文件」，
+  这里不再重复；UI-09：内联关闭按钮移除，Drawer 自带 X；刷新文案区分
+  「刷新项目文件」/「刷新共享文件」，每个作用域各 1 个）。 */}
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <antd.Tag style={{ fontSize: 10.5 }}>{room?.name || ""}</antd.Tag>
         <div style={{ flex: 1 }} />
-        <antd.Button size="small" loading={loading} onClick={() => void refresh()}>
-          {tr("刷新")}
+        <antd.Button
+          size="small"
+          loading={loading}
+          style={TOUCH_MIN}
+          onClick={() => void refresh()}
+        >
+          {tr("刷新项目文件")}
         </antd.Button>
-        {onClose ? (
-          <antd.Button size="small" type="text" onClick={() => onClose()}>
-            <CloseIcon size={12} />
-          </antd.Button>
-        ) : null}
       </div>
+
+      {teamName ? <TeamSharedFiles key={teamName} team={teamName} /> : null}
 
       {workflowEvents.length === 0 ? (
         <antd.Empty

@@ -39,6 +39,7 @@ logger = logging.getLogger(
 
 _TICK = 30.0  # 后台 tick 周期（秒）
 _TTL = 30.0  # 快照新鲜度阈值（ensure_fresh 判据）
+_DEMAND_TTL = 120.0  # 无端点调用超过此秒数 → tick 停止扫描（需求租约）
 _NAMES_TTL = 60.0  # worker 名单缓存（roster 变化慢，60s 够用）
 _CONCURRENCY = 4  # 扫描并发（与旧前端扇出同档）
 _STARTUP_DELAY = 3.0  # 启动让行（address_probe 同款，不抢宿主启动网络）
@@ -116,6 +117,20 @@ async def _do_sweep() -> None:
     # 旧 Controller/未探测 → None（不拨号，保旧表）。
     token = router_mod._token_or_none(cfg) or ""
     if not token:
+        # WB-REGRESSION D3：sweep 到达时能力缓存（TTL=30s）必已过期 → 恒无
+        # 凭据 → 静默零扫描（d41 实测 4 worker 灯面恒空）。先主动探测一次
+        # （30s 缓存 + 单飞 + unreachable 退避）再复检。
+        try:
+            from . import controller_auth as _ca_mod
+
+            await _ca_mod.ensure_probe_before_dial(cfg)
+        except Exception:  # noqa: BLE001 - 探测保证不阻断 sweep
+            pass
+        token = router_mod._token_or_none(cfg) or ""
+    if not token:
+        logger.info(
+            "worker_status sweep: 无可用凭据（能力探测未确认），保留旧值"
+        )
         return  # 无凭据 → 不拨号（保旧表）
 
     base_urls = router_mod._ordered_addresses(cfg, "controller")
@@ -192,6 +207,10 @@ async def _do_sweep() -> None:
     _agg["scan_at"] = time.time()
 
 
+def mark_demand() -> None:
+    """记录一次 /workers-status 需求（tick 需求租约）。"""
+    _ticker_ref().mark_demand()
+
 def start() -> None:
     """启动 tick 循环（幂等，进程内单实例）。由 plugin.register_startup_hook 调用。"""
     _ticker_ref().start()
@@ -210,6 +229,7 @@ _ticker = BgTicker(
     tick=_TICK,
     ttl=_TTL,
     startup_delay=_STARTUP_DELAY,
+    demand_ttl=_DEMAND_TTL,
 )
 logger.info(
     "worker status aggregator configured (tick=%.0fs, ttl=%.0fs, names_ttl=%.0fs)",

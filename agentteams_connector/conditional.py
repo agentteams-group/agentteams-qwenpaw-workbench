@@ -87,6 +87,19 @@ def _normalize_etag(value: str) -> str:
     return v
 
 
+def canonical_etag(value: str) -> str:
+    """规范化 entity-tag 供比较（RFC 9110 §8.8）：剥弱标记与包裹双引号。
+
+    Controller 文件下载 ETag 响应头带引号（``httputil.EtagQuoted``），而
+    manifest/state 存裸 hex；同步引擎比较两者前统一走这里（P2-12，复用
+    ``_normalize_etag`` 的弱标记归一，不再本地复制一份）。
+    """
+    v = _normalize_etag(str(value or ""))
+    if len(v) >= 2 and v.startswith('"') and v.endswith('"'):
+        v = v[1:-1]
+    return v
+
+
 def etag_matches(if_none_match: str, etag: str) -> bool:
     """RFC 7232 If-None-Match 匹配：``*`` / 逗号列表 / 剥离 W/ 弱标记归一。"""
     inm = if_none_match.strip()

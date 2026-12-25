@@ -17,10 +17,10 @@
  *   距上次成功 load >10s → 静默刷新，see shouldRefetchOnFocus；404 保持禁用）；
  * - humanName = admin.humans find(matrixUserID === myUserId).name，fallback
  *   localpart(myUserId)（L2 模式 admin=null，humans 列表不可用；
- *   MyScopeCard 同款推导）；空 → 「无法识别当前用户」占位。
+ *   与 hooks/useCallerLevel 同一 admin.humans 匹配口径）；空 → 「无法识别当前用户」占位。
  *
  * 列职责（沿用 ManagePage 四域列模型；16.67 排版 / 去重；
- * 16.69 master-detail 断点——mid 变体单一职责 = 只出列表）：
+ * 16.69 master-detail 断点——mid 恒出列表，并在任何栏数下持有详情槽）：
  * - l1（4 列 L1 列；F-V3-3：files 域不占 L1 列——ManagePage showL1(section,
  *   cols) = cols===4 && section!=="files"；files 4 栏 = rail + 列表 + 内联
  *   详情，列表只出现一次）：面包屑（目录导航，根层不渲染）+ compact 列表
@@ -39,13 +39,14 @@
  *          见 columnsFor + RowActions）+
  *          回收站弹窗（files/TrashDialog：只消费容器数据，不自取数——
  *          修旧 TrashPanel 双请求）。详情统一由本 section 的「详情槽」（父层）
- *          渲染一次：4 列（files 4 列无右栏）/ 1 列 = mid 持槽，按容器宽度
+ *          渲染一次：任何栏数（ManagePage 对 files 只渲染 mid 单实例，2/3 栏
+ *          也不再挂 right 兄弟）= mid 持槽，按容器宽度
  *          （ResizeObserver；禁 window.innerWidth）断点——files-ux-r2：
  *          ≥1320 且实测列表宽 ≥700 才 split（列表 + 右侧详情 380，详情栏
  *          自成不透明一层）/ 768–1319 drawer（点行 → Drawer 420，列表满宽）/
- *          <768 sheet（点行 → 全屏 Sheet）；2/3 列 = 右栏持槽（mid 只出列表，
- *          防右栏 + mid 双详情）；
- * - right：2/3 列 = 详情槽：选中 → 文件详情（预览 / 下载 / 覆盖 / 删除）/
+ *          <768 sheet（点行 → 全屏 Sheet）；
+ * - right：仅保留给独立静态测试（ManagePage 不再为 files 渲染 right 实例）：
+ *          选中 → 文件详情（预览 / 下载 / 覆盖 / 删除）/
  *          回收站条目详情（恢复 / 彻底删）；未选中 → 空态（图标 + 主文案 +
  *          副文案；F-V3-3：「上传文件」大按钮删除，改一行次要文字「上传
  *          请使用上方工具条」——工具条是唯一主 CTA；列表空态 CTA「上传一个
@@ -159,6 +160,7 @@ import {
   GridIcon,
   ListIcon,
   PageIcon,
+  PlayIcon,
   PictureIcon,
   SearchIcon,
   TrashIcon,
@@ -167,6 +169,17 @@ import {
 import { ReloadIcon } from "../components/WorkerManageShared";
 import { FilePreview, type PreviewFile } from "../components/FilePreview";
 import { useMediaObjectUrl } from "../useMediaObjectUrl";
+import { FileThumbSurface } from "./files/FileThumbSurface";
+import {
+  THUMB_BUDGET,
+  extOfName,
+  fileMediaKind,
+  isImageExt,
+  isTextExt,
+  isVideoExt,
+  thumbnailBudget,
+  thumbnailEligible,
+} from "../lib/mediaKinds";
 import type { ManageNav } from "./useManageNav";
 import type { ManageSectionProps } from "./types";
 import {
@@ -243,6 +256,7 @@ import {
 import { resolveTargetDir, targetDirLabel } from "./files/targetDir";
 import SyncSettingsModal from "./files/SyncSettingsModal";
 import TrashDialog from "./files/TrashDialog";
+import AgentExportsDialog from "./files/AgentExportsDialog";
 import UploadQueuePanel from "./files/UploadQueuePanel";
 import FileDropTarget from "./files/FileDropTarget";
 import {
@@ -258,6 +272,10 @@ import { formatQuotaValue } from "./files/quotaEdit";
 import { isEditableText } from "./files/textEdit";
 import { useCallerLevel } from "../hooks/useCallerLevel";
 import { canControlResources } from "../lib/resourceControl";
+import {
+  filterAgentExportsEntries,
+  isAgentExportsPath,
+} from "../lib/agentExports";
 import {
   collectDrop,
   snapshotDrop,
@@ -680,16 +698,10 @@ export function columnsFor(listWidth: number, multiSelect: boolean): FilesColumn
 export const LIST_GRID = listGrid(["name", "size", "type", "modified", "actions"]);
 export const LIST_GRID_NO_TIME = listGrid(["name", "size", "type", "actions"]);
 
-/** 扩展名（小写，无扩展名 → ""）。 */
-function extOf(name: string): string {
-  const i = name.lastIndexOf(".");
-  return i > 0 && i < name.length - 1 ? name.slice(i + 1).toLowerCase() : "";
-}
-
 /** 类型列：文件夹 / 扩展名大写 / 文件（对齐 Finder 的 Kind 列）。 */
 export function fileTypeLabel(e: HumanFileEntry): string {
   if (isEntryDir(e)) return "文件夹";
-  const ext = extOf(entryDisplayName(e));
+  const ext = extOfName(entryDisplayName(e));
   return ext ? ext.toUpperCase() : "文件";
 }
 
@@ -1267,6 +1279,38 @@ function findEntryByPath(
   return fs.files.find(match) ?? search.find(match);
 }
 
+/** 上传目标 / 当前目录归一（纯函数）：去尾斜杠。树目录 rowPath 常带 "/"
+ * （"1/"）——不归一会在 dirPath 带尾斜杠时拼出 "1//file"，还会让「目标 ==
+ * 当前目录」比较失配（上传后该刷新还是该进入目标目录的判定）。 */
+export function normalizeUploadDir(p: string | null | undefined): string {
+  return (p || "").replace(/\/+$/, "");
+}
+
+/** 上传成功后动作（纯函数）：目标 == 当前 → "refresh"（强制刷新当前目录）；
+ * 目标 != 当前 → "enter"（进入上传目标目录，立即看到新文件）。
+ * 同一批多文件：首个成功 enterDir(target) 后 dirPathRef 已指向目标，后续同
+ * 目标成功即落 "refresh"（强制刷新，不复用 reload 去重）。 */
+export function uploadSuccessAction(
+  targetDir: string,
+  currentDir: string,
+): "refresh" | "enter" {
+  return normalizeUploadDir(targetDir) === normalizeUploadDir(currentDir)
+    ? "refresh"
+    : "enter";
+}
+
+/** 上传成功后要滚入视野的行路径（纯函数）：当前目录已加载条目里能找到该
+ * 路径才返回；drop 带 relPath 子目录 / 分页未加载时找不到 → null（不滚、
+ * 不报错）。不改排序 / 选择 / 焦点。 */
+export function revealRowPath(
+  files: readonly HumanFileEntry[],
+  dirPath: string,
+  uploadedPath: string,
+): string | null {
+  if (uploadedPath === "") return null;
+  return files.some((e) => rowPath(e, dirPath) === uploadedPath) ? uploadedPath : null;
+}
+
 /** 空白点击判定（files-ux-r2 C 规则）：点击目标不在行 / 可交互控件内 →
  * 视为「点空白」，清焦点（多选模式同时清选择并退出多选）。
  * files-focus-fix：实现迁 files/treeFocus（纯逻辑，node 直跑单测）；
@@ -1576,9 +1620,10 @@ async function doRestore(
   isAdmin: boolean,
   onDone: () => void,
   tr: Tr,
+  path?: string,
 ): Promise<void> {
   try {
-    await restoreTrash(humanName, id);
+    await restoreTrash(humanName, id, false, path);
     antd.message.success(tr("已恢复"));
     onDone();
   } catch (e) {
@@ -1594,7 +1639,7 @@ async function doRestore(
         cancelText: tr("取消"),
         onOk: async () => {
           try {
-            await restoreTrash(humanName, id, true);
+            await restoreTrash(humanName, id, true, path);
             antd.message.success(tr("已恢复"));
             onDone();
           } catch (e2) {
@@ -1825,6 +1870,21 @@ export function FileDetailDrawer({
     </div>
   ) : (
     <div style={{ display: "grid", gap: 12 }}>
+      {/* #424：媒体文件（图片/视频首帧）在详情栏顶部展示缩略图；非媒体不出。
+       * 仅一张 → 直接给缩略图预算（仍受 ≤16 MiB 约束 + IO 懒加载）。 */}
+      {!targetIsDir && fileMediaKind(name) !== "none" ? (
+        <MediaThumb
+          name={name}
+          size={entry.size}
+          apiPath={apiPath}
+          t={t}
+          allowThumb
+          box={120}
+          radius={8}
+          fill
+          iconSize={32}
+        />
+      ) : null}
       <div style={{ display: "grid", gap: 6 }}>
         {field(
           tr("路径"),
@@ -2334,6 +2394,21 @@ function ListArea({
     [files, fs.dirPath],
   );
   const selState = selectAllState(fs.selected, viewPaths);
+  // #424 缩略图预算：当前列表顺序前 THUMB_BUDGET 个图片/视频条目（行内出图）。
+  const thumbPaths = React.useMemo(
+    () =>
+      new Set(
+        thumbnailBudget(
+          files.map((e) => ({
+            path: rowPath(e, fs.dirPath),
+            name: entryDisplayName(e),
+            size: e.size,
+            isDir: isEntryDir(e),
+          })),
+        ),
+      ),
+    [files, fs.dirPath],
+  );
   return (
     <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
       {!compact && fs.status !== "err" ? (
@@ -2466,19 +2541,23 @@ function ListArea({
           })}
         </div>
       ) : null}
-      {files.map((e) => (
-        <FileRow
-          key={rowPath(e, fs.dirPath) || entryDisplayName(e)}
-          entry={e}
-          t={t}
-          tr={tr}
-          nav={nav}
-          fs={fs}
-          compact={compact}
-          paths={viewPaths}
-          cols={cols}
-        />
-      ))}
+      {files.map((e) => {
+        const p = rowPath(e, fs.dirPath);
+        return (
+          <FileRow
+            key={p || entryDisplayName(e)}
+            entry={e}
+            t={t}
+            tr={tr}
+            nav={nav}
+            fs={fs}
+            compact={compact}
+            paths={viewPaths}
+            cols={cols}
+            allowThumb={thumbPaths.has(p)}
+          />
+        );
+      })}
       {/* #1518：仅 nextKey 为 string（满页还有下一页）时显「加载更多」；
        * null = 到底、undefined = 老控制器无分页。 */}
       {!compact && typeof fs.nextKey === "string" ? (
@@ -2504,6 +2583,7 @@ function FileRow({
   compact = false,
   paths,
   cols = columnsFor(900, false),
+  allowThumb = false,
 }: SubProps & {
   entry: HumanFileEntry;
   compact?: boolean;
@@ -2511,10 +2591,16 @@ function FileRow({
   paths: readonly string[];
   /** 列决策（列集合 + 轨道 + 门控，来自 columnsFor）。 */
   cols?: FilesColumns;
+  /** #424：本行是否在缩略图预算内（图片/视频才真的取首帧）。 */
+  allowThumb?: boolean;
 }) {
   const isDir = isEntryDir(entry);
   const name = entryDisplayName(entry);
   const path = rowPath(entry, fs.dirPath);
+  const hasThumb = !isDir && fileMediaKind(name) !== "none";
+  // 媒体缩略图：行内取 host.fetch blob（仅图片/视频 + 预算内 + ≤16 MiB）。
+  const thumbApiPath =
+    hasThumb && path !== "" ? humanFileApiPath(fs.humanName, path) : "";
   // 焦点行与批量选择都高亮（目录也可选，B2 选择模型）。
   const sel = nav.selectedFile === path || fs.selected.has(path);
   // 递归平铺模式下目录行不导航（避免模式切换丢游标）——非交互行。
@@ -2561,6 +2647,17 @@ function FileRow({
     <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden" }}>
       {isDir ? (
         <FolderIcon size={16} style={{ color: t.textSecondary, flexShrink: 0 }} />
+      ) : hasThumb ? (
+        <MediaThumb
+          name={name}
+          size={entry.size}
+          apiPath={thumbApiPath}
+          t={t}
+          allowThumb={allowThumb}
+          box={32}
+          radius={5}
+          iconSize={16}
+        />
       ) : (
         <PageIcon size={16} style={{ color: t.textSecondary, flexShrink: 0 }} />
       )}
@@ -2735,6 +2832,7 @@ function FileRow({
         role="button"
         tabIndex={0}
         data-hf-row="1"
+        data-hf-path={path}
         title={dirInteractive ? tr("进入目录") : undefined}
         onClick={activate}
         onKeyDown={(e) => {
@@ -2785,6 +2883,7 @@ function FileRow({
       role="button"
       tabIndex={0}
       data-hf-row="1"
+      data-hf-path={path}
       title={dirInteractive ? tr("双击进入目录") : undefined}
       onClick={rowClick}
       onDoubleClick={() => {
@@ -2904,6 +3003,7 @@ function SearchResultRow({
       role="button"
       tabIndex={0}
       data-hf-row="1"
+      data-hf-path={path}
       title={tr("相对路径 {p}", { p: path })}
       onClick={activate}
       onKeyDown={(e) => {
@@ -3081,6 +3181,7 @@ function TreeRowView({
   onToggleSelect,
   selected,
   cols = columnsFor(900, false),
+  allowThumb = false,
 }: SubProps & {
   row: TreeRow;
   focused: boolean;
@@ -3100,12 +3201,18 @@ function TreeRowView({
   selected?: boolean;
   /** 列决策（列集合 + 轨道 + 门控，来自 columnsFor；与列表/网格同源）。 */
   cols?: FilesColumns;
+  /** #424：本行是否在缩略图预算内（图片/视频才真的取首帧）。 */
+  allowThumb?: boolean;
 }) {
   // flattenTree 恒透传 entry；?? 兜底仅防 name-only 老形态条目。
   const entry = row.entry ?? { name: row.name };
   const isDir = row.isDir;
   const name = row.name;
   const path = rowPath(entry, fs.dirPath);
+  const hasThumb = !isDir && fileMediaKind(name) !== "none";
+  // 媒体缩略图：仅图片/视频 + 预算内 + ≤16 MiB 才取 host.fetch blob。
+  const thumbApiPath =
+    hasThumb && path !== "" ? humanFileApiPath(fs.humanName, path) : "";
   const sel =
     fs.selected.has(path) ||
     (isDir ? !!selected : nav.selectedFile === path);
@@ -3248,6 +3355,7 @@ function TreeRowView({
       t={t}
       tabIndex={-1}
       data-hf-row="1"
+      data-hf-path={path}
       // 键盘（方向键 / Space / Enter）由 TreeArea 容器统一接管。
       dispatchKeys={false}
       {...dirDropProps}
@@ -3308,6 +3416,17 @@ function TreeRowView({
                 ) : (
                   <FolderIcon size={16} style={{ color: t.textSecondary, flexShrink: 0 }} />
                 )
+              ) : hasThumb ? (
+                <MediaThumb
+                  name={name}
+                  size={entry.size}
+                  apiPath={thumbApiPath}
+                  t={t}
+                  allowThumb={allowThumb}
+                  box={32}
+                  radius={5}
+                  iconSize={16}
+                />
               ) : (
                 <PageIcon size={16} style={{ color: t.textSecondary, flexShrink: 0 }} />
               )}
@@ -3519,6 +3638,24 @@ function TreeArea({
     }
     return out;
   }, [rows, fs.dirPath]);
+  // #424 缩略图预算：可见树行顺序前 THUMB_BUDGET 个图片/视频条目。
+  const thumbPaths = React.useMemo(
+    () =>
+      new Set(
+        thumbnailBudget(
+          rows.map((r) => {
+            const e = r.entry ?? { name: r.name };
+            return {
+              path: rowPath(e, fs.dirPath),
+              name: r.name,
+              size: e.size,
+              isDir: r.isDir,
+            };
+          }),
+        ),
+      ),
+    [rows, fs.dirPath],
+  );
   // 已知条目（根 + 已加载子层，含折叠缓存中的子项；文件 + 目录）——批量
   // 汇总 / 下载 / 删除 / 选择剔除基准：折叠只收窄可见行，已选子项不丢。
   const knownEntries = React.useMemo(() => {
@@ -3833,6 +3970,9 @@ function TreeArea({
               }
               selected={selectedDir === r.path}
               cols={cols}
+              allowThumb={thumbPaths.has(
+                rowPath(r.entry ?? { name: r.name }, fs.dirPath),
+              )}
             />
           ))}
         </div>
@@ -3847,33 +3987,48 @@ function TreeArea({
 const GRID_TEMPLATE = "repeat(auto-fill, minmax(180px, 1fr))";
 const GRID_CELL_MIN = 180;
 const GRID_GAP = 10;
-/** 缩略图懒加载配额（任务书：最多前 60 个）——递归平铺下 fs.files 可达
- * 数百条，objectURL 取数只给前 60 个图片条目，其余出图标。 */
-const GRID_THUMB_CAP = 60;
+/** 缩略图懒加载配额（任务书：最多前 60 个；媒体类型 = 图片 + 视频）——
+ * 递归平铺下 fs.files 可达数百条，objectURL 取数只给预算内条目，其余出图标。 */
+const GRID_THUMB_CAP = THUMB_BUDGET;
 
-/** 网格卡片缩略区（高 120px）：图片文件 = useMediaObjectUrl 懒加载
- *（卡片经 IntersectionObserver 进入视口才取 blob；IO 不可用 → 不出图
- * 只出图标）；目录 = 文件夹图标；其它文件（含图片取数前/失败）= 图标。 */
-function GridThumb({
-  entry,
+/** 通用媒体缩略图（#424 对齐）：图片 / 视频首帧经 useMediaObjectUrl 懒加载
+ *（IntersectionObserver 进入视口才取 blob；IO 不可用 → 不取图只出图标）。
+ * 仅当 `allowThumb`（预算内）+ 大小已知且 ≤16 MiB 才取数；失败/超限/未取数
+ * → 图标回退（视频仍保留播放角标）。目录与缩略图无关，由调用方自行渲染。 */
+function MediaThumb({
+  name,
+  size,
   apiPath,
   t,
   allowThumb,
+  box,
+  radius = 6,
+  fill = false,
+  iconSize = 16,
 }: {
-  entry: HumanFileEntry;
+  name: string;
+  size?: number;
   apiPath: string;
   t: ThemeColors;
-  /** 本卡是否有缩略图配额（前 GRID_THUMB_CAP 个图片文件）。 */
+  /** 是否在本次缩略图预算内（见 thumbnailBudget / GRID_THUMB_CAP）。 */
   allowThumb: boolean;
+  /** 缩略区高度（行 = 32 / 网格 = 120 / 详情 = 120）。 */
+  box: number;
+  radius?: number;
+  /** true = 宽度铺满容器（网格/详情）；false = 方形（列表/树行）。 */
+  fill?: boolean;
+  iconSize?: number;
 }) {
-  const isDir = isEntryDir(entry);
-  const isImg = !isDir && isImageName(entryDisplayName(entry));
+  const kind = fileMediaKind(name);
+  const eligible = allowThumb && thumbnailEligible(name, size) && apiPath !== "";
+  const video = kind === "video";
   const ref = React.useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
   // IntersectionObserver 不可用（旧 webview 兜底）→ 不取图只出图标。
   const ioOk = typeof IntersectionObserver !== "undefined";
   React.useEffect(() => {
-    if (!isImg || !allowThumb || !ioOk) return;
+    if (!eligible || !ioOk) return;
     const el = ref.current;
     if (!el) return;
     const io = new IntersectionObserver((es) => {
@@ -3886,37 +4041,93 @@ function GridThumb({
     });
     io.observe(el);
     return () => io.disconnect();
-  }, [isImg, allowThumb, ioOk]);
+  }, [eligible, ioOk]);
   const src = useMediaObjectUrl(
-    isImg && allowThumb && ioOk && visible ? apiPath : undefined,
+    eligible && ioOk && visible && !failed ? apiPath : undefined,
     "",
   );
-  const icon = isDir ? (
-    <FolderIcon size={40} style={{ color: t.textSecondary }} />
-  ) : isImg ? (
-    <PictureIcon size={40} style={{ color: t.textSecondary }} />
-  ) : (
-    <PageIcon size={40} style={{ color: t.textSecondary }} />
-  );
+  const icon =
+    video || kind === "image" ? (
+      <PictureIcon size={iconSize} style={{ color: t.textSecondary }} />
+    ) : (
+      <PageIcon size={iconSize} style={{ color: t.textSecondary }} />
+    );
   return (
     <div
       ref={ref}
       style={{
-        height: 120,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        overflow: "hidden",
-        borderRadius: 6,
-        background: t.hoverBg,
+        display: "inline-flex",
+        flexShrink: 0,
+        width: fill ? "100%" : box,
+        height: box,
       }}
     >
-      {src !== "" ? (
-        <img src={src} alt="" style={{ width: "100%", height: 120, objectFit: "cover" }} />
-      ) : (
-        icon
-      )}
+      <FileThumbSurface
+        name={name}
+        src={src}
+        failed={failed}
+        height={box}
+        width={fill ? "100%" : box}
+        radius={radius}
+        background={t.hoverBg}
+        fallback={icon}
+        playIcon={
+          <PlayIcon
+            size={Math.max(12, Math.round(box * 0.3))}
+            style={{ color: "#fff" }}
+          />
+        }
+        onError={() => setFailed(true)}
+      />
     </div>
+  );
+}
+
+/** 网格卡片缩略区（高 120px）：图片/视频 = MediaThumb（懒加载首帧）；
+ * 目录 = 文件夹图标；其它文件（含取数前/失败/超 16 MiB）= 图标。 */
+function GridThumb({
+  entry,
+  apiPath,
+  t,
+  allowThumb,
+}: {
+  entry: HumanFileEntry;
+  apiPath: string;
+  t: ThemeColors;
+  /** 本卡是否有缩略图配额（前 GRID_THUMB_CAP 个图片/视频文件）。 */
+  allowThumb: boolean;
+}) {
+  const isDir = isEntryDir(entry);
+  const name = entryDisplayName(entry);
+  if (isDir) {
+    return (
+      <div
+        style={{
+          height: 120,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden",
+          borderRadius: 6,
+          background: t.hoverBg,
+        }}
+      >
+        <FolderIcon size={40} style={{ color: t.textSecondary }} />
+      </div>
+    );
+  }
+  return (
+    <MediaThumb
+      name={name}
+      size={entry.size}
+      apiPath={apiPath}
+      t={t}
+      allowThumb={allowThumb}
+      box={120}
+      radius={6}
+      fill
+      iconSize={40}
+    />
   );
 }
 
@@ -4048,6 +4259,7 @@ function GridCard({
       role="button"
       tabIndex={0}
       data-hf-row="1"
+      data-hf-path={path}
       title={dirInteractive ? tr("双击进入目录") : undefined}
       onClick={select}
       onDoubleClick={onDbl}
@@ -4185,17 +4397,23 @@ function GridArea({
       ? GRID_TEMPLATE
       : `repeat(auto-fill, minmax(${minCell}px, 1fr)`;
   }, [gridW]);
-  // 缩略图配额：fs.files 顺序前 GRID_THUMB_CAP 个图片文件（任务书：最多前 60）。
-  const thumbPaths = React.useMemo(() => {
-    const s = new Set<string>();
-    for (const e of files) {
-      if (s.size >= GRID_THUMB_CAP) break;
-      if (!isEntryDir(e) && isImageName(entryDisplayName(e))) {
-        s.add(rowPath(e, fs.dirPath));
-      }
-    }
-    return s;
-  }, [files, fs.dirPath]);
+  // 缩略图配额（#424）：fs.files 顺序前 GRID_THUMB_CAP 个图片/视频条目
+  //（与列表/树/详情同一判定 thumbnailBudget：图片+视频、≤16 MiB）。
+  const thumbPaths = React.useMemo(
+    () =>
+      new Set(
+        thumbnailBudget(
+          files.map((e) => ({
+            path: rowPath(e, fs.dirPath),
+            name: entryDisplayName(e),
+            size: e.size,
+            isDir: isEntryDir(e),
+          })),
+          GRID_THUMB_CAP,
+        ),
+      ),
+    [files, fs.dirPath],
+  );
 
   return (
     <div ref={gridRef} style={{ display: "grid", gap: 8 }}>
@@ -4566,6 +4784,10 @@ interface FilesActions {
 function useUploadQueue(inp: {
   humanName: string;
   load: (silent: boolean, opts?: { force?: boolean }) => void;
+  /** 上传成功回调（目标目录感知）：dir = 上传目标基目录（去尾斜杠），
+   *  item = 刚成功的队列项（含 path，供「滚入视野」定位）。
+   *  未传 → 保留旧行为（load(true,{force:true}) 刷新当前目录）。 */
+  onUploaded?: (dir: string, item: UploadItem) => void;
   tr: Tr;
 }): {
   items: UploadItem[];
@@ -4604,7 +4826,11 @@ function useUploadQueue(inp: {
       .then(
         () => {
           mark(item.id, "success");
-          inpRef.current.load(true, { force: true });
+          // 目标目录感知：由调用方决定「强制刷新当前目录」还是「进入目标
+          // 目录」；未传 onUploaded 时回退旧的当前目录强制刷新（兼容 / 测试）。
+          const onUploaded = inpRef.current.onUploaded;
+          if (onUploaded) onUploaded(item.dir, item);
+          else inpRef.current.load(true, { force: true });
         },
         (err) => {
           mark(item.id, "failed", hfErrorText(err, inpRef.current.tr));
@@ -4664,20 +4890,30 @@ function useFilesActions(
     humanName: string;
     dirPath: string;
     load: (silent: boolean, opts?: { force?: boolean }) => void;
-    /** F-V3-3：统一刷新入口（新建文件夹成功走它；上传成功在队列 hook 内
-     * 以 load(true,{force:true}) 字面调用，行为同 force 刷新）。 */
+    /** F-V3-3：统一刷新入口（新建文件夹成功走它；上传成功经队列 onUploaded
+     * 接 onUploadSuccess：目标==当前 → 强制刷新当前目录；目标!=当前 →
+     * enterDir(target,{force:true})；未传 onUploadSuccess 时队列回退旧
+     * load(true,{force:true})）。 */
     reload: (opts?: { silent?: boolean; force?: boolean }) => void;
     /** 树视图选中的上传目标（相对当前目录）；空 = 当前目录。 */
     uploadDirRef: { current: string };
     /** 目标变化回调（容器据此重渲染弹窗标题；ref 本身不触发渲染）。 */
     onUploadDirChange: (dir: string) => void;
+    /** 上传成功（目标目录感知）：容器据此刷新当前目录 / 进入目标目录 +
+     *  把新文件滚入视野（dir = item.dir 去尾斜杠；item.path = 上传落点）。 */
+    onUploadSuccess?: (dir: string, item: UploadItem) => void;
   },
   tr: Tr,
 ): FilesActions {
   const [folderOpen, setFolderOpen] = React.useState(false);
   const [folderName, setFolderName] = React.useState("");
   const [folderBusy, setFolderBusy] = React.useState(false);
-  const queue = useUploadQueue({ humanName: inp.humanName, load: inp.load, tr });
+  const queue = useUploadQueue({
+    humanName: inp.humanName,
+    load: inp.load,
+    onUploaded: inp.onUploadSuccess,
+    tr,
+  });
   // B1：目标目录单一解析（树选中目录优先；空 = 当前目录），新建 / 上传共用。
   const targetDir = resolveTargetDir(inp.uploadDirRef.current, inp.dirPath);
 
@@ -4831,10 +5067,12 @@ function FilesToolbar({
   actions,
   narrow,
   onOpenSyncSettings,
+  onOpenAgentExports,
 }: SubProps & {
   actions: FilesActions;
   narrow: boolean;
   onOpenSyncSettings: () => void;
+  onOpenAgentExports: () => void;
 }) {
   const q = fs.quota;
   const hasLimit = q !== null && typeof q.quotaBytes === "number" && (q.quotaBytes ?? 0) > 0;
@@ -4983,6 +5221,14 @@ function FilesToolbar({
         ) : null}
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+        {/* #428：Agent 导出只读入口（默认个人列表隐藏 `.agent-exports`）。 */}
+        <ToolBarButton
+          t={t}
+          label={tr("Agent 文件")}
+          icon={<PageIcon size={16} />}
+          narrow={narrow}
+          onClick={onOpenAgentExports}
+        />
         <ToolBarButton
           t={t}
           label={tr("上传文件")}
@@ -5092,35 +5338,23 @@ function FilesToolbar({
   );
 }
 
-/** 图片扩展集（与 components/FilePreview 的 IMAGE_EXT 同源——网格缩略图
- * 与详情预览用同一判定，不各写一套）。 */
-const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp"]);
-
 /** #1669：是否可预览（与 components/FilePreview 支持的类型集一致：
- * 图片 / 文本类（含 md / csv / tsv / json）/ xlsx）。入参可为扩展名或
- * 文件名；其余类型详情面板只给「下载」。纯函数（测试断言）。 */
+ * 图片 / 视频 / 文本类（含 md / csv / tsv / json）/ xlsx / PDF / PPT / PPTX）。
+ * 入参可为扩展名或文件名；其余类型详情面板只给「下载」。纯函数（测试断言）。
+ * 扩展集统一由 lib/mediaKinds 提供（与 FilePreview / 任务文件预览同源）。 */
 export function previewable(nameOrExt: string): boolean {
   const s = nameOrExt.trim().toLowerCase();
   const i = s.lastIndexOf(".");
   const ext = i >= 0 ? s.slice(i + 1) : s;
   return (
     ext === "xlsx" ||
-    IMAGE_EXT.has(ext) ||
-    new Set([
-      // TEXT_PREVIEW_EXT（与 FilePreview 保持同步）。
-      "md", "markdown", "txt", "log", "json", "csv", "tsv",
-      "yaml", "yml", "xml", "sql", "html", "htm",
-      "py", "ts", "js", "tsx", "jsx", "go", "rs", "sh",
-    ]).has(ext)
+    ext === "pdf" ||
+    ext === "ppt" ||
+    ext === "pptx" ||
+    isImageExt(ext) ||
+    isVideoExt(ext) ||
+    isTextExt(ext)
   );
-}
-
-/** F-V3-4 网格缩略图：按文件名判图片（HumanFileEntry 无 MIME 字段，
- * 扩展集与 previewable 的 IMAGE_EXT 同源；无扩展 → 非图片）。 */
-function isImageName(name: string): boolean {
-  const s = name.trim().toLowerCase();
-  const i = s.lastIndexOf(".");
-  return i >= 0 && IMAGE_EXT.has(s.slice(i + 1));
 }
 
 /** 详情卡外壳（FileDetail / TrashDetail / 详情栏空态共用，避免三份内联样式）：
@@ -5329,6 +5563,7 @@ function TrashDetail({ t, tr, nav, fs }: SubProps) {
         fs.reload({ silent: true });
       },
       tr,
+      entry.path,
     );
     setBusy("");
   };
@@ -5443,7 +5678,16 @@ function RecursiveToggle({ t, tr, fs }: SubProps) {
   );
 }
 
-export default function FilesSection({ nav, cols, data, variant }: ManageSectionProps) {
+export default function FilesSection({
+  nav,
+  cols,
+  data,
+  variant,
+  voiceSearch,
+}: ManageSectionProps & {
+  /** 语音导航（#425）：预填全局搜索（一次性；id 递增才应用）。 */
+  voiceSearch?: { id: number; term: string } | null;
+}) {
   const t = useThemeColors();
   const tr = useT();
 
@@ -5496,6 +5740,8 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
   const [trashError, setTrashError] = React.useState("");
   // F-V3-3：回收站弹窗（工具条按钮打开；关闭不刷新——数据由容器统一管）。
   const [trashDialogOpen, setTrashDialogOpen] = React.useState(false);
+  // #428：Agent 导出（`.agent-exports`）只读浏览入口（默认列表不显示）。
+  const [agentOpen, setAgentOpen] = React.useState(false);
   // files-dnd：详情抽屉目标（行 / 网格卡 / 树行「详情」；只读列表已有字段）。
   const [detailTarget, setDetailTarget] = React.useState<FileDetailTarget | null>(null);
   // F-V3-3：撤销条（软删成功且 trashId 非空；只保留最近一条；8s 自动消失）。
@@ -5517,6 +5763,11 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
   const clearTreeFocus = React.useCallback(() => setTreeClearNonce((n) => n + 1), []);
   // 上传目标镜像（ref 供闭包读取；state 让工具条弹窗标题随树选择重渲染）。
   const [uploadTarget, setUploadTarget] = React.useState("");
+  // 上传成功后要滚入视野的行（item.path）：files 更新后按 data-hf-path 找行
+  // → scrollIntoView(center) + 短暂 outline 高亮；不改排序 / 选择 / 焦点。
+  const [revealPath, setRevealPath] = React.useState<string | null>(null);
+  const revealRowRef = React.useRef<HTMLElement | null>(null);
+  const revealTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   // 批量下载进度（{done,total} | null = 未在批量下载）。
   const [batchDl, setBatchDl] = React.useState<{ done: number; total: number } | null>(null);
   // F-V3-3：新鲜度——最近一次 files 腿成功时间（焦点/可见性重取判定）。
@@ -5607,7 +5858,11 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
       ]);
       if (req !== reqRef.current) return; // 过期响应（目录/身份已切换）
       if (ts.status === "fulfilled") {
-        setTrash(ts.value as HumanTrashEntry[]);
+        setTrash(
+          (ts.value as HumanTrashEntry[]).filter(
+            (e) => !isAgentExportsPath(normTrashPath(e.path)),
+          ),
+        );
         setTrashStatus("");
         setTrashError("");
       } else {
@@ -5620,7 +5875,9 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
         // 目录标签：已切目录（新请求在途）→ 丢弃，由新请求接管状态。
         const applied = dirGuard.applyResult(tag, lsValue);
         if (!applied) return;
-        setFiles(applied.entries);
+        // #428：默认个人列表隐藏 `.agent-exports`（只读 Agent 导出走
+        // 独立入口，不参与普通文件浏览/批量操作）。
+        setFiles(filterAgentExportsEntries(applied.entries, askedDir));
         setNextKey(applied.nextKey); // string=有下一页 / null=到底 / undefined=老控制器
         setLoadingMore(false);
         if (applied.paginated) setCanRecursive(true);
@@ -5664,6 +5921,69 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
     [dedup, load],
   );
 
+  // 上传成功后「让新上传的文件行滚入视野」：等 files 落地并能在当前目录条目
+  // 里找到上传落点 → 按 data-hf-path 定位该行 → scrollIntoView(center) +
+  // 短暂 outline 高亮（1.6s）。找不到（drop 带 relPath 子目录不在当前列表 /
+  // 分页未加载 / 已被搜索过滤）→ 不滚、不报错；不改排序 / 选择 / 焦点。
+  // 目标≠当前场景由 enterDir(target, {force:true}) 切目录后同一 effect 接住。
+  React.useEffect(() => {
+    if (revealPath === null) return;
+    const hit = revealRowPath(files, dirPath, revealPath);
+    if (hit === null) return; // 列表仍在途（旧数据）→ 等下一次 files 更新
+    setRevealPath(null);
+    const root = widthRef.current;
+    if (!root) return;
+    const row = Array.from(root.querySelectorAll<HTMLElement>("[data-hf-path]")).find(
+      (el) => el.getAttribute("data-hf-path") === hit,
+    );
+    if (!row) return; // 行不在当前 DOM（如搜索态 / 树折叠未展开）→ 不滚
+    if (typeof row.scrollIntoView === "function") {
+      row.scrollIntoView({ block: "center", inline: "nearest" });
+    }
+    // 清掉上一次高亮（连续上传时只保留最新一行的 ring）。
+    if (revealTimerRef.current) {
+      clearTimeout(revealTimerRef.current);
+      revealTimerRef.current = null;
+    }
+    const prevRow = revealRowRef.current;
+    if (prevRow) {
+      prevRow.style.outline = "";
+      prevRow.style.outlineOffset = "";
+    }
+    revealRowRef.current = row;
+    row.style.outline = "2px solid var(--app-accent, #FF7F16)";
+    row.style.outlineOffset = "-2px";
+    revealTimerRef.current = setTimeout(() => {
+      row.style.outline = "";
+      row.style.outlineOffset = "";
+      if (revealRowRef.current === row) revealRowRef.current = null;
+      revealTimerRef.current = null;
+    }, 1600);
+  }, [revealPath, files, dirPath, filesView, widthRef]);
+  // 卸载时清高亮计时器 + 还原行内联样式（组件卸载后 DOM 即销毁，防御性）。
+  React.useEffect(
+    () => () => {
+      if (revealTimerRef.current) {
+        clearTimeout(revealTimerRef.current);
+        revealTimerRef.current = null;
+      }
+      const prevRow = revealRowRef.current;
+      if (prevRow) {
+        prevRow.style.outline = "";
+        prevRow.style.outlineOffset = "";
+        revealRowRef.current = null;
+      }
+    },
+    [],
+  );
+  // 兜底过期：上传落点迟迟不在当前列表（如 drop 带 relPath 子目录 / 分页
+  // 未加载）→ 8s 后放弃，避免很久以后切目录时突然滚动到旧落点。
+  React.useEffect(() => {
+    if (revealPath === null) return;
+    const timer = setTimeout(() => setRevealPath(null), 8000);
+    return () => clearTimeout(timer);
+  }, [revealPath]);
+
   // ── 全局搜索（跨目录名称 / 路径；状态不写 URL）──────────────────
   // 数据独立于目录列表（files 腿）：根目录递归平铺一次拉取，客户端过滤；
   // 切人员 / 切目录 / 刷新清空（clearSearch 同时让在途响应失效）。
@@ -5681,6 +6001,13 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
   const [searchNonce, setSearchNonce] = React.useState(0);
   const searchReqRef = React.useRef(0);
   const searchQuery = React.useMemo(() => parseSearchQuery(searchRaw), [searchRaw]);
+  // 语音导航（#425）：父级下发搜索词 → 写入搜索框（由既有去抖/取数 effect 触发搜索）。
+  const voiceSearchIdRef = React.useRef(0);
+  React.useEffect(() => {
+    if (!voiceSearch || voiceSearch.id === voiceSearchIdRef.current) return;
+    voiceSearchIdRef.current = voiceSearch.id;
+    setSearchRaw(voiceSearch.term || "");
+  }, [voiceSearch]);
 
   const clearSearch = React.useCallback(() => {
     searchReqRef.current += 1; // 在途搜索响应作废
@@ -5719,7 +6046,7 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
           setSearchUnavailable(true);
           return;
         }
-        setSearchEntries(r.entries);
+        setSearchEntries(filterAgentExportsEntries(r.entries));
         setSearchNextKey(r.nextKey);
       })
       .catch((e: unknown) => {
@@ -5749,7 +6076,10 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
           cursor: searchNextKey,
         });
         if (req !== searchReqRef.current) return;
-        setSearchEntries((prev) => [...prev, ...r.entries]);
+        setSearchEntries((prev) => [
+          ...prev,
+          ...filterAgentExportsEntries(r.entries),
+        ]);
         setSearchNextKey(r.nextKey);
       } catch (e) {
         if (req === searchReqRef.current) antd.message.error(hfErrorText(e, tr));
@@ -6026,7 +6356,7 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
         cursor: nextKey,
       });
       if (req !== reqRef.current) return; // 过期响应（目录/视图已切换）
-      setFiles((prev) => [...prev, ...r.entries]);
+      setFiles((prev) => [...prev, ...filterAgentExportsEntries(r.entries)]);
       setNextKey(r.nextKey);
     } catch (e) {
       antd.message.error(hfErrorText(e, tr));
@@ -6037,8 +6367,14 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
 
   // 目录导航（面包屑 / 行双击 / 搜索结果目录行共用）：清选择 + 清搜索 +
   // 立即清空列表并取数（请求时经 dirPathRef 瞄准新目录）。
+  // opts.force：上传成功后「进入目标目录」要确保拿到含新文件的列表（目标
+  // 目录可能被浏览器/宿主 HTTP 缓存过旧响应）→ 走 forceList 时间戳+no-store；
+  // 其余入口保持原 load(false) 语义。
   const enterDir = React.useCallback(
-    (p: string) => {
+    (p: string, opts?: { force?: boolean }) => {
+      // 树目录 rowPath 可能带尾斜杠（"1/"）→ 归一，避免 dirPath 带 "/" 时
+      // legacy rowPath 拼出 "1//file" 的次生路径不一致。
+      const target = normalizeUploadDir(p);
       nav.selectFile(null);
       clearSearch();
       // #1666c 切目录立即清空：点进去的瞬间看到加载态，而不是旧目录数据。
@@ -6047,12 +6383,34 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
       setStatus("");
       setError("");
       setLoading(true);
-      dirPathRef.current = p; // 请求时读取的 ref 先行更新 → 立即 load 瞄准新目录
-      setDirPath(p);
+      dirPathRef.current = target; // 请求时读取的 ref 先行更新 → 立即 load 瞄准新目录
+      setDirPath(target);
       // 立即取数（不依赖 effect 时序——load 身份已不随目录变化）。
-      void load(false);
+      void load(false, opts?.force ? { force: true } : undefined);
     },
     [nav, clearSearch, load],
+  );
+
+  // 上传成功（目标目录感知；队列 onUploaded → 此回调，覆盖多文件 / 重试 /
+  // drop；详情覆盖上传仍走 FileDetail 的 load(true,{force:true})，不经过这里）：
+  // - 目标 == 当前 dirPath（去尾斜杠比较）→ 强制刷新当前目录（不走可能复用
+  //   在途旧请求的 reload 去重）；
+  // - 目标 != 当前 dirPath → enterDir(target,{force:true})：清选择/搜索、切目录、
+  //   forceList 取数；树视图 children 缓存随 dirPath 重置；
+  // - 两种情况都设置 revealPath → files 落地后新文件行滚入视野。
+  // 同一批多文件：首个成功切到目标后 dirPathRef 已指向目标，后续同目标成功
+  // 按「等于当前」→ 强制刷新。
+  const onUploadSuccess = React.useCallback(
+    (dir: string, item: UploadItem) => {
+      const target = normalizeUploadDir(dir);
+      if (uploadSuccessAction(target, dirPathRef.current) === "refresh") {
+        void load(true, { force: true });
+      } else {
+        enterDir(target, { force: true });
+      }
+      if (item.path) setRevealPath(item.path);
+    },
+    [enterDir, load],
   );
 
   // 16.67 页面级动作（上传/新建文件夹）唯一入口 handlers——工具条按钮与
@@ -6068,6 +6426,7 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
       reload,
       uploadDirRef,
       onUploadDirChange: setUploadTarget,
+      onUploadSuccess,
     },
     tr,
   );
@@ -6371,13 +6730,15 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
   }
 
   if (variant === "mid" || variant === "full") {
-    // 16.69 mid 单一职责 = 恒渲染列表。详情槽归属：无右栏兄弟时（full /
-    // 4 列 / 1 列）由本实例持有，按容器宽度断点——≥1320 split（列表 +
+    // 16.69 mid 单一职责 = 恒渲染列表。详情槽归属：ManagePage 在任何栏数下
+    // 对 files 只渲染 mid 单实例（2/3 栏不再挂 right 兄弟——旧双实例导致
+    // right 停在根目录、点子目录文件报「所选文件已不在最新数据中」），故
+    // mid/full 恒由本实例持有详情槽，按容器宽度断点——≥1320 split（列表 +
     // 右侧内联详情 380）/ 768–1319 drawer（点行 Drawer 420）/ <768 sheet
-    // （点行全屏 Sheet）；2/3 列 = 右栏实例持槽（mid 纯列表）。
+    // （点行全屏 Sheet）。right 分支仅保留给独立静态测试（ManagePage 不渲染）。
     // files-ux-r2：split 还需「实测列表宽 ≥700」否则自动降级 drawer——
     // 列表被详情栏挤压时列必然溢出（实机「幽灵图标」根因）。
-    const ownsDetail = variant === "full" || cols === 4 || cols === 1;
+    const ownsDetail = variant === "full" || variant === "mid" || cols === 1;
     const mode = effectiveLayoutMode({
       containerWidth: containerW,
       listWidth: listWidthMeasured,
@@ -6517,6 +6878,7 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
             loadSync();
             setSyncModalOpen(true);
           }}
+          onOpenAgentExports={() => setAgentOpen(true)}
         />
         {/* 上传队列面板（工具条下方）：多选并发 ≤2、逐项状态 + 总进度 +
          * 失败重试；空队列不占版面，移动端（sheet 断点）默认折叠。 */}
@@ -6749,6 +7111,14 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
           trashError={trashError}
           onReload={(opts) => reload(opts)}
         />
+        {/* #428：Agent 导出只读浏览（`.agent-exports`；不提供写入口）。 */}
+        {agentOpen ? (
+          <AgentExportsDialog
+            open
+            humanName={humanName}
+            onClose={() => setAgentOpen(false)}
+          />
+        ) : null}
         {/* 第二批弹窗：重命名 / 移动到…（复制-删除；目录逐文件）。 */}
         {opDialog ? (
           <RenameMoveDialog
@@ -6795,7 +7165,7 @@ export default function FilesSection({ nav, cols, data, variant }: ManageSection
     );
   }
 
-  // right（2/3 列 = 详情槽；4 栏 files 无右栏——详情由 mid 持槽，
-  // 见 ManagePage sectionNoRight）。
+  // right（仅保留给独立静态测试；ManagePage 对 files 只渲染 mid 单实例，
+  // 详情由 mid 持槽——见 ManagePage sectionNoRightFor）。
   return <DetailPane {...sub} />;
 }

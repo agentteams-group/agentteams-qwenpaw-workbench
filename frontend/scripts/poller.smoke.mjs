@@ -267,5 +267,39 @@ const { createPoller } = await import(path.join(tmp, "usePoller.mjs"));
   console.log("P8 动态 interval 自适应档 ✓");
 }
 
+// 9. F11：fn 显式返回 false 也计失败（内部 catch 保旧值的取数函数用）；
+// 成功后失败计数清零、回到基础间隔。
+{
+  const times = [];
+  let callN = 0;
+  const p = createPoller({
+    fn: () => {
+      callN++;
+      times.push(Date.now());
+      return callN <= 2 ? false : true; // 前两次失败，后两次成功
+    },
+    intervalMs: 20,
+    isActive: () => true,
+    backoffFactor: 2,
+    jitterRatio: 0,
+  });
+  p.start();
+  while (callN < 4) await sleep(5);
+  p.stop();
+  assert.ok(
+    times[1] - times[0] > 20,
+    `P9 返回 false 后退避：间隔 ${times[1] - times[0]}ms > 20ms`,
+  );
+  assert.ok(
+    times[2] - times[1] > 20,
+    `P9 连续 false 继续退避：间隔 ${times[2] - times[1]}ms > 20ms`,
+  );
+  assert.ok(
+    times[3] - times[2] < 40,
+    `P9 返回 true 清零回基础：间隔 ${times[3] - times[2]}ms < 40ms`,
+  );
+  console.log("P9 显式 false 失败退避 + 成功清零 ✓");
+}
+
 rmSync(tmp, { recursive: true, force: true });
-console.log("\npoller 冒烟全绿（8 断言）");
+console.log("\npoller 冒烟全绿（9 断言）");

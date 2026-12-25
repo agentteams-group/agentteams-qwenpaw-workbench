@@ -12,6 +12,8 @@ Frontend plugin fetches these same-origin endpoints (no CORS):
 - ``GET /agentteams-proxy/health`` backend liveness + version
 - ``GET /agentteams-proxy/team-files`` team shared dir listing (#87, L1)
 - ``GET /agentteams-proxy/team-file`` team shared file text preview (#87, L1)
+- ``GET /agentteams-proxy/team-file-raw`` team shared file raw bytes (read-back
+  verification for protected shared-file actions, #429, L1)
 - ``GET /agentteams-proxy/attention`` attention 决策聚合（404→deployed=false 诚实降级；30s 缓存，refresh=1 绕过）
 - ``POST /agentteams-proxy/attention/answer`` 人类身份答回（DECISION 行发回任务房间；本地去重 409）
 - ``POST /agentteams-proxy/templates/import`` 千锻模板导入（https+host 白名单+ref 白名单；git clone --depth 1 → 本地 pack）
@@ -28,6 +30,8 @@ Frontend plugin fetches these same-origin endpoints (no CORS):
 - ``GET /agentteams-proxy/millforge/builds`` / ``.../injections`` 编译/注入历史
 - ``GET/PUT/DELETE /agentteams-proxy/storage/chat/{room_id}`` 聊天消息 SQLite 读写（cache/chat.db，永久保留 + 2GB 房间 LRU）
 - ``GET /agentteams-proxy/storage/state`` / ``POST …/storage/prune`` 缓存容量状态/整理
+- ``GET /agentteams-proxy/chat/usage?room_id=`` 房间会话 Token 用量（Matrix 身份；无数据 → ``{available:false}``）
+- ``GET /agentteams-proxy/avatars/presets?kind=human|agent`` 头像预设目录 + ``GET …/presets/{id}`` 预设 PNG（Matrix 身份；缓存+ETag）
 - ``{METHOD}/{agentteams-proxy}/{matrix|controller}/{path}`` forwarded
 
 Auto-failover: addresses are ordered lists (LAN first, WAN second). Every
@@ -105,6 +109,11 @@ async def console_try_relogin(cfg: Dict[str, Any]) -> Optional[str]:
  降级，行为不回退旧版）。
  """
     global _console_last_relogin_attempt
+    # 统一入口模式：Higress Console 旧凭据被忽略——不自动重登。
+    from .config_entries import is_single_entry  # noqa: PLC0415
+
+    if is_single_entry(cfg):
+        return None
     if not _console_relogin_allowed():
         return None
     async with _console_relogin_lock:
@@ -551,6 +560,7 @@ from .router_models import (  # noqa: E402
     SearchRequest,
     TokenValidationError,
     VerifyAdminRequest,
+    VerifyEntryRequest,
     _ADDRESS_ENTRY_LISTS,
     _CONFIG_KEY_TYPES,
     _SECRET_FIELDS_TOP,
@@ -573,7 +583,9 @@ from .router_parse import (  # noqa: E402
 # 域子路由装配。此导入须位于上方全部模块级名之后（域模块反向导入本模块
 # 共享名，循环导入解析时本模块须已具备这些名）。
 from .routers import (  # noqa: E402
+    admin_api,
     approval_api,
+    avatar_presets_api,
     cluster_info_api,
     coding_cli_latest_api,
     config_api,
@@ -582,9 +594,11 @@ from .routers import (  # noqa: E402
     live_api,
     matrix_api,
     node_version_api,
+    room_usage_api,
     status_api,
     storage_api,
     sync_api,
+    task_room_api,
     team_files_api,
     teams_api,
     upgrade_api,
@@ -620,6 +634,9 @@ def build_router() -> APIRouter:
     router.include_router(teams_api.build_teams_router())
     router.include_router(config_api.build_config_router())
     router.include_router(gateway_api.build_gateway_router())
+    # 入口管理域（Controller 1.3.0+ 管理员密码轮换 / 入口 LAN HTTPS；
+    # 固定路径须在 catch-all 之前）。
+    router.include_router(admin_api.build_admin_router())
     router.include_router(matrix_api.build_matrix_router())
     _kb_router, _kb_shared = kb_api.build_kb_router(
         _kb_ws_cache, _kb_docker_ok_cache, _kb_inflight
@@ -650,6 +667,9 @@ def build_router() -> APIRouter:
     router.include_router(runtime_env_api.build_runtime_env_router())
     # attention 决策域（读聚合 + 人类身份答回；固定路径，须在 catch-all 前）。
     router.include_router(attention_api.build_attention_router())
+    # 安全输入域（Controller secure-input；固定路径，须在 catch-all 前）。
+    from .routers import secure_input_api
+    router.include_router(secure_input_api.build_secure_input_router())
     # 千锻模板导入域（git clone templates → 本地 pack 浏览/预览/删除；
     # 固定路径，须在 catch-all 前）。
     router.include_router(templates_api.build_templates_router())
@@ -670,9 +690,19 @@ def build_router() -> APIRouter:
     # 引擎为同步函数，handler 内经 asyncio.to_thread 跑工作线程。
     # 须在 catch-all 之前，固定路径优先）。
     router.include_router(sync_api.build_sync_router())
+    # 任务房归档域（AgentTeams 1.3.1 /task-rooms/*：归档列表/状态/归档/
+    # 恢复/删除；固定路径须在 catch-all 之前，否则 /task-rooms/* 会被当成
+    # 未知代理 target 400）。不依赖 /api/v1/tasks 列表。
+    router.include_router(task_room_api.build_task_room_router())
     # 插件存储域（聊天缓存磁盘化：/storage/chat 读写 + state/prune。
     # 前端 chatCache 适配器唯一数据面；固定路径，须在 catch-all 之前）。
     router.include_router(storage_api.build_storage_router())
+    # 房间 Token 用量（Controller 1.3.1 /chat/usage；Matrix 身份；404 →
+    # {available:false} 中性降级。固定路径，须在 catch-all 之前）。
+    router.include_router(room_usage_api.build_room_usage_router())
+    # 头像预设目录 + 预设 PNG（Controller 1.3.1 /avatars/presets*；Matrix
+    # 身份；目录/Png 强制校验 + 缓存。固定路径，须在 catch-all 之前）。
+    router.include_router(avatar_presets_api.build_avatar_presets_router())
     # catch-all 域装配最后（/{target}/{path:path} 位于该域尾部）。
     router.include_router(approval_api.build_approval_router(_kb_shared))
     # 条件请求缓存层（批次 4）：全部 GET 路由统一包 ETag/Last-Modified →

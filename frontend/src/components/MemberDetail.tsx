@@ -1,6 +1,6 @@
 import { MessageIcon, WarnIcon } from "./icons";
 import { fetchMemberMessages, type MemberMessage } from "../api";
-import { useAvatarUrl } from "../useAvatar";
+import { useMemberAvatarSrc } from "../useWorkerAvatar";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
 import ApprovalControl from "./ApprovalControl";
@@ -38,6 +38,8 @@ interface MemberDetailProps {
  * 审批卡（5.0.0-beta.3：聊天房间页也可改审批模式）。人类成员无此映射。
  */
   workerName?: string;
+  /** Manager 名（成员映射）：优先展示共享 Manager 头像（与消息头像同口径）。 */
+  managerName?: string;
   /** 所在房间（最近消息扫描范围）。 */
   roomId?: string;
   roomName?: string;
@@ -60,6 +62,7 @@ export default function MemberDetail(props: MemberDetailProps) {
     avatarUrl,
     role,
     workerName,
+    managerName,
     roomId,
     roomName,
     onDm,
@@ -73,8 +76,15 @@ export default function MemberDetail(props: MemberDetailProps) {
   const [messages, setMessages] = React.useState<MemberMessage[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState("");
-  // mxc 头像走 blob objectURL（裂图修，8 处之一）。
-  const avatarSrc = useAvatarUrl(avatarUrl);
+  // 消息头像（9.556 Worker / 9.557 Manager）优先共享存储头像；成员详情卡与
+  // 消息头像同一口径，避免点开头像后看到旧 Matrix 头像或字母回退。
+  // 回退链统一走 useMemberAvatarSrc：Worker/Manager 共享头像 → Matrix
+  // avatar_url（mxc 走 blob objectURL 裂图修，8 处之一）→ 首字母。
+  const resolvedAvatarSrc = useMemberAvatarSrc({
+    workerName,
+    managerName,
+    avatarUrl,
+  });
 
   React.useEffect(() => {
     if (!roomId) return;
@@ -115,7 +125,7 @@ export default function MemberDetail(props: MemberDetailProps) {
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <antd.Avatar
           size={48}
-          src={avatarSrc}
+          src={resolvedAvatarSrc}
           style={{ backgroundColor: PRIMARY, fontSize: 20 }}
         >
           {displayName.slice(0, 1).toUpperCase()}

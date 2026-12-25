@@ -13,6 +13,7 @@ import {
   clampZoomView,
   clusterGridLayout,
   focusView,
+  shouldCompute2dLayout,
 } from "./layout2d";
 import type { FocusTarget, RadialView } from "./layout2d";
 import type { GraphNodeLike } from "./types";
@@ -30,6 +31,15 @@ import { Graph2DView } from "./GraphCardSvg2d";
 const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;
 const antd = host.antd;
+
+/** layout 未计算（默认 3D 视图）时的 2D 兜底视野——与 clusterGridLayout
+ * 空集返回同值；模块级常量避免每次 3D 渲染新建对象（稳定 effect 依赖）。 */
+const EMPTY_LAYOUT_VIEW: RadialView = {
+  minX: -450,
+  minY: -210,
+  width: 900,
+  height: 420,
+};
 
 /** 图谱卡（本地/远端共用；对齐 QwenPaw 最新版
  * MemoryGraphView 视觉语言，2D 实现）：
@@ -207,21 +217,20 @@ export function GraphCard(props: {
   }, [graph]);
 
   const layout = React.useMemo(() => {
-    if (!graph) return null;
+    // 2D 布局仅在 2D 视图计算：默认 3D 不跑 clusterGridLayout（切到 2D
+    // 才算、切回 3D 释放）——省掉默认视图首开的一次全图 2D 布局（2070
+    // 节点 ≈5ms，见 scripts/graph3dPerf.smoke.mjs）。viewMode 进依赖：
+    // 切 2D 即重算。2D 的 nodeColor/model/选中/面板不依赖 layout。
+    if (!graph || !shouldCompute2dLayout(viewMode)) return null;
     const pairs = graph.edges.map(
       (e) => [e.source, e.target] as [string, string],
     );
     const order = agentLegend ? agentLegend.map((l) => l.name) : undefined;
     return clusterGridLayout(graph.nodes, pairs, order);
-  }, [graph, agentLegend]);
+  }, [graph, agentLegend, viewMode]);
   const posById = layout?.pos ?? EMPTY_POS_MAP;
   const sizeById = layout?.size ?? EMPTY_SIZE_MAP;
-  const view: RadialView = layout?.view ?? {
-    minX: -450,
-    minY: -210,
-    width: 900,
-    height: 420,
-  };
+  const view: RadialView = layout?.view ?? EMPTY_LAYOUT_VIEW;
 
   // ── 2D v3：缩放/平移 + 聚焦 + 簇分离（dashboard knowledge-section v3 同算法）──
   const [vb, setVb] = React.useState<RadialView>(view);
@@ -237,11 +246,14 @@ export function GraphCard(props: {
   const dragMovedRef = React.useRef(false);
   // 布局换图（切 Agent/聚合）→ 重置缩放与聚焦（render 阶段状态调整，
   // React「adjusting state when props change」模式）。
+  // 默认 3D 视图 layout=null（未算/已释放）：此时不重置——2D 缩放/聚焦
+  // 留给切回 2D 后判定（布局重算的 sig 与上次相同=图未变 → 沿用；图变了
+  // 才重置）。首次 3D→2D 时 sig 由 "none" 变为实际值 → 重置到自适应视野。
   const layoutSig = layout
     ? `${layout.view.minX},${layout.view.minY},${layout.view.width},${layout.view.height}#${layout.pos.size}`
     : "none";
   const [layoutSigRef, setLayoutSigRef] = React.useState(layoutSig);
-  if (layoutSig !== layoutSigRef) {
+  if (layout && layoutSig !== layoutSigRef) {
     setLayoutSigRef(layoutSig);
     setVb(view);
     setFocus(null);
@@ -311,10 +323,14 @@ export function GraphCard(props: {
   const applyFocus = React.useCallback((target: FocusTarget | null) => {
     cancelAnim();
     setFocus(target);
-    if (!target || !graph || !layout) {
-      animateTo(view, 320);
+    // 默认 3D 视图 layout=null（2D 已释放）：3D 下唯一入口是 Esc 退出
+    // 聚焦——只清 focus，不拿兜底视野 animateTo（否则会把 2D 视口写成
+    // 900×420 兜底值；切回 2D 时图未变不会重置 → 视野错位）。
+    if (!target) {
+      if (layout) animateTo(view, 320);
       return;
     }
+    if (!graph || !layout) return;
     const ids = new Set<string>();
     if (target.kind === "sector") {
       graph.nodes.forEach((nd) => {

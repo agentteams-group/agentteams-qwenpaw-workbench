@@ -21,6 +21,7 @@ import {
 } from "../api";
 import { AttentionHistoryList } from "./AttentionPanel";
 import { senderShort } from "./MessageSearch";
+import { isTaskReviewAttention } from "../pending/parse";
 import { usePendingStore } from "../pending/store";
 import type { PendingTally } from "../pending/tally";
 import { useThemeColors } from "../theme";
@@ -172,7 +173,8 @@ function NotificationCenter(props: {
     }
   }, []);
 
-  const load = React.useCallback(async () => {
+  const load = React.useCallback(async (): Promise<boolean> => {
+    let ok = true;
     try {
       const page = await fetchInboxEvents({
         limit: 50,
@@ -184,12 +186,15 @@ function NotificationCenter(props: {
       setError("");
       onUnreadCount?.(page.unread_count ?? 0);
     } catch (e) {
+      ok = false;
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
     void loadMentions(true);
     void loadApprovals();
+    // false → usePoller 计失败并退避（审计 F11；仍保旧值/展示错误）。
+    return ok;
   }, [unreadOnly, onUnreadCount, loadMentions, loadApprovals]);
 
   // 手动刷新必穿透 30s inbox 缓存（["inbox"]）——统一走 useForceReload
@@ -1157,6 +1162,7 @@ function PendingPanel({
           {items.map((p) => {
             const isAttention = p.source === "attention";
             const atItem = isAttention ? attentionById.get(p.id) : undefined;
+            const taskReview = isTaskReviewAttention(p);
             const title =
               p.question ||
               (isAttention ? p.taskId : p.projectId || p.taskId) ||
@@ -1220,7 +1226,11 @@ function PendingPanel({
                   </div>
                 ) : null}
                 <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                  {isAttention && atItem && onOpenAttentionItem ? (
+                  {taskReview ? (
+                    <span style={{ fontSize: 12, color: t.textSecondary, lineHeight: 1.6 }}>
+                      {tr("该提交需在任务房的审批卡上批准或拒绝；文本答复不会生效。")}
+                    </span>
+                  ) : isAttention && atItem && onOpenAttentionItem ? (
                     <antd.Button size="small" type="primary" onClick={() => onOpenAttentionItem(atItem)}>
                       {tr("回答")}
                     </antd.Button>

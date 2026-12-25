@@ -419,3 +419,29 @@ def test_answer_send_failure_502(client, monkeypatch):
     assert "发送回答失败" in r.json()["detail"]
     # 发送失败不写本地记录（下次可重答）
     assert att_api._load_answered() == {}
+
+
+# ── A6 单飞：并发 miss 只跑一轮 _fetch_all（多窗口/缓存同拍）──────────
+
+
+@pytest.mark.asyncio
+async def test_attention_concurrent_misses_coalesce(monkeypatch):
+    import asyncio
+
+    calls: list[bool] = []
+
+    async def fake_fetch(include_resolved: bool):
+        calls.append(include_resolved)
+        await asyncio.sleep(0.05)
+        return {"deployed": True, "items": [], "errors": []}
+
+    monkeypatch.setattr(att_api, "_fetch_all", fake_fetch)
+    results = await asyncio.gather(
+        *(att_api._fetch_attention(False) for _ in range(3))
+    )
+    assert len(calls) == 1, "concurrent misses must share one scan"
+    assert all(r["deployed"] is True for r in results)
+    # 单飞条目在完成后清理，下一次过期仍能重新扫描。
+    assert att_api._attention_inflight_cache == {}
+    await att_api._fetch_attention(False)
+    assert len(calls) == 2

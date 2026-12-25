@@ -107,6 +107,29 @@ def _retryable_status(status_code: int) -> bool:
     return status_code == 429 or 500 <= status_code < 600
 
 
+def _is_presign_unsupported(
+    method: str, kw: Dict[str, Any], status_code: int, content: bytes
+) -> bool:
+    """presign 探测（GET ?presign=1）撞上 controller 的文档化降级哨兵
+    ``501 presign_unsupported`` → 稳定条件，不需重试。
+
+    与 manifest 探测「501 = 旧控制器无该接口 → 降级、不重试」同款
+    惯例（_probe_manifest 路径）。真实瞬时故障（500/502/503）不受影响，
+    仍走常规退避重试。live 实测（2026-12-23，AT 1.3.1）：哨兵被当
+    5xx 重试 → 每文件每轮白烧 4 次探测 + ~3.5s 退避，conflicts.log
+    累计 2999 行 retry_exhausted 噪音。
+    """
+    if method.upper() != "GET" or status_code != 501:
+        return False
+    if (kw.get("params") or {}).get("presign") != "1":
+        return False
+    try:
+        j = json.loads(content)
+    except Exception:  # noqa: BLE001
+        return False
+    return isinstance(j, dict) and j.get("error") == "presign_unsupported"
+
+
 # ── 时间/路径工具 ─────────────────────────────────────────────────────
 
 
@@ -137,6 +160,21 @@ def _utc_stamp(ts: float) -> str:
 
 def _sha16(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()[:16]
+
+
+def _canonical_etag(value: Optional[str]) -> str:
+    """规范化 entity-tag 供比较（RFC 9110 §8.8）。
+
+    controller 文件下载响应的 ETag 响应头带引号
+    （``httputil.EtagQuoted``，如 ``"dab1d573…"``），而 manifest/state
+    里存的是裸 etag（无引号 md5 hex）。同一标签的两种表示必须比较
+    相等，故先剥弱指示符 ``W/`` 与包裹双引号再比——原实现直接比
+    原始字符串，引号形式永远「不匹配」→ TOCTOU 守卫误判丢弃已成功
+    下载的字节（file-sync 永久失败回归，2026-12-23 live 复现）。
+    """
+    from .conditional import canonical_etag  # noqa: PLC0415 - 避免模块级循环导入
+
+    return canonical_etag(value or "")
 
 
 def safe_rel_path(path: Any) -> Optional[str]:
@@ -404,7 +442,7 @@ class SyncEngine:
         镜像根（``<workspace>/agentteams``）。引擎在 ``root`` 下自建
         ``.sync/``（state.json/lock/conflicts.log）与 ``files/``。
     human:
-        要同步的 Controller human（默认当前用户 luo）。
+        要同步的 Controller human（默认当前用户；由当前 Matrix 登录身份推导）。
     ctl_call:
         同步 HTTP 调用 ``ctl_call(method, path, *, params=None,
         headers=None, json_body=None, content=None) -> HttpResult``。
@@ -727,6 +765,11 @@ class SyncEngine:
                 attempt += 1
                 continue
             if not _retryable_status(r.status_code):
+                return r
+            # presign 探测的文档化降级哨兵（501 presign_unsupported）=
+            # 稳定条件：立即返回不重试（调用方 _download 回落直连；
+            # 真实 5xx 瞬时故障仍走下方常规退避重试）。
+            if _is_presign_unsupported(method, kw, r.status_code, r.content):
                 return r
             if attempt >= RETRY_MAX:
                 self._note_retry_exhausted(method, path, r.status_code, None)
@@ -2142,6 +2185,10 @@ class SyncEngine:
         """
         base = f"/api/v1/humans/{self.human}/files/{rel}"
         try:
+            # presign 探测走 _call（真实 5xx 瞬时故障仍退避重试）；
+            # 文档化降级哨兵 501 presign_unsupported 在 _call 层豁免
+            # 重试（_is_presign_unsupported）——稳定条件不烧 4 次
+            # 探测（live 实测 2999 行 retry_exhausted 噪音，2026-12-23）。
             r = self._call("GET", base, params={"presign": "1"})
         except Exception as exc:  # noqa: BLE001
             logger.debug("file sync download presign failed: %s", exc)
@@ -2217,15 +2264,18 @@ class SyncEngine:
             return False
         if r.status_code not in (200, 206):
             return False
-        resp_etag = r.headers.get("etag")
-        if remote_etag and resp_etag and str(resp_etag) != str(remote_etag):
+        # ETag 比较走规范化（响应头带引号 vs manifest/state 裸 etag——
+        # 同一标签的不同表示，直接比原始字符串会永远误判 mismatch）。
+        resp_etag = _canonical_etag(r.headers.get("etag"))
+        remote_etag_c = _canonical_etag(remote_etag)
+        if remote_etag_c and resp_etag and resp_etag != remote_etag_c:
             # TOCTOU：响应 etag 与 listing/state 的 etag 不一致 → 丢弃本次字节。
             self._discard_part(part)
             logger.debug(
                 "file sync download etag mismatch %s: %s != %s",
                 rel,
                 resp_etag,
-                remote_etag,
+                remote_etag_c,
             )
             return False
         if r.status_code == 206:
@@ -2474,6 +2524,21 @@ class SyncTriggers:
                 dirty, source, _prio = self.consume()
                 if not dirty:
                     continue
+                # WB-REGRESSION D3：能力缓存（TTL=30s）原只由前台请求路径
+                # 刷新，后台轮到达时恒过期 → dialer token 恒空 → 无凭据裸
+                # 请求 → 后端正确 401 = 永久 401 自持循环。每轮拨号前若
+                # token 为空则主动探测一次（30s 缓存 + 单飞，不重复拨号；
+                # unreachable 退避 60s）。
+                try:
+                    from . import config as _cfg_mod
+                    from . import controller_auth as _ca_mod
+                    from . import router_models as _rm_mod
+
+                    _cfg = _cfg_mod.load_config()
+                    if not (_rm_mod._token_or_none(_cfg) or ""):
+                        await _ca_mod.ensure_probe_before_dial(_cfg)
+                except Exception:  # noqa: BLE001 - 探测保证不阻断本轮
+                    pass
                 self.rounds += 1
                 try:
                     res = await asyncio.to_thread(self.engine.run_once)
@@ -2675,12 +2740,35 @@ def get_triggers() -> Optional[SyncTriggers]:
     return _triggers
 
 
+def _current_user_localpart() -> str:
+    """当前 Matrix 登录用户的 localpart（matrix.user_id = @name:server → name）。
+
+    设计 §6「当前用户」语义的实现——旧实现硬编码开发期账号，换栈后
+    human 不存在 → 404 "human not found"（WB-REGRESSION D3 次因）。
+    """
+    try:
+        from . import config as _cfg_mod
+        from .entry_auth import _user_localpart  # noqa: PLC0415 - 唯一 MXID→localpart 实现
+
+        matrix_cfg = _cfg_mod.load_config().get("matrix") or {}
+        user_id = str(matrix_cfg.get("user_id") or "")
+        if user_id.startswith("@"):
+            localpart = _user_localpart(user_id)
+            if localpart:
+                return localpart
+    except Exception:  # noqa: BLE001 - 解析失败回退 DEFAULT_HUMAN
+        pass
+    return ""
+
+
 def ensure_engine() -> SyncEngine:
     """取（或惰性建）默认引擎——路由端点容错用：startup hook 未跑
     （如单测直调 /sync/*）时也能工作。"""
     global _engine
     if _engine is None:
-        human = os.environ.get("AGENTTEAMS_SYNC_HUMAN", "").strip() or DEFAULT_HUMAN
+        human = os.environ.get("AGENTTEAMS_SYNC_HUMAN", "").strip()
+        if not human:
+            human = _current_user_localpart() or DEFAULT_HUMAN
         root = resolve_workspace_root()
         _engine = SyncEngine(root, human=human, ctl_call=build_ctl_call())
     return _engine

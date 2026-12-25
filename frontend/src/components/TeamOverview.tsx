@@ -8,6 +8,7 @@ import type { WorkerSessionState } from "../workerSessionState";
 import { CARD_RADIUS, FAV_KEY, PRIMARY, SORT_KEY } from "./TeamOverviewShared";
 import { DmCard, GroupCard } from "./TeamOverviewCards";
 import { InviteSection } from "./TeamOverviewInvite";
+import { ArchivedTaskRoomsDialog } from "./TaskRoomArchive";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -28,6 +29,8 @@ interface TeamOverviewProps {
   user_id?: string;
   onOpenRoom?: (roomId: string) => void; // 点击房间 → 父组件切到 RoomChat
   onRefresh?: () => void;
+  /** 归档/恢复/删除任务房后强制刷新房间列表（绕过 /teams/sync 60s 缓存）。 */
+  onRoomsRefreshForce?: () => void;
   /** 点击成员 → 打开/创建 DM（Phase 2 任务向导入口，〇）。 */
   onDm?: (mxid: string, roomId?: string) => void;
   /** 跨房间消息搜索入口：打开全局搜索面板。 */
@@ -47,6 +50,11 @@ interface TeamOverviewProps {
  * （Leader/Worker/Manager）——「私聊」视图按对象角色分区显示；
  * 无此 prop 或查不到角色时退回扁平列表（人类 DM 归「其他」）。 */
   workerRoleByMxid?: Record<string, string>;
+  /** MXID → Worker 容器名 / Manager 名（卡片头像优先共享存储头像）。 */
+  memberWorkerNames?: Record<string, string>;
+  memberManagerNames?: Record<string, string>;
+  /** 语音导航（#425）：已归档任务房对话框一次性打开信号（+1 即开）。 */
+  archivedRoomsSignal?: number;
 }
 
 function TeamOverview(props: TeamOverviewProps) {
@@ -60,6 +68,7 @@ function TeamOverview(props: TeamOverviewProps) {
     user_id,
     onOpenRoom,
     onRefresh,
+    onRoomsRefreshForce,
     onDm,
     onGlobalSearch,
     onMarkAllRead,
@@ -69,8 +78,18 @@ function TeamOverview(props: TeamOverviewProps) {
     roomProjectNames,
     attentionPendingByRoom,
     workerRoleByMxid,
+    memberWorkerNames,
+    memberManagerNames,
+    archivedRoomsSignal,
   } = props;
   const [filter, setFilter] = React.useState<"all" | "group" | "dm">("all");
+  // 已归档任务房对话框（AgentTeams 1.3.1 /task-rooms/archived；归档后任务房
+  // 从 Matrix sync 消失，这里找回/恢复/永久删除）。打开才拉取。
+  const [archivedOpen, setArchivedOpen] = React.useState(false);
+  // 语音导航（#425）：父级「打开已归档任务房」信号 → 打开对话框。
+  React.useEffect(() => {
+    if (archivedRoomsSignal && archivedRoomsSignal > 0) setArchivedOpen(true);
+  }, [archivedRoomsSignal]);
   // B3：房间收藏（客户端本地 localStorage——Element 无房间级收藏协议：
   // 其 pin = m.room.pinned_events 消息固定且需房间写权限；收藏=本地偏好，
   // 与 Element X 房间排序存客户端本地同一思路，跨设备不共享）。
@@ -217,6 +236,7 @@ function TeamOverview(props: TeamOverviewProps) {
   // 群/DM 按 member_count 分派（此前三区各写一份，新增分区会三处漂移）。
   const renderRoomCard = (room: TeamRoom, keyPrefix = "") => {
     const key = `${keyPrefix}${room.room_id}`;
+    const otherMxid = dmOtherMxid(room);
     return (room.member_count ?? 0) > 2 ? (
       <GroupCard
         key={key}
@@ -229,6 +249,8 @@ function TeamOverview(props: TeamOverviewProps) {
         workerMxids={workerMxids}
         projectTitles={roomProjectNames?.[room.room_id]}
         attentionCount={attentionPendingByRoom?.[room.room_id]}
+        memberWorkerNames={memberWorkerNames}
+        memberManagerNames={memberManagerNames}
       />
     ) : (
       <DmCard
@@ -240,6 +262,8 @@ function TeamOverview(props: TeamOverviewProps) {
         onToggleFavorite={toggleFavorite}
         sessionState={workerSessionByRoom?.[room.room_id]}
         attentionCount={attentionPendingByRoom?.[room.room_id]}
+        workerName={otherMxid ? memberWorkerNames?.[otherMxid] : undefined}
+        managerName={otherMxid ? memberManagerNames?.[otherMxid] : undefined}
       />
     );
   };
@@ -322,6 +346,14 @@ function TeamOverview(props: TeamOverviewProps) {
             onClick={() => onRefresh?.()}
           />
         </WbTooltip>
+        {/* 已归档任务房（AgentTeams 1.3.1；恢复/永久删除；归档≠删除）。
+            列表打开时才向 Controller 拉取，旧 Controller → 对话框内可读提示。 */}
+        <antd.Button
+          size="small"
+          onClick={() => setArchivedOpen(true)}
+        >
+          {tr("已归档任务房")}
+        </antd.Button>
         {/* 按钮对齐 QwenPaw 风格（antd Button 继承主题
   token；旧版手写 pill 圆角 16 + 自绘 hover 与宿主方形按钮不一致）。 */}
         {onGlobalSearch ? (
@@ -452,6 +484,11 @@ function TeamOverview(props: TeamOverviewProps) {
           )}
         </div>
       )}
+      <ArchivedTaskRoomsDialog
+        open={archivedOpen}
+        onClose={() => setArchivedOpen(false)}
+        onChanged={() => (onRoomsRefreshForce ?? onRefresh)?.()}
+      />
     </div>
   );
 }

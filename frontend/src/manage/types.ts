@@ -37,13 +37,23 @@ export interface ManageData {
   attentionPendingByRoom?: Record<string, number>;
   /** 是否已配置 Controller 管理员 token（决定 L1 管理面可用性）。 */
   hasToken?: boolean;
+  /** 鉴权是否已有结论（config ready 且 controller-auth 能力已到，或显式
+   * Controller token 已配置）。ManagePage 的 L1 重定向等它——config 加载/
+   * 首探窗口内既不误踢深链、也不误判非 L1。 */
+  authReady?: boolean;
+  /** L1 admin 或 L2 human（管理面写权限门控；Controller 侧仍按团队归属校验）。 */
+  canManage?: boolean;
   /** 顶层 tab 激活标记（human files 30s 轮询门控；稳定 ref，tick 时读——
    * 传 ref 不传 boolean，翻转不击穿 React.memo）。 */
   activeRef?: { current: boolean };
-  /** 刷新拓扑树（silent=true 静默不闪页）。 */
+  /** 刷新拓扑树（silent=true 静默不闪页）。返回类型声明为 void 以兼容既有
+   * fire-and-forget / CRD hook 调用方；实际实现（WorkbenchPageData）返回
+   * Promise<boolean>（false = 本轮失败），供 ManagePage 30s 轮询上报/退避
+   * （见 managePoll.ts / runManagePoll）。 */
   onRefreshTree?: (silent?: boolean) => void;
   /** 刷新管理数据（silent=true 静默不闪页；strong=#1407 写后立即读强一致，
-   * 由 X-Consistency 响应头判定记入 tracker）。 */
+   * 由 X-Consistency 响应头判定记入 tracker）。实际返回 Promise<boolean>
+   * （false = 本轮失败；非 admin 直接算成功），同上供轮询上报/退避。 */
   onRefreshAdmin?: (silent?: boolean, strong?: boolean) => void;
   /** 点击 Worker「私聊」→ 优先直跳 Worker 个人房间。 */
   onDm?: (mxid: string, roomId?: string) => void;

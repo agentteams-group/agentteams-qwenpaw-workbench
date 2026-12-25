@@ -28,6 +28,7 @@ import type * as ReactNS from "react";
 
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
+import { workerDisplayName } from "../lib/workerDisplayName";
 import {
   deleteWorker,
   fetchNodeVersion,
@@ -58,6 +59,10 @@ import {
 import { invalidateTags } from "../requestCache";
 import { useAvatarUrl } from "../useAvatar";
 import {
+  notifyWorkerAvatarChanged,
+  useSharedWorkerAvatar,
+} from "../useWorkerAvatar";
+import {
   ROLE_BADGE,
   ROLE_COLOR,
   RUNTIME_LABELS,
@@ -69,13 +74,14 @@ import {
   phaseMeta,
 } from "../components/WorkerManageShared";
 import { RuntimeNotice } from "../runtimeGuard";
-import { BulbIcon, MessageIcon, PlayIcon } from "../components/icons";
+import { BulbIcon, EditIcon, MessageIcon, PlayIcon } from "../components/icons";
 import { SessionDot } from "../components/WorkerSessionDot";
 import { WbTooltip } from "../components/WbTooltip";
 import type { WorkerSessionState } from "../workerSessionState";
 import { resourceControlDeniedHint } from "../lib/resourceControl";
 import { tracingUrl } from "../lib/tracingUrl";
 import ModelEditModal from "./ModelEditModal";
+import WorkerAvatarEditor from "./WorkerAvatarEditor";
 import CheckpointCard from "./CheckpointCard";
 import WorkerChatsModal from "./WorkerChatsModal";
 import { dmTargetFor } from "./dmTarget";
@@ -132,6 +138,7 @@ export default function WorkerDetailPane({
   worker,
   avatarUrl,
   hasToken,
+  canManage = false,
   canControl = false,
   sessionState,
   onRefreshAdmin,
@@ -144,6 +151,8 @@ export default function WorkerDetailPane({
   /** 头像源（room 成员表 mxc 头像；undefined → 首字母兜底）。 */
   avatarUrl?: string;
   hasToken?: boolean;
+  /** L1 或 L2 自己团队的管理权：Worker 头像编辑入口（Controller 侧仍校验）。 */
+  canManage?: boolean;
   /**
    * Worker 会话态（父层 useWorkerSessionStates 派生，零新增请求）。
    * undefined = 旧 controller 未派生 / 不在团队树内 → 不渲染指示灯。
@@ -173,7 +182,12 @@ export default function WorkerDetailPane({
 }) {
   const t = useThemeColors();
   const tr = useT();
+  const displayName = workerDisplayName(worker) || worker.name;
   const obj = useAvatarUrl(avatarUrl);
+  // Worker 头像：Controller 共享存储（A→B）为第一优先；未设置时回退 Matrix
+  // 成员头像。canManage（L1 或 L2 自有团队）才显示更换入口，与后端作用域校验一致。
+  const sharedAvatarSrc = useSharedWorkerAvatar(worker.name);
+  const [avatarOpen, setAvatarOpen] = React.useState(false);
   const l1 = !!hasToken;
   const deniedHint = resourceControlDeniedHint(tr);
   const tracing = tracingUrl(dashboardUrl);
@@ -350,7 +364,7 @@ export default function WorkerDetailPane({
       try {
         await postController(`/workers/${encodeURIComponent(worker.name)}/${action}`);
         antd.message.success(
-          action === "wake" ? tr("{name} 已唤醒", { name: worker.name }) : tr("{name} 已休眠", { name: worker.name }),
+          action === "wake" ? tr("{name} 已唤醒", { name: displayName }) : tr("{name} 已休眠", { name: displayName }),
         );
         // 唤醒/休眠 = Worker 运行态变更 → 失效缓存（同旧 WorkerManage）。
         invalidateTags(["teams", "admin"]);
@@ -369,7 +383,7 @@ export default function WorkerDetailPane({
   //（控制器 reconcile 拉起），UI 无需特殊分支。
   const handleRestart = React.useCallback(() => {
     antd.Modal.confirm({
-      title: tr("重启 Worker {name}？", { name: worker.name }),
+      title: tr("重启 Worker {name}？", { name: displayName }),
       content: tr("停止并重新启动容器：运行中的进程重新读配置；进行中的任务会被中断。"),
       okText: tr("重启"),
       cancelText: tr("取消"),
@@ -377,7 +391,7 @@ export default function WorkerDetailPane({
         setActing("restart");
         try {
           await restartWorker(worker.name);
-          antd.message.success(tr("{name} 重启中", { name: worker.name }));
+          antd.message.success(tr("{name} 重启中", { name: displayName }));
           // 重启 = Worker 运行态变更 → 失效缓存（同唤醒/休眠）。
           invalidateTags(["teams", "admin"]);
           void onRefreshAdmin?.();
@@ -396,7 +410,7 @@ export default function WorkerDetailPane({
     setActing("ensureReady");
     try {
       await ensureWorkerReadyWithFallback(worker.name);
-      antd.message.success(tr("已请求拉起 {name}", { name: worker.name }));
+      antd.message.success(tr("已请求拉起 {name}", { name: displayName }));
       // 运行态变更 → 失效缓存 + 刷新（同唤醒/休眠）。
       invalidateTags(["teams", "admin"]);
       void onRefreshAdmin?.();
@@ -418,7 +432,7 @@ export default function WorkerDetailPane({
   // requestJson 已拼成 "HTTP 409: …"）→ 原样透出，不自行改写语义。
   const confirmDelete = React.useCallback(() => {
     antd.Modal.confirm({
-      title: tr("删除 Worker {name}", { name: worker.name }),
+      title: tr("删除 Worker {name}", { name: displayName }),
       okText: tr("删除"),
       cancelText: tr("取消"),
       okButtonProps: { danger: true },
@@ -433,7 +447,7 @@ export default function WorkerDetailPane({
       onOk: async () => {
         try {
           await deleteWorker(worker.name);
-          antd.message.success(tr("Worker {name} 已删除", { name: worker.name }));
+          antd.message.success(tr("Worker {name} 已删除", { name: displayName }));
           invalidateTags(["teams", "admin", "workers-status"]);
           void onRefreshAdmin?.(true, true);
           onDeleted?.();
@@ -453,10 +467,10 @@ export default function WorkerDetailPane({
         <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
           <antd.Avatar
             size={36}
-            src={obj}
+            src={sharedAvatarSrc || obj}
             style={{ flexShrink: 0, fontSize: 14 }}
           >
-            {worker.name ? worker.name.slice(0, 1) : "?"}
+            {displayName ? displayName.slice(0, 1) : "?"}
           </antd.Avatar>
           <span
             style={{
@@ -476,7 +490,7 @@ export default function WorkerDetailPane({
                 minWidth: 0,
               }}
             >
-              {worker.name}
+              {displayName}
             </span>
             <SessionDot state={sessionState} />
           </span>
@@ -490,6 +504,17 @@ export default function WorkerDetailPane({
           >
             {tr(ROLE_BADGE[worker.role as keyof typeof ROLE_BADGE] ?? "?")}
           </span>
+          {canManage ? (
+            <WbTooltip title={tr("更换头像")}>
+              <antd.Button
+                size="small"
+                type="text"
+                icon={<EditIcon size={14} />}
+                aria-label={tr("更换头像")}
+                onClick={() => setAvatarOpen(true)}
+              />
+            </WbTooltip>
+          ) : null}
           <div style={{ flex: 1 }} />
           {/* 私聊入口（旧拓扑 WorkerRow 行尾 DM 迁入；无 MXID 隐藏）。 */}
           {dm && onDm ? (
@@ -796,6 +821,19 @@ export default function WorkerDetailPane({
         </span>
         <span style={{ color: t.textSecondary, fontSize: 15, flexShrink: 0 }}>›</span>
       </button>
+      {avatarOpen ? (
+        <WorkerAvatarEditor
+          key={worker.name}
+          workerName={worker.name}
+          displayName={displayName}
+          onClose={() => setAvatarOpen(false)}
+          onSaved={() => {
+            notifyWorkerAvatarChanged(worker.name);
+            invalidateTags(["teams", "admin"]);
+            void onRefreshAdmin?.(true, true);
+          }}
+        />
+      ) : null}
       <WorkerChatsModal
         worker={worker}
         open={chatsOpen}

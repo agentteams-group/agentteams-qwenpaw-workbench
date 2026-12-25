@@ -15,6 +15,10 @@ import {
 } from "../api";
 import { type FileRef } from "../lib/file-refs";
 import { type WorkerSessionState } from "../workerSessionState";
+import type {
+  VoiceNavigationIntent,
+  VoiceRoomAction,
+} from "../lib/voiceNavigation";
 import { useRoomChatCore } from "./RoomChatCore";
 import type { RoomChatCoreState } from "./RoomChatCore";
 import { RoomChatHeader } from "./RoomChatHeader";
@@ -23,6 +27,9 @@ import RoomChatMessages from "./RoomChatMessages";
 import RoomChatSidebar from "./RoomChatSidebar";
 import { RoomChatTyping } from "./RoomChatTyping";
 import { useRoomChatView } from "./RoomChatView";
+import { SecureReceipts } from "./SecureInputCard";
+
+import type { AddressedSend } from "../lib/runtimeHitl";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -48,6 +55,9 @@ export interface RoomChatProps {
     replyTo?: { event_id: string; sender: string; body: string },
     threadRoot?: string,
     fileRefs?: FileRef[],
+    /** 执行控制等自定义 content（AT 1.3.0 com.agentteams.control /
+     * com.agentteams.group_control）；与 fileRefs 合并发送。 */
+    extraContent?: Record<string, unknown>,
   ) => Promise<void> | void;
   /** 发送文件/图片（上传 → m.file/m.image 消息）。 */
   onSendFiles?: (files: File[]) => Promise<void> | void;
@@ -59,12 +69,19 @@ export interface RoomChatProps {
     cmd: string,
     replyTo?: { event_id: string; sender: string; body: string },
   ) => Promise<void> | void;
+  /** 结构化 HITL 答复 / 安全输入回执：目标 Agent 的 @提及 + 自定义 content。 */
+  onSendAddressed?: AddressedSend;
+  /** 当前会话是否为可提交 secure-input 的 L1 身份。 */
+  secureInputEnabled?: boolean;
   /** 编辑自己的消息（m.replace 标注替换，Element 同款）。 */
   onSendEdit?: (originalEventId: string, body: string) => Promise<void> | void;
   /** 撤回自己的消息（redaction）。 */
   onRedact?: (eventId: string) => Promise<void> | void;
   /** 退出房间（房间详情 Drawer；forget=true 退出并删除/忘记）。 */
   onLeaveRoom?: (forget?: boolean) => Promise<void> | void;
+  /** 任务房归档动作成功（房间详情 Drawer；归档/删除后父侧关闭当前房间并
+   * 刷新房间列表，取消归档后刷新列表）。 */
+  onRoomArchived?: (action: "archive" | "unarchive" | "delete") => void;
   /** 房间重命名（房间详情 Drawer；Element 同款能力，
  * 权限不足时展示诊断——团队房间权限表普遍 null 为平台侧已知问题）。 */
   onRenameRoom?: (name: string) => Promise<void> | void;
@@ -119,6 +136,8 @@ export interface RoomChatProps {
   memberRoles?: Record<string, string>;
   /** MXID → Worker 容器名（5.0.0-beta.3：成员卡显示审批卡用）。 */
   memberWorkerNames?: Record<string, string>;
+  /** MXID → Manager 名（消息头像优先共享存储 Manager 头像）。 */
+  memberManagerNames?: Record<string, string>;
   /** ：MXID → runtime（头像「查看会话」入口门控）。 */
   workerRuntimeByMxid?: Record<string, string>;
   /** 当前房间对应 Worker 的 phase/runtime 徽章
@@ -160,8 +179,22 @@ export interface RoomChatProps {
  * （/teams/structure）——切换器零新请求，直接复用。 */
   rooms?: TeamRoom[];
   teams?: WorkerTreeTeam[];
+  /** L1 admin 或 L2 human：Chat 团队切换器显示「更换团队头像」入口。 */
+  canEditTeamAvatars?: boolean;
   /** R15：切换房间（父级 openRoom，同时落 ui-state 持久化）。 */
   onSwitchRoom?: (roomId: string) => void;
+  /** 助手 1:1 上下文（Manager/团队 Leader）：独立会话目录可用（目录接口
+ * 已就绪或暂时不可用）；未识别 / 403 / 409 → false，标题栏不显示入口。 */
+  assistantTopicsAvailable?: boolean;
+  /** 打开助手独立会话目录抽屉（父级 WorkbenchPage 持有 store）。 */
+  onOpenAssistantTopics?: () => void;
+  /** 语音导航（#425）：AT navigation/resolve → 工作台动作（页签/筛选/搜索/房间）。
+   * 返回 true = 已处理（不再回填草稿）；false/未传 = 回落草稿。绝不发送消息。 */
+  onVoiceNavigation?: (intent: VoiceNavigationIntent, text: string) => boolean;
+  /** 语音导航（#425）：房间内一次性动作（滚底/成员面板/搜索当前会话）——
+   * 父组件下发，Core 执行后经 onVoiceRoomActionHandled 回执清除。 */
+  voiceRoomAction?: VoiceRoomAction | null;
+  onVoiceRoomActionHandled?: (id: number) => void;
 }
 function RoomChat(props: RoomChatProps) {
   const c = useRoomChatCore(props);
@@ -173,6 +206,7 @@ function RoomChat(props: RoomChatProps) {
     room,
     narrow,
     compactHeader,
+    secureInputReceipts,
   } = core;
 
   // 视图层状态（ChatIR 回合 + 任务事件交错 + 视口窗口化）——
@@ -180,6 +214,7 @@ function RoomChat(props: RoomChatProps) {
   const v = useRoomChatView(props, core);
 
   return (
+    <SecureReceipts.Provider value={secureInputReceipts}>
     <div
       style={{
         display: "flex",
@@ -217,7 +252,7 @@ function RoomChat(props: RoomChatProps) {
 
           {/* 「加载原消息」/搜索跳转的定位一律内联在正常时间线（缓存或
 /context 片段注入消息窗口 + data-jump-target 高亮 2s）；此前的独立
-「搜索定位」折叠块已退役（jumpContextWindow.ts 留档不渲染）。 */}
+「搜索定位」折叠块已退役（实现已删除，历史见 git）。 */}
 
           {/* typing 指示（dashboard typing-indicator 同款：3 档文案 +
               3 点交错闪烁 + aria-live）；无输入者时组件自身不渲染。 */}
@@ -237,6 +272,7 @@ function RoomChat(props: RoomChatProps) {
         <RoomChatSidebar p={props} c={core} v={v} />
       </div>
     </div>
+    </SecureReceipts.Provider>
   );
 }
 // 面板级 memo——父级（WorkbenchPage）重渲染

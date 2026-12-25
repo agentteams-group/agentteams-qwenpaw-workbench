@@ -191,6 +191,8 @@ function ContextPreview(props: {
 interface MessageSearchProps {
   open: boolean;
   onClose: () => void;
+  /** 语音导航（#425）：打开时预填并执行的搜索词（跨房间/房间内同用）。 */
+  initialQuery?: string;
   /** 房间内搜索：固定房间；跨房间模式不传。 */
   roomId?: string;
   /** 跨房间：点击结果 → 打开该房间并定位（父组件切房 + jump）。 */
@@ -207,6 +209,7 @@ function MessageSearch(props: MessageSearchProps) {
   const {
     open,
     onClose,
+    initialQuery,
     roomId,
     onOpenRoom,
     onJump,
@@ -305,6 +308,15 @@ function MessageSearch(props: MessageSearchProps) {
       void runSearch(value);
     }, 250);
   };
+
+  // 语音导航（#425）：打开面板时按预填词直接搜一次（用户可继续编辑）。
+  React.useEffect(() => {
+    if (!open) return;
+    const term = (initialQuery || "").trim();
+    if (!term) return;
+    setQuery(term);
+    void runSearch(term);
+  }, [open, initialQuery, runSearch]);
 
   const toggleContext = async (item: SearchResultItem) => {
     if (expandedId === item.event_id) {

@@ -21,7 +21,7 @@ from agentteams_connector.file_sync_engine import (
     _utc_stamp,
 )
 
-HUMAN = "luo"
+HUMAN = "alice"
 BASE = f"/api/v1/humans/{HUMAN}"
 
 
@@ -217,6 +217,67 @@ def test_remote_new_file_downloaded(tmp_path):
     # 二轮：generation 已对齐 → 跳过，零新增 HTTP 文件操作
     res2 = eng.run_once()
     assert res2["skipped"] == "same-generation"
+
+
+# ── 3b) 生产形态回归：presign 501 → 直连 200 + 带引号 ETag 头 ─────
+# live 复现（2026-12-23 live AT 1.3.1）：controller 文件下载 ETag 头
+# 带引号（httputil.EtagQuoted），manifest/state 存裸 etag → 旧实现
+# TOCTOU 守卫字符串直比永远 mismatch → 已下载字节被丢弃 → 永久
+# remaining:3 + 每轮 presign 501 重试噪音。两条断言分别钉住：
+# ① 引号/裸 etag 规范化后比较 → 下载成功；② presign 探测单次直拨
+# （稳定哨兵语义，不再烧 4 次退避重试）。
+
+
+def test_direct_download_quoted_etag_header_not_mismatch(tmp_path):
+    etag_bare = "dab1d5731f5e95c37774f5df876c4305"
+    rel = "preview-live-20261218.pdf"
+
+    def resp(method, path, **kw):
+        params = kw.get("params") or {}
+        if method == "GET" and path == f"{BASE}/sync/status":
+            return jresult(200, {"generation": 7})
+        if method == "GET" and path == f"{BASE}/sync/manifest":
+            return jresult(
+                200,
+                {"entries": [{"path": rel, "etag": etag_bare, "size": 17}]},
+                {"ETag": "M7"},
+            )
+        if method == "PUT" and path == f"{BASE}/sync/manifest":
+            return jresult(200, {"ok": True})
+        if method == "GET" and path.startswith(f"{BASE}/files/"):
+            if params.get("presign") == "1":
+                # controller 文档化降级哨兵（live controller 未配
+                # AGENTTEAMS_FS_PUBLIC_ENDPOINT）
+                return jresult(
+                    501,
+                    {"error": "presign_unsupported",
+                     "reason": "storage endpoint is not caller-reachable"},
+                )
+            if path == f"{BASE}/files/{rel}":
+                # 生产形态：ETag 响应头带引号（RFC 9110 entity-tag）
+                return bresult(
+                    200, b"%PDF-1.5 fake-bytes", {"ETag": f'"{etag_bare}"'}
+                )
+            return bresult(200, b"remote-bytes")
+        if method in ("PUT", "POST"):
+            return jresult(200, {"ok": True})
+        return jresult(404, {"error": "unhandled"})
+
+    clock = Clock()
+    fake = FakeCtl(resp)
+    eng = make_engine(tmp_path, fake, clock, state=state_with(1, {}, {}))
+    res = eng.run_once()
+    assert res["downloaded"] == 1
+    assert (eng.files_dir / rel).read_bytes() == b"%PDF-1.5 fake-bytes"
+    # ② presign 探测 = 恰好一次拨号（稳定哨兵，无 5xx 重试风暴）
+    presign_calls = [
+        c for c in fake.calls
+        if c[0] == "GET" and (c[2].get("params") or {}).get("presign") == "1"
+    ]
+    assert len(presign_calls) == 1
+    # state 记录 manifest 裸 etag（与远端清单一致，证据自洽）
+    st = json.loads((eng.root / ".sync" / "state.json").read_text())
+    assert st["humans"][HUMAN]["etags"][rel] == etag_bare
 
 
 # ── 4) 本地修改 → 触发上传（fake 记录 presign PUT + commit） ─────────
@@ -747,19 +808,19 @@ def test_human_cfg_carries_recursive_and_selection():
 
     cfg = {
         "humans": {
-            "luo": {
+            "alice": {
                 "include": ["files/文档/**"],
                 "recursive": False,
                 "selection": {"文档": True, "照片": False},
             }
         }
     }
-    got = fse.human_cfg(cfg, "luo")
+    got = fse.human_cfg(cfg, "alice")
     assert got["include"] == ["files/文档/**"]
     assert got["recursive"] is False
     assert got["selection"] == {"文档": True, "照片": False}
     # 缺省：递归 True、selection 空（旧配置零变化）
-    d = fse.human_cfg({}, "luo")
+    d = fse.human_cfg({}, "alice")
     assert d["recursive"] is True and d["selection"] == {}
 
 

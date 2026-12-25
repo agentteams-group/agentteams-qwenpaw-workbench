@@ -23,6 +23,7 @@ import {
   type RoomApproval,
   type SglangRank,
   type ManagerInfo,
+  type TeamInfo,
   type TeamRoom,
   type WorkbenchConfig,
   type WorkerTreeTeam,
@@ -39,10 +40,10 @@ import { formatChatTime } from "../util";
 import {
   CARD_RADIUS,
   PRIMARY,
+  buildNewTaskTargets,
   memberName,
   workflowStats,
   workerStats,
-  type NewTaskTarget,
 } from "./HomePageShared";
 import { QuickBtn } from "./HomePageQuick";
 import { ApprovalsCard } from "./HomePageApprovals";
@@ -60,6 +61,9 @@ interface HomePageProps {
   workerTree: WorkerTreeTeam[];
   /** Manager 列表（跨团队任务入口 A）。 */
   managers?: ManagerInfo[];
+  /** 管理数据团队列表（TeamInfo.admin → 发起任务弹窗标「未设置
+   * Team Admin」）；缺省 = 团队数据未知，不标。 */
+  teams?: TeamInfo[];
   onOpenRoom: (roomId: string) => void;
   onGotoTab: (tabKey: string) => void;
   /** SGLang 卡「去集群」入口 → 管理页集群管理域（10/29 运维 tab 下线后
@@ -89,6 +93,7 @@ function HomePage(props: HomePageProps) {
     workflowEvents,
     workerTree,
     managers,
+    teams,
     onOpenRoom,
     onGotoTab,
     onGotoCluster,
@@ -106,37 +111,12 @@ function HomePage(props: HomePageProps) {
   // 发起任务弹窗（选 Leader 入口——入口 B 默认 / Manager 跨团队 A）。
   const [newTaskOpen, setNewTaskOpen] = React.useState(false);
   const [newTaskSel, setNewTaskSel] = React.useState<string>("");
-  const newTaskTargets = React.useMemo<NewTaskTarget[]>(() => {
-    const out: NewTaskTarget[] = [];
-    // room-fallback（Controller 未接入）时房间聚合不是真团队——
-    // 项目群聊里的 manager 会被 spawn 归类 leader 列成垃圾，只留 Manager 入口。
-    if (treeSource !== "room-fallback") {
-      for (const team of workerTree) {
-        for (const w of team.workers) {
-          if (w.role !== "leader") continue;
-          const mxid = w.mxid || w.worker_name;
-          out.push({
-            key: `leader:${w.worker_name}`,
-            label: w.worker_name,
-            team: team.team_name,
-            mxid,
-          });
-        }
-      }
-    }
-    const mgr = (managers || [])[0];
-    if (mgr && mgr.name) {
-      out.push({
-        key: `manager:${mgr.name}`,
-        label: mgr.name,
-        team: tr("跨团队"),
-        // matrixUserID 缺失回退裸 localpart（后端 /dm 补全 MXID）。
-        mxid: mgr.matrixUserID || mgr.name,
-        crossTeam: true,
-      });
-    }
-    return out;
-  }, [workerTree, managers, tr, treeSource]);
+  // 候选 + 所属团队 Team Admin 状态（纯逻辑见 HomePageShared；
+  // teams 用于标「未设置 Team Admin」——Leader 仅接受团队管理员私聊）。
+  const newTaskTargets = React.useMemo(
+    () => buildNewTaskTargets({ workerTree, managers, teams, treeSource, tr }),
+    [workerTree, managers, teams, tr, treeSource],
+  );
   const openNewTask = React.useCallback(() => {
     setNewTaskSel("");
     setNewTaskOpen(true);
@@ -159,7 +139,7 @@ function HomePage(props: HomePageProps) {
   const [approvals, setApprovals] = React.useState<RoomApproval[]>([]);
   const [approvalBusy, setApprovalBusy] = React.useState<string>("");
 
-  const refreshApprovals = React.useCallback(async () => {
+  const refreshApprovals = React.useCallback(async (): Promise<boolean> => {
     try {
       const items = await fetchRoomApprovals(30);
       // 内容 diff 门——无变化复用 prev 引用
@@ -167,8 +147,10 @@ function HomePage(props: HomePageProps) {
       setApprovals((prev) =>
         JSON.stringify(prev) === JSON.stringify(items) ? prev : items,
       );
+      return true;
     } catch {
-      /* 未登录 Matrix 时保持现状 */
+      /* 未登录 Matrix 时保持现状；返回 false 让 usePoller 计入退避（F11） */
+      return false;
     }
   }, []);
 
@@ -223,9 +205,9 @@ function HomePage(props: HomePageProps) {
   // room_list_update 增量维护）。已删原「每房拉最后 1 条」effect：
   // 其依赖整个 rooms 数组，任何增量合并都会全量重拉（实测 20+ 房 × 数秒级）。
 
-  // 产物计数（·）：首屏不拉——home 激活 + 4s
-  // 后拉（2.5s→4s + 隐藏页不拉）；避免整页装载窗口内
-  // 触发服务端 75 房深扫（实测冷 55.9s）。
+  // 产物计数（·）：首屏不拉——home 激活 + 8s
+  // 后拉（2.5s→4s→8s + 隐藏页不拉）；让首屏关键请求（auth/admin/workers）
+  // 先完成，再触发服务端 75 房深扫（实测冷 55.9s）。
   React.useEffect(() => {
     if (!homeActive) return undefined;
     let cancelled = false;
@@ -239,7 +221,7 @@ function HomePage(props: HomePageProps) {
         .catch(() => {
           /* 后端不可达时保持空 */
         });
-    }, 4000);
+    }, 8000);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
@@ -267,15 +249,19 @@ function HomePage(props: HomePageProps) {
   // 本卡同批漏修，14.33 补平）。指纹=ranks JSON。
   const SG_FAST_MS = 1000;
   const SG_SLOW_MS = 5000;
+  // 连续失败（如 AT 1.3.1 sglang 未启用 → 502）由 usePoller 的共享退避
+  // 拉长（失败返回 false → 1s×2^n，封顶 15s），不再自行切档——此前手工
+  // 15s 慢档正是「usePoller 失败退避没接线」的旁证（审计 F11）。
+  const SG_FAIL_MS = 15000;
   const sgCadenceRef = React.useRef(SG_FAST_MS);
   const sgStableRef = React.useRef(0);
   const sgRanksRef = React.useRef<SglangRank[] | null>(null);
-  const pullSglang = React.useCallback(async () => {
+  const pullSglang = React.useCallback(async (): Promise<boolean> => {
     // 关闭后在飞请求不写状态（原 cancelled flag 语义）。
-    if (!sglangEnabledRef.current || !sglangAliveRef.current) return;
+    if (!sglangEnabledRef.current || !sglangAliveRef.current) return true;
     try {
       const d = await fetchSglangLoads();
-      if (!sglangAliveRef.current) return;
+      if (!sglangAliveRef.current) return true;
       const ranks = d.ranks || [];
       // 脉冲点每轮必刷（独立于下方 diff 门——空闲数值不变时
       // 也 ping，刷新可感知）。
@@ -292,8 +278,10 @@ function HomePage(props: HomePageProps) {
         sgStableRef.current += 1;
         if (sgStableRef.current >= 2) sgCadenceRef.current = SG_SLOW_MS;
       }
+      return true;
     } catch {
-      /* 404/网络失败 → 保持未加载 */
+      /* 404/网络失败 → 保持未加载；返回 false 交给 usePoller 退避。 */
+      return false;
     }
   }, []);
   // 首拉（enabled 门走 ref 不进 deps——假→真切换由 usePoller 的 poke 覆盖，
@@ -309,6 +297,8 @@ function HomePage(props: HomePageProps) {
     intervalMs: () => sgCadenceRef.current,
     active: homeActive && sglangEnabled,
     minPokeMs: 800,
+    // 失败退避封顶 15s（1s→2s→4s→8s→15s；恢复成功即回快档）。
+    backoffMaxMs: SG_FAIL_MS,
   });
 
   const stats = workflowStats(workflowEvents);
@@ -373,7 +363,7 @@ function HomePage(props: HomePageProps) {
               alt=""
               style={{ verticalAlign: "-3px", marginRight: 4 }}
             />
-            {tr("AgentTeams 工作台")}
+            {tr("AT工作台")}
           </div>
           {/* 身份行——当前账号 + Controller 视图级别（多账号/双模式
  时一眼看清看的是谁的数据；L2 只看到授权团队，L1 全量）。 */}

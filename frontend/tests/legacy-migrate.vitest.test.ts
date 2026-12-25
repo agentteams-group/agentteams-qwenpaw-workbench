@@ -4,11 +4,9 @@
  *
  * 覆盖：
  * ① spawn 树 flatten/递归/折叠 + 状态色映射；
- * ② spawn 消息错误分类 404/403/其他 + has_more/折叠阈值纯函数；
- * ③ 子会话卡静态渲染随 SpawnTreeCard 退场删除（守卫见 ⑥ 文本断言）；
- * ④ 私聊入口参数（mxid, roomId）与两详情面板接线；
- * ⑤ Manager 容器日志解析 / 空态 / 错误分类 + 静态渲染；
- * ⑥ 旧组件文件已删且无 import 引用（WorkerManageShared 保留）。
+ * ② 私聊入口参数（mxid, roomId）与两详情面板接线；
+ * ③ Manager 容器日志解析 / 空态 / 错误分类 + 静态渲染；
+ * ④ 旧组件/旧挂载点退场、新挂载点与无 import 引用（WorkerManageShared 保留）。
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import {
@@ -148,41 +146,7 @@ describe("① spawn 树 flatten / 递归 / 折叠 / 状态色", () => {
   });
 });
 
-describe("② spawn 消息错误分类 / has_more / 折叠阈值", () => {
-  it("404 → empty（不报错）；403 → forbidden；500/网络 → error", () => {
-    expect(shared.classifySpawnMsgError(new Error("HTTP 404: gone"))).toBe(
-      "empty",
-    );
-    expect(shared.classifySpawnMsgError(new Error("HTTP 403: denied"))).toBe(
-      "forbidden",
-    );
-    expect(shared.classifySpawnMsgError(new Error("HTTP 500: boom"))).toBe(
-      "error",
-    );
-    expect(shared.classifySpawnMsgError(new Error("network down"))).toBe(
-      "error",
-    );
-  });
-
-  it("has_more 提示条数：true 且有条目才给 N", () => {
-    expect(spawnModel.spawnHasMoreCount(true, 200)).toBe(200);
-    expect(spawnModel.spawnHasMoreCount(true, 0)).toBe(0);
-    expect(spawnModel.spawnHasMoreCount(false, 200)).toBe(0);
-    expect(spawnModel.spawnHasMoreCount(undefined, 200)).toBe(0);
-  });
-
-  it("折叠阈值 = 6 行（恰 6 行不折叠，第 7 行折叠）", () => {
-    expect(shared.SPAWN_MSG_FOLD_LINES).toBe(6);
-    const six = Array.from({ length: 6 }, (_, i) => `L${i + 1}`).join("\n");
-    expect(shared.foldMessageContent(six)).toEqual({ text: six, folded: false });
-    const seven = `${six}\nL7`;
-    const r = shared.foldMessageContent(seven);
-    expect(r.folded).toBe(true);
-    expect(r.text.split("\n")).toHaveLength(6);
-  });
-});
-
-describe("④ 私聊入口参数透传", () => {
+describe("② 私聊入口参数透传", () => {
   it("dmTargetFor：mxid 必有，room 可选，缺失 → null", () => {
     expect(
       dmTarget.dmTargetFor({ matrixUserID: "@w:hs", roomID: "!r:hs" }),
@@ -212,7 +176,7 @@ describe("④ 私聊入口参数透传", () => {
   });
 });
 
-describe("⑤ Manager 容器日志", () => {
+describe("③ Manager 容器日志", () => {
   const html = (state: unknown): string =>
     renderToStaticMarkup(
       E(ManagerLogsCard.ManagerLogsBody, { state: state as never }),
@@ -267,7 +231,7 @@ describe("⑤ Manager 容器日志", () => {
   });
 });
 
-describe("⑥ 旧组件退场 / 新挂载点 / 无 import 引用", () => {
+describe("④ 旧组件退场 / 新挂载点 / 无 import 引用", () => {
   it("旧文件已删除，WorkerManageShared 保留", () => {
     expect(
       existsSync(join(srcDir, "components", "WorkerManageTree.tsx")),
@@ -322,10 +286,4 @@ describe("⑥ 旧组件退场 / 新挂载点 / 无 import 引用", () => {
     );
   });
 
-  it("消息渲染只在新组件挂载一套（旧文件无副本）", () => {
-    const messages = srcText("manage/SpawnMessages.tsx");
-    expect(messages).toContain("getSpawnMessages(projectId, sessionId, 200)");
-    expect(messages).toContain('tr("仅显示最近 {n} 条"');
-    expect(messages).toContain("foldMessageContent(m.content)");
-  });
 });

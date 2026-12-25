@@ -112,6 +112,12 @@ export function lruReadThrough<T>(
   });
 }
 
+/** 直接写入一条 LRU（fresh 回源后同步旧值缓存——否则下一次 lruReadThrough
+ * 仍会先命中 fresh 之前的旧条目，把刚拿到的数据又盖回旧值）。 */
+export function lruSet<T>(key: string, value: T, ttlMs: number): void {
+  memoryLru.set(key, value, ttlMs);
+}
+
 /** 写面失效：删前缀命中的全部条目。 */
 export function lruInvalidate(prefix: string): void {
   memoryLru.invalidate(prefix);

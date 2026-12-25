@@ -342,6 +342,10 @@ def build_teams_router() -> APIRouter:
         )  # 全量扫描：DM/小房间也有产物（长报告经 DM 交付），不再取前 20
 
         sem = asyncio.Semaphore(6)
+        # 一次扫描共用一个 GatedAsyncClient（此前每个房间新建 client：76 房 =
+        # 76 次 TLS/TCP，首扫与首屏关键请求抢连接）。共享 client 的并发由
+        # sem(6) 约束；__aenter__ 在 gather 外只执行一次。
+        shared_client = GatedAsyncClient(timeout=15.0, verify=False)
         st_all = _room_scan_state["artifacts"]
         full = _scan_should_full("artifacts")
         from .. import sync_watcher  # noqa: PLC0415 — T6 增量探针
@@ -363,27 +367,26 @@ def build_teams_router() -> APIRouter:
                 collected: List[Dict[str, Any]] = []
                 page_token = ""
                 try:
-                    async with GatedAsyncClient(timeout=15.0, verify=False) as client:
-                        for _page in range(5):
-                            url = (
-                                f"{homeserver.rstrip('/')}/_matrix/client/v3/rooms/{encoded}/messages"
-                                f"?dir=b&limit=100&filter="
-                                + _urlparse_mod.quote('{"types":["m.room.message"]}', safe="")
-                            )
-                            if page_token:
-                                url += f"&from={_urlparse_mod.quote(page_token, safe='')}"
-                            resp = await client.get(
-                                url, headers=_headers_for(cfg, "matrix", homeserver,
-                                    {"Authorization": f"Bearer {token}"})
-                            )
-                            if resp.status_code != 200:
-                                break
-                            data = resp.json()
-                            chunk = data.get("chunk") or []
-                            collected.extend(chunk)
-                            page_token = data.get("end") or ""
-                            if not chunk or not page_token:
-                                break
+                    for _page in range(5):
+                        url = (
+                            f"{homeserver.rstrip('/')}/_matrix/client/v3/rooms/{encoded}/messages"
+                            f"?dir=b&limit=100&filter="
+                            + _urlparse_mod.quote('{"types":["m.room.message"]}', safe="")
+                        )
+                        if page_token:
+                            url += f"&from={_urlparse_mod.quote(page_token, safe='')}"
+                        resp = await shared_client.get(
+                            url, headers=_headers_for(cfg, "matrix", homeserver,
+                                {"Authorization": f"Bearer {token}"})
+                        )
+                        if resp.status_code != 200:
+                            break
+                        data = resp.json()
+                        chunk = data.get("chunk") or []
+                        collected.extend(chunk)
+                        page_token = data.get("end") or ""
+                        if not chunk or not page_token:
+                            break
                 except Exception as exc:  # noqa: BLE001
                     logger.debug("artifacts: scan failed %s: %s", room_entry["room_id"], exc)
                     return []
@@ -446,7 +449,8 @@ def build_teams_router() -> APIRouter:
             }
             return items
 
-        scanned = await asyncio.gather(*(_scan(r) for r in rooms_sorted))
+        async with shared_client:
+            scanned = await asyncio.gather(*(_scan(r) for r in rooms_sorted))
         if full:
             _scan_mark_full("artifacts")
         flat = [it for group in scanned for it in group]
@@ -597,6 +601,10 @@ def build_teams_router() -> APIRouter:
                         by_team.setdefault(team_name, []).append(
                             {
                                 "worker_name": worker_name,
+                                # Agent 展示名（Dashboard #287）：workerName 优先，
+                                # identity 供前端解析 IDENTITY.md 的 Name:。
+                                "workerName": str(w.get("workerName") or ""),
+                                "identity": str(w.get("identity") or ""),
                                 "mxid": str(w.get("matrixUserID") or ""),
                                 "role": role,
                                 "is_self": str(w.get("matrixUserID") or "") == user_id,

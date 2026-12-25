@@ -23,6 +23,10 @@
  *
  * 数据/刷新：承接旧 WorkerManage 的 30s 静默刷新（usePoller + activeRef
  * 门控 + refreshRef 稳定引用——rc-tabs 保活，切走不卸载，不门控则后台不零负载）。
+ * 失败上报：`refreshTree`/`refreshAdmin` 返回布尔成败，轮询经 runManagePoll
+ * 并发 await 两路并在任一失败时返回 false，让 usePoller 计入失败并退避
+ * （旧实现 `void` 调用导致失败恒被当成功；tree 失败会静默退避，admin 另有
+ * 2–15s 自动重试与 AdminDataGate 手动重试，语义不变）。
  */
 import type * as ReactNS from "react";
 
@@ -32,6 +36,7 @@ import { getConsistencyState, subscribeConsistency } from "../api";
 import { usePoller } from "../usePoller";
 import { MenuIcon } from "../components/icons";
 import { ReloadIcon } from "../components/WorkerManageShared";
+import { runManagePoll } from "./managePoll";
 import ManageRail from "./ManageRail";
 import {
   useManageNav,
@@ -72,6 +77,51 @@ const MEDIUM_W = 1024;
  * L1 列 + 中栏 + 右栏）。纯函数（单测见 tests/files-v3-3.test.ts）。 */
 export function showL1(section: ManageSection, cols: number): boolean {
   return cols === 4 && section !== "files";
+}
+
+/** 是否不渲染右栏（纯函数；单测见 tests/files-layout-1669.test.ts）：
+ * - files：cols ≥ 2 起不再有 right 兄弟——详情由 mid 单实例持有。旧实现 2/3
+ *   栏同时挂 mid + right 两个 FilesSection，right 停在根目录；mid 进 1/ 后
+ *   共享 selectedFile "1/H6103..." 在 right 根 files 里找不到 →「所选文件已
+ *   不在最新数据中」（1366/1200 复现，1600 无 right 正常）。同时避免两实例
+ *   各拉一次 files/quota/trash 与各自轮询；
+ * - cluster / crd：仅 4 栏无右栏（16.27 A / 16.28，详情/表单已在中栏）；
+ * - 其余域：保持原布局（2/3 栏有右栏、4 栏有右栏）。 */
+export function sectionNoRightFor(section: ManageSection, cols: number): boolean {
+  if (section === "files") return cols >= 2;
+  return (section === "cluster" || section === "crd") && cols === 4;
+}
+
+/** 栏模板（纯函数；单测见 tests/files-layout-1669.test.ts）：
+ * - files：4 栏保持 rail（160/56）+ mid 全宽；2/3 栏 = 3 栏展开时 rail 200 +
+ *   mid 占满，其余 mid 占满（详情槽在 mid 内，不再有独立右栏）；
+ * - 非 files 域模板与改动前逐字一致（2/3/4 栏都不变）。 */
+export function manageGridTemplate(
+  section: ManageSection,
+  cols: 1 | 2 | 3 | 4,
+  railOpen: boolean,
+): string {
+  if (cols === 4) {
+    if (section === "files") {
+      // F-V3-3：files 四栏无 L1 列（列表去重——rail + 中栏列表 + 内联详情）。
+      return railOpen ? "160px minmax(400px, 1fr)" : "56px minmax(400px, 1fr)";
+    }
+    if (sectionNoRightFor(section, cols)) {
+      // 集群/CRD 四栏：域导航 160/56 + L1 列 280（常显）+ mid 全宽（无右栏）。
+      return railOpen
+        ? "160px 280px minmax(400px, 1fr)"
+        : "56px 280px minmax(400px, 1fr)";
+    }
+    return railOpen
+      ? "160px 280px 340px minmax(400px, 1fr)"
+      : "56px 280px 340px minmax(400px, 1fr)";
+  }
+  if (section === "files") {
+    return cols === 3 && railOpen ? "200px minmax(0, 1fr)" : "minmax(0, 1fr)";
+  }
+  return cols === 3 && railOpen
+    ? "200px 360px minmax(420px, 1fr)"
+    : "360px minmax(420px, 1fr)";
 }
 
 /** 初始默认：wide 开、其余关；localStorage 有值则从值。 */
@@ -116,6 +166,8 @@ function ManagePage(props: ManagePageProps) {
     onRefreshAdmin,
     onDm,
     hasToken,
+    authReady,
+    canManage,
     activeRef,
     treeSource = "",
     myUserId = "",
@@ -139,6 +191,8 @@ function ManagePage(props: ManagePageProps) {
     onRefreshAdmin,
     onDm,
     hasToken,
+    authReady,
+    canManage,
     treeSource,
     myUserId,
     l1TokenMode,
@@ -150,15 +204,33 @@ function ManagePage(props: ManagePageProps) {
     activeRef,
   };
 
+  // L1 管理员门 = Controller 鉴权能力（data.hasToken ← WorkbenchPage 的
+  // isAdmin：Matrix L1 或管理员 token 实测有效），**不再绑定 adminData**：
+  // 鉴权先到 → L1 导航/深链立即成立，admin 四端点数据随后填充；数据未到/
+  // 失败由各 L1 section 自己显示加载/重试（AdminDataGate），不误判非 L1。
+  // L2/L3（无 L1 能力）仍隐藏这些域；深链仍退回团队管理。
+  const isAdmin = !!data.hasToken;
+  const adminOnlySection =
+    nav.section === "crd" || nav.section === "people" || nav.section === "cluster";
+  React.useEffect(() => {
+    // 鉴权未定（config 未就绪 / 首探未回）：不重定向——否则 reload 时缓存
+    // 能力还没恢复，持久化的 L1 深链会被误踢回团队管理。
+    if (!data.authReady) return;
+    if (!isAdmin && adminOnlySection) nav.setSection("team");
+  }, [data.authReady, isAdmin, adminOnlySection, nav.setSection]);
+
   // ── 30s 静默刷新（旧 WorkerManage 同款：activeRef 门控 + refreshRef）──
   const refreshRef = React.useRef({ tree: onRefreshTree, admin: onRefreshAdmin });
   refreshRef.current = { tree: onRefreshTree, admin: onRefreshAdmin };
   usePoller({
-    fn: () => {
-      if (activeRef && !activeRef.current) return;
-      void refreshRef.current.tree?.(true);
-      void refreshRef.current.admin?.(true);
-    },
+    // 任一路失败（refreshTree/refreshAdmin 返回 false 或抛错）→ 本轮 false，
+    // usePoller 计失败并退避；非活跃/非 admin 算成功（见 managePoll.ts）。
+    fn: () =>
+      runManagePoll({
+        active: !activeRef || activeRef.current,
+        refreshTree: refreshRef.current.tree,
+        refreshAdmin: refreshRef.current.admin,
+      }),
     intervalMs: 30000,
   });
 
@@ -179,13 +251,12 @@ function ManagePage(props: ManagePageProps) {
   }, []);
   const cols: 1 | 2 | 3 | 4 =
     cw >= XWIDE_W ? 4 : cw >= WIDE_W ? 3 : cw >= MEDIUM_W ? 2 : 1;
-  // 16.27 A / 16.28：集群/CRD 域 xwide 四栏无右栏（详情/表单已在中栏）→ 按 3 栏处理
-  // （域导航 160/56 + L1 列常显 280 + mid）；files 无右栏（详情由 mid 持槽内联）
-  // 且 F-V3-3 起无 L1 列（showL1：列表去重，rail + 列表 + 内联详情）；
-  // 其它域四栏行为不变。
-  const sectionNoRight =
-    (nav.section === "cluster" || nav.section === "crd" || nav.section === "files") &&
-    cols === 4;
+  // 16.27 A / 16.28：集群/CRD 域 xwide 四栏无右栏（详情/表单已在中栏）。
+  // files：cols ≥ 2 一律无右栏——详情由 mid 单实例持有（2/3 栏旧实现同时
+  // 挂 mid + right 双实例 → right 状态停在根目录，点子目录文件报「所选文件
+  // 已不在最新数据中」）；4 栏同时无 L1 列（showL1：列表去重，rail + 列表 +
+  // 内联详情）。其它域行为不变。
+  const sectionNoRight = sectionNoRightFor(nav.section, cols);
 
   // ── 左栏展开/收起（持久化；默认 wide 开、其余关）──
   const [railOpen, setRailOpen] = React.useState<boolean>(() =>
@@ -203,6 +274,16 @@ function ManagePage(props: ManagePageProps) {
   // ── section 深链消费（首页 SGLang 卡 → 集群管理；命令面板 → 实体；
   // 一次性）──
   const { setSection } = nav;
+  // 语音导航（#425）：files 域搜索预填（一次性；id 递增供 FilesSection 去重）。
+  const [voiceSearch, setVoiceSearch] = React.useState<{
+    id: number;
+    term: string;
+  } | null>(null);
+  const voiceSearchSeqRef = React.useRef(0);
+  // 离开 files 域即消费掉预填请求：再次进入 files 不重复套用旧搜索词。
+  React.useEffect(() => {
+    if (nav.section !== "files") setVoiceSearch(null);
+  }, [nav.section]);
   React.useEffect(() => {
     if (!sectionRequest) return;
     if (typeof sectionRequest === "string") {
@@ -219,6 +300,10 @@ function ManagePage(props: ManagePageProps) {
         nav.selectHuman(req.human);
       } else if (req.section === "files" && req.file) {
         nav.selectFile(req.file);
+      }
+      if (req.section === "files" && req.search) {
+        voiceSearchSeqRef.current += 1;
+        setVoiceSearch({ id: voiceSearchSeqRef.current, term: req.search });
       }
     }
     onSectionRequestConsumed?.();
@@ -249,7 +334,13 @@ function ManagePage(props: ManagePageProps) {
     ) : section === "people" ? (
       <PeopleSection nav={nav} cols={cols} data={data} variant={v} />
     ) : section === "files" ? (
-      <FilesSection nav={nav} cols={cols} data={data} variant={v} />
+      <FilesSection
+        nav={nav}
+        cols={cols}
+        data={data}
+        variant={v}
+        voiceSearch={voiceSearch}
+      />
     ) : (
       <ClusterSection nav={nav} cols={cols} data={data} variant={v} />
     );
@@ -348,25 +439,7 @@ function ManagePage(props: ManagePageProps) {
     overflowX: "hidden",
   };
 
-  const gridTemplate =
-    cols === 4
-      ? section === "files"
-        ? // F-V3-3：files 四栏无 L1 列（列表去重——rail + 中栏列表 + 内联详情）：
-          //   域导航 160/56 + mid 全宽（持槽内联详情）。
-          railOpen
-            ? "160px minmax(400px, 1fr)"
-            : "56px minmax(400px, 1fr)"
-        : sectionNoRight
-          ? // 集群/CRD 四栏：域导航 160/56 + L1 列 280（常显）+ mid 全宽（无右栏）。
-            railOpen
-              ? "160px 280px minmax(400px, 1fr)"
-              : "56px 280px minmax(400px, 1fr)"
-          : railOpen
-            ? "160px 280px 340px minmax(400px, 1fr)"
-            : "56px 280px 340px minmax(400px, 1fr)"
-      : cols === 3 && railOpen
-        ? "200px 360px minmax(420px, 1fr)"
-        : "360px minmax(420px, 1fr)";
+  const gridTemplate = manageGridTemplate(section, cols, railOpen);
 
   return (
     <div
@@ -609,6 +682,7 @@ function ManagePage(props: ManagePageProps) {
                 section={section}
                 onSelect={setSection}
                 collapsed={cols === 4 && !railOpen}
+                admin={isAdmin}
               />
             </div>
           ) : null}
@@ -634,6 +708,7 @@ function ManagePage(props: ManagePageProps) {
           styles={{ body: { padding: "12px 8px", background: t.bg } }}
         >
           <ManageRail
+            admin={isAdmin}
             section={section}
             onSelect={(s) => {
               setSection(s);
