@@ -7,18 +7,24 @@
  * 不可复现。本脚本自动发现（不硬编码）：
  *   1) tests/**\/*.vitest.test.ts —— 全部经 scripts/vitest-gate.mjs 跑
  *      （单文件单 node 进程，per-file isolate；svg/webp loader、import.meta.url、
- *      top-level await→ESM 回退均由 gate 处理）；
+ *      top-level await→ESM 回退均由 gate 处理；声明 `@vitest-environment jsdom`
+ *      的文件由 runner 在导入 bundle 前从 node_modules 运行时加载 jsdom，
+ *      见 scripts/vitest-jsdom-env.mjs，不打包 jsdom、不新增依赖）；
  *   2) tests/**\/*.{mts,ts} 中 `from "node:test"` 的文件 —— 全部经
  *      `node --test --test-reporter=spec` 跑，每文件一个子进程；
- * 并对无法在当前容器运行的测试做**显式、带根因**的排除（见 EXCLUDED_VITEST）。
+ * 并对本地 shim 门确实无法运行的测试做**显式、带根因**的排除（见
+ * EXCLUDED_VITEST：仅剩 vi.mock/fake timers 依赖，jsdom 已不再是排除理由）。
  *
  * 运行：cd frontend && node scripts/test-all.mjs
  *       （或 npm test；任意 cwd 均可，脚本自行切到 frontend/）
  * 参数：--quiet/-q 正常通过时不打印逐用例明细，只留汇总；
  *       --help/-h  打印本说明。
- * 退出码：任何**未排除**的失败（含打包/加载失败、无汇总、用例失败）→ 1；
- *         仅显式排除项 → 0。排除项若不再匹配其排除依据，会自动改为正常
- *         执行并提示（避免陈旧排除永久掩盖回归）。
+ * 退出码：任何**未排除**的失败（含打包/加载失败、无汇总、用例失败、单文件
+ *         超时）→ 1；仅显式排除项 → 0。排除项若不再匹配其排除依据，会自动
+ *         改为正常执行并提示（避免陈旧排除永久掩盖回归）。
+ * 超时：node:test 单文件默认 120s（QC_NODE_FILE_TIMEOUT_MS 可调）；vitest 门
+ *       单文件超时见 vitest-gate.mjs（QC_VITEST_FILE_TIMEOUT_MS）。超时记
+ *       失败并继续，不会无限挂起。
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
@@ -29,6 +35,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FRONTEND_DIR = path.resolve(__dirname, "..");
 const TESTS_DIR = path.join(FRONTEND_DIR, "tests");
 const GATE = path.join(__dirname, "vitest-gate.mjs");
+const NODE_FILE_TIMEOUT_MS = Number(process.env.QC_NODE_FILE_TIMEOUT_MS) || 120_000;
 
 const NODE_TEST_RE = /(?:from\s+|require\s*\(\s*)["']node:test["']/;
 
@@ -37,18 +44,10 @@ const NODE_TEST_RE = /(?:from\s+|require\s*\(\s*)["']node:test["']/;
  * 只排除本地 shim 门确实无法提供能力的测试，不因“红”而排除。
  */
 const EXCLUDED_VITEST = [
-  {
-    file: "tests/process-bar-ux.vitest.test.ts",
-    reason:
-      "需要 jsdom：@vitest-environment jsdom + react-dom/client createRoot/flushSync + document/MouseEvent 真实 DOM 交互；容器未安装 jsdom/happy-dom，且不得新增依赖",
-    stillApplies: /@vitest-environment\s+jsdom/,
-  },
-  {
-    file: "tests/chat-room-isolation.vitest.test.ts",
-    reason:
-      "需要 jsdom：@vitest-environment jsdom + createRoot/flushSync/document/localStorage；且动态 import WorkbenchPage 会求值 3d-force-graph/float-tooltip（模块顶层 styleInject 读 document.head/getElementsByTagName/createElement）。测试文件头已声明容器内跑不了（环境局限、非回归）",
-    stillApplies: /@vitest-environment\s+jsdom/,
-  },
+  // 说明（2026-12-25）：process-bar-ux、chat-room-isolation 曾因“容器无 jsdom”
+  // 被排除，实测 frontend/node_modules/jsdom 存在（31.2.0），gate/runner 现已
+  // 支持 @vitest-environment jsdom 运行时加载 → 两个文件均恢复执行并通过，
+  // 从本清单移除。当前剩余排除项只因本地 shim 不支持 vi.mock / fake timers。
   {
     file: "tests/ckpt-fallback.vitest.test.ts",
     reason:
@@ -187,16 +186,23 @@ function runNodeFile(file) {
   const r = spawnSync(
     process.execPath,
     ["--test", "--test-reporter=spec", file],
-    { cwd: FRONTEND_DIR, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    {
+      cwd: FRONTEND_DIR,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: NODE_FILE_TIMEOUT_MS,
+      killSignal: "SIGTERM",
+    },
   );
   const output = `${r.stdout || ""}${r.stderr || ""}`;
   const stats = parseNodeSummary(output);
+  const timedOut = !!(r.error && r.error.code === "ETIMEDOUT");
   const ok =
     r.status === 0 &&
     stats.tests !== null &&
     stats.tests > 0 &&
     stats.fail === 0;
-  return { file, ok, stats, status: r.status, output };
+  return { file, ok, stats, status: r.status, timedOut, output };
 }
 
 // ── 发现 + 排除 ───────────────────────────────────────────────────────────
@@ -210,7 +216,7 @@ console.log("=== 前端全量测试聚合（vitest shim 门 + node:test）===");
 console.log(`根目录：${FRONTEND_DIR}`);
 console.log(`自动发现：vitest ${vitest.length} 个，node:test ${nodeTest.length} 个`);
 if (excluded.length > 0) {
-  console.log(`显式排除：${excluded.length} 个（仅限当前容器无 jsdom / shim 无 vi.mock+fake timers）`);
+  console.log(`显式排除：${excluded.length} 个（仅限本地 shim 无 vi.mock / fake timers；jsdom 已支持）`);
   for (const ex of excluded) console.log(`  - ${ex.file}\n      ${ex.reason}`);
 }
 for (const w of staleExclusions) console.log(`  ! 排除项校验：${w}`);
@@ -253,7 +259,10 @@ for (const file of nodeTest) {
   if (r.ok) {
     if (!quiet) console.log(`PASS  ${file} — ${r.stats.pass}/${r.stats.tests}`);
   } else {
-    console.log(`FAIL  ${file} — ${r.stats.pass ?? "?"}/${r.stats.tests ?? "?"}（退出码 ${r.status}）`);
+    console.log(
+      `FAIL  ${file} — ${r.stats.pass ?? "?"}/${r.stats.tests ?? "?"}（退出码 ${r.status}）` +
+        (r.timedOut ? `；单文件运行超时 ${NODE_FILE_TIMEOUT_MS}ms，已终止` : ""),
+    );
     if (!quiet) process.stdout.write(r.output.endsWith("\n") ? r.output : `${r.output}\n`);
   }
 }

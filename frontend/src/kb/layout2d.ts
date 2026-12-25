@@ -6,6 +6,13 @@ import type { GraphNodeLike } from "./types";
 export const EMPTY_POS_MAP = new Map<string, { x: number; y: number }>();
 export const EMPTY_SIZE_MAP = new Map<string, { w: number; h: number }>();
 
+/** 2D 布局按需计算：默认 3D 视图不跑 clusterGridLayout（切到 2D 才算、
+ * 切回 3D 释放）——默认视图首开省掉一次全图 2D 布局（2070 节点 ~5ms 的
+ * 主线程成本 + 布局中间结构常驻）。纯函数，供 GraphCard 与测试共用。 */
+export function shouldCompute2dLayout(viewMode: "2d" | "3d"): boolean {
+  return viewMode === "2d";
+}
+
 // ── 2D v4：簇块网格布局 + 缩放/聚焦纯函数（dashboard knowledge-section
 // clusterGridLayout 同算法同值——双端 2D 图谱观感一致）。
 // v3（扇区+深度环）问题：簇多/环深时节点互叠成毛球、标签压盖看不清；

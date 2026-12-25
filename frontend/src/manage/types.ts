@@ -46,10 +46,14 @@ export interface ManageData {
   /** 顶层 tab 激活标记（human files 30s 轮询门控；稳定 ref，tick 时读——
    * 传 ref 不传 boolean，翻转不击穿 React.memo）。 */
   activeRef?: { current: boolean };
-  /** 刷新拓扑树（silent=true 静默不闪页）。 */
+  /** 刷新拓扑树（silent=true 静默不闪页）。返回类型声明为 void 以兼容既有
+   * fire-and-forget / CRD hook 调用方；实际实现（WorkbenchPageData）返回
+   * Promise<boolean>（false = 本轮失败），供 ManagePage 30s 轮询上报/退避
+   * （见 managePoll.ts / runManagePoll）。 */
   onRefreshTree?: (silent?: boolean) => void;
   /** 刷新管理数据（silent=true 静默不闪页；strong=#1407 写后立即读强一致，
-   * 由 X-Consistency 响应头判定记入 tracker）。 */
+   * 由 X-Consistency 响应头判定记入 tracker）。实际返回 Promise<boolean>
+   * （false = 本轮失败；非 admin 直接算成功），同上供轮询上报/退避。 */
   onRefreshAdmin?: (silent?: boolean, strong?: boolean) => void;
   /** 点击 Worker「私聊」→ 优先直跳 Worker 个人房间。 */
   onDm?: (mxid: string, roomId?: string) => void;

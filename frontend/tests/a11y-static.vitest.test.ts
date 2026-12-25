@@ -59,6 +59,10 @@ const PAGES = {
     "src/workflowboard/TaskExecutionRetry.tsx",
     "src/workflowboard/TaskApprovalStatus.tsx",
     "src/workflowboard/TaskWorkerDiagnostics.tsx",
+    // 图谱 / 文档预览（3D 默认 + PPT 缓存/缩略图/键盘）同轮补面。
+    "src/kb/GraphCard.tsx",
+    "src/components/Graph3D.tsx",
+    "src/components/DocumentPreview.tsx",
   ],
 } as const;
 

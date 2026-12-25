@@ -9,6 +9,7 @@ import { fetchManagerAvatarBlob } from "./api/domains/managerAvatar";
 import { fetchTeamAvatarBlob } from "./api/domains/teamAvatar";
 import { fetchWorkerAvatarBlob } from "./api/domains/workerAvatar";
 import { ObjectUrlPool } from "./lib/objectUrlPool";
+import { useAvatarUrl } from "./useAvatar";
 
 export type SharedAvatarKind = "worker" | "team" | "manager";
 
@@ -194,4 +195,68 @@ export function useSharedTeamAvatar(name?: string): string | undefined {
 
 export function useSharedManagerAvatar(name?: string): string | undefined {
   return useSharedAvatar("manager", name);
+}
+
+export interface MemberAvatarSourceInput {
+  /** Team whose shared Controller avatar comes first (team header / switcher). */
+  teamName?: string;
+  /** Leader Worker whose shared avatar backs a team without its own avatar. */
+  teamLeaderWorkerName?: string;
+  /** Worker whose shared Controller avatar outranks Manager/Matrix. */
+  workerName?: string;
+  /** Manager whose shared Controller avatar outranks Matrix. */
+  managerName?: string;
+  /** Matrix `avatar_url` (mxc → blob via useAvatarUrl; http(s) passes through). */
+  avatarUrl?: string;
+}
+
+export interface MemberAvatarSources {
+  team?: string;
+  leader?: string;
+  worker?: string;
+  manager?: string;
+  matrix?: string;
+}
+
+/**
+ * 纯回退解析（审计 P1-2）：team → leader → worker → manager → Matrix
+ * avatar_url，取第一个非空来源；全部缺席 → undefined（由调用方落首字母）。
+ * 不负责 mxc→blob，调用方已用 useAvatarUrl 解析后的值传入。
+ */
+export function resolveMemberAvatarSrc(
+  sources: MemberAvatarSources,
+): string | undefined {
+  return (
+    sources.team ||
+    sources.leader ||
+    sources.worker ||
+    sources.manager ||
+    sources.matrix ||
+    undefined
+  );
+}
+
+/**
+ * 成员头像统一回退链（审计 P1-2 余项）：Team → Leader → Worker → Manager
+ * 的共享 Controller 头像 → Matrix avatar_url（mxc 经 useAvatarUrl 转 blob）
+ * → undefined（调用方渲染首字母 / 图标 / 状态灯）。
+ *
+ * 只收拢「选哪张图」：渲染外壳（MxcAvatar / antd.Avatar / 自绘 span / 渐变
+ * 底）、尺寸、样式、children、状态灯与 data-testid/aria 全部留给调用方，
+ * 因此各入口视觉与选择器零变化。缓存/请求仍完全复用 useSharedAvatar 与
+ * useAvatarUrl，不新增池或请求逻辑。
+ */
+export function useMemberAvatarSrc(
+  input: MemberAvatarSourceInput,
+): string | undefined {
+  const team = useSharedTeamAvatar(input.teamName);
+  const leader = useSharedWorkerAvatar(input.teamLeaderWorkerName);
+  const worker = useSharedWorkerAvatar(input.workerName);
+  const manager = useSharedManagerAvatar(input.managerName);
+  const shared = resolveMemberAvatarSrc({ team, leader, worker, manager });
+  // 共享头像已同步命中（池缓存）时跳过 Matrix 解析，避免多打一次媒体请求；
+  // 否则首帧与旧调用方一致：shared 未就绪时并行解析 mxc。失败/404 由
+  // useAvatarUrl 返回 undefined，交由调用方首字母兜底（语义不变）。
+  const matrix = useAvatarUrl(shared ? undefined : input.avatarUrl);
+  return shared || matrix;
 }

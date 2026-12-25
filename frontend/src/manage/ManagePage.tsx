@@ -23,6 +23,10 @@
  *
  * 数据/刷新：承接旧 WorkerManage 的 30s 静默刷新（usePoller + activeRef
  * 门控 + refreshRef 稳定引用——rc-tabs 保活，切走不卸载，不门控则后台不零负载）。
+ * 失败上报：`refreshTree`/`refreshAdmin` 返回布尔成败，轮询经 runManagePoll
+ * 并发 await 两路并在任一失败时返回 false，让 usePoller 计入失败并退避
+ * （旧实现 `void` 调用导致失败恒被当成功；tree 失败会静默退避，admin 另有
+ * 2–15s 自动重试与 AdminDataGate 手动重试，语义不变）。
  */
 import type * as ReactNS from "react";
 
@@ -32,6 +36,7 @@ import { getConsistencyState, subscribeConsistency } from "../api";
 import { usePoller } from "../usePoller";
 import { MenuIcon } from "../components/icons";
 import { ReloadIcon } from "../components/WorkerManageShared";
+import { runManagePoll } from "./managePoll";
 import ManageRail from "./ManageRail";
 import {
   useManageNav,
@@ -173,11 +178,14 @@ function ManagePage(props: ManagePageProps) {
   const refreshRef = React.useRef({ tree: onRefreshTree, admin: onRefreshAdmin });
   refreshRef.current = { tree: onRefreshTree, admin: onRefreshAdmin };
   usePoller({
-    fn: () => {
-      if (activeRef && !activeRef.current) return;
-      void refreshRef.current.tree?.(true);
-      void refreshRef.current.admin?.(true);
-    },
+    // 任一路失败（refreshTree/refreshAdmin 返回 false 或抛错）→ 本轮 false，
+    // usePoller 计失败并退避；非活跃/非 admin 算成功（见 managePoll.ts）。
+    fn: () =>
+      runManagePoll({
+        active: !activeRef || activeRef.current,
+        refreshTree: refreshRef.current.tree,
+        refreshAdmin: refreshRef.current.admin,
+      }),
     intervalMs: 30000,
   });
 

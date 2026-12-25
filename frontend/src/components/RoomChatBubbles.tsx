@@ -7,7 +7,7 @@ import {
 } from "../api";
 import { useMediaObjectUrl } from "../useMediaObjectUrl";
 import { MxcAvatar } from "../MxcAvatar";
-import { useSharedManagerAvatar, useSharedWorkerAvatar } from "../useWorkerAvatar";
+import { useMemberAvatarSrc } from "../useWorkerAvatar";
 import MdText from "./MdText";
 import {
   FilePreview,
@@ -312,8 +312,13 @@ function SenderAvatar({
   const [popOpen, setPopOpen] = React.useState(false);
   const name = senderShortName(mxid, room);
   const member = room?.members?.[mxid];
-  const sharedManager = useSharedManagerAvatar(managerName);
-  const sharedWorker = useSharedWorkerAvatar(workerName);
+  // 回退链统一走 useMemberAvatarSrc：Worker/Manager 共享头像 → Matrix
+  // avatar_url（mxc 经 useAvatarUrl 转 blob）→ 首字母；状态灯/交互仍在外层。
+  const avatarSrc = useMemberAvatarSrc({
+    workerName,
+    managerName,
+    avatarUrl: member?.avatar_url,
+  });
   const isMe = mxid === myUserId;
   // 左键点击弹层（需求：「点击头像可以@和改 worker 配置」）
   // worker chats 是 QwenPaw 独有面——非
@@ -426,7 +431,7 @@ function SenderAvatar({
  {/* （灯在头像角落）：relative 容器 + 角落状态灯。 */}
         <span style={{ position: "relative", display: "inline-flex" }}>
           <MxcAvatar
-            url={sharedWorker || sharedManager || member?.avatar_url}
+            url={avatarSrc}
             size={28}
             style={{
               backgroundColor: PRIMARY,

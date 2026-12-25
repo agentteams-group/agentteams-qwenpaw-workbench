@@ -1,14 +1,13 @@
 // 聊天页 per-room 状态隔离（0.5.0-beta.17.6）——隔离机制回归测试，宿主可跑形式。
 //
-// 环境边界（如实声明）：容器 vitest-shim 通道是 node runner（无 jsdom），
-// 本文件容器内跑不了——`node scripts/vitest-gate.mjs tests/chat-room-isolation.vitest.test.ts`
-// 容器内 FAIL = 环境局限、非回归；宿主 vitest（@vitest-environment jsdom）全跑。
-// 失败形态（17.6 补刀后）：本文件现动态 import ../src/WorkbenchPage，
-// 其图含 3 个 svg 资产（openclaw.svg / agentteams-logo.svg?inline /
-// millforge-logo.svg?inline）——esbuild shim 通道无 .svg loader，
-// 打包即 FAIL（「No loader is configured for .svg」）；补刀前是跑起来后
-// document.createElement/localStorage 不可用一类报错（无 jsdom）。
-// 宿主 vite 管线原生处理 svg（?inline 强制内联），不受影响。
+// 运行环境（如实声明）：本文件声明 `@vitest-environment jsdom`。本地 shim
+// gate 现由 runner 在导入 bundle 前从 frontend/node_modules 运行时加载
+// jsdom（scripts/vitest-jsdom-env.mjs；不打包 jsdom、不新增依赖），并已配置
+// svg/webp dataurl loader，故容器内可直接跑：
+//   cd frontend && node scripts/vitest-gate.mjs tests/chat-room-isolation.vitest.test.ts
+// 动态 import ../src/WorkbenchPage 的图里 3d-force-graph/float-tooltip 顶层
+// styleInject 读 document.head——jsdom 下正常（此前无 DOM 时在此崩）；宿主
+// vitest（真实 jsdom）同样可跑。
 //
 // 覆盖 17.6 per-room 隔离机制（父侧 key={room_id} remount + 换房消息 paint 前落地）：
 // ① useStickToBottom 换房首观察保护（skipPrependOnce）：

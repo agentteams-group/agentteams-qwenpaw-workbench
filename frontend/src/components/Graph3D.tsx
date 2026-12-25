@@ -5,6 +5,7 @@ import { useT } from "../i18n";
 import type { ForceGraph3DInstance } from "3d-force-graph";
 import {
   alphaMinFor,
+  applyGraphPixelRatio,
   ENGINE_CREDIT,
   fitGraphModel,
   nodeRadius,
@@ -396,6 +397,13 @@ function Graph3D(props: G3DGraph) {
       // 自适应收敛阈值须在 graphData
       // 之前设（warmup 循环读 state.d3AlphaMin 决定截断点）。
       g.d3AlphaMin(alphaMinFor(graphData.nodes.length));
+      // 换数据（切 KB agent）可能大小图切换：像素比封顶跟着节点数走
+      // （>500 → 1.25；≤500 → 1.5）；值未变不重设（不重建 drawing buffer）。
+      applyGraphPixelRatio(
+        g,
+        graphData.nodes.length,
+        window.devicePixelRatio || 1,
+      );
       g.graphData(graphData);
       // 官方同款：换数据立即 fit（0ms）+ 引擎收敛后平滑 480ms 重 fit。
       window.requestAnimationFrame(() => {
@@ -613,6 +621,7 @@ function Graph3D(props: G3DGraph) {
         <antd.Switch
           size="small"
           checked={autoRotate}
+          aria-label={tr("自动旋转")}
           onChange={setAutoRotate}
           disabled={!ready}
         />

@@ -4,8 +4,8 @@
 //   cliCurrentModel / buildCliModelPatch）；
 // - ModelEditModal / WorkerDetailPane / ManagerDetailPane 源码断言
 //   （workerName 门控、putCliSettings 保存链、先 Provider 后模型控件序）；
-// - api/domains/codingcli 的 objectModel + i18n 键（chat.ts 新键齐、
-//   「未配置」复用 worker.ts 既有键不重复）。
+// - api/domains/codingcli 的 objectModel + i18n 键（chat.ts 新键齐；「修改」
+//   去重后单源 manage.ts、合并字典仍可解析；「未配置」复用 worker.ts 既有键不重复）。
 // 直跑：node --experimental-strip-types frontend/tests/c1a2-codingcli-model.test.ts
 //（node:assert/strict；lib 模块 node 可直 import——仅 import type，运行时零依赖；
 // 其余组件依赖 window.QwenPaw host，走源码文本断言）。
@@ -44,6 +44,10 @@ const chatI18nSrc = readFileSync(
 );
 const workerI18nSrc = readFileSync(
   new URL("../src/i18n/domains/worker.ts", import.meta.url),
+  "utf8",
+);
+const manageI18nSrc = readFileSync(
+  new URL("../src/i18n/domains/manage.ts", import.meta.url),
   "utf8",
 );
 
@@ -232,18 +236,22 @@ ok("ModelEditModal：扁平形态无 provider 维度提示 + 读失败可重试�
   assert.match(modalSrc, /onClick=\{\(\) => setReload\(\(n\) => n \+ 1\)\}/);
 });
 
-ok("i18n：C1a-2 新键齐（chat.ts；「未配置」复用 worker.ts 既有键，禁重复）", () => {
+ok("i18n：C1a-2 新键齐（chat.ts；「未配置」复用 worker.ts；「修改」单源 manage.ts，禁重复）", () => {
   for (const key of [
     '"CodingCLI 模型":',
     '"跟随 Worker":',
     '"跟随主模型":',
     '"独立":',
-    '"修改":',
     '"该 CLI 不支持 Provider 维度（扁平模型名）":',
     '"Provider 条目由 Coding CLI 面板维护（L1）":',
   ]) {
     assert.ok(chatI18nSrc.includes(key), `chat.ts 缺键 ${key}`);
   }
+  // 「修改」原在 chat.ts（48ce6eca 引入）；b482de36 i18n 去重后单源在 manage.ts。
+  // tr() 走 i18n.ts 合并字典（chatDict + manageDict），ModelEditModal 仍可解析；
+  // 此处按去重后口径断言单源，不再要求 chat.ts 重复定义。
+  assert.ok(manageI18nSrc.includes('"修改":'), "manage.ts 缺「修改」（合并字典单源）");
+  assert.ok(!chatI18nSrc.includes('"修改":'), "chat.ts 不得重复定义「修改」（b482de36 去重）");
   assert.ok(!chatI18nSrc.includes('"未配置":'), "「未配置」已在 worker.ts，chat.ts 不得重复");
   assert.ok(workerI18nSrc.includes('"未配置":'));
 });

@@ -36,10 +36,27 @@ const SEVERITY_COLOR: Record<string, string> = {
   INFO: "#1677ff",
 };
 
+/** 严重级枚举 → 本地化标签（UI-14：中文 严重/高/中/低/提示，英文走 i18n 字典）。 */
+const SEVERITY_LABEL: Record<string, string> = {
+  CRITICAL: "严重",
+  HIGH: "高",
+  MEDIUM: "中",
+  LOW: "低",
+  INFO: "提示",
+};
+
+type Tr = (text: string, vars?: Record<string, string | number>) => string;
+
+/** severity → 本地化标签；大小写无关查表，未知值回退原文（不吞信息）。 */
+export function severityLabel(severity: string, tr: Tr): string {
+  const label = SEVERITY_LABEL[severity.trim().toUpperCase()];
+  return label ? tr(label) : severity;
+}
+
 /** 任务验收决策错误 → 可读文案（403=非请求人，409=卡片/提交已变化）。 */
 function reviewDecisionError(
   error: unknown,
-  tr: (text: string, vars?: Record<string, string | number>) => string,
+  tr: Tr,
 ): string {
   if (
     error instanceof Error &&
@@ -95,8 +112,8 @@ export function RuntimeApprovalCard({
         ? "expired"
         : approval.status;
   const waiting = sent || submitted || effective === "pending";
-  const severity = (approval.severity || "").toUpperCase();
-  const color = SEVERITY_COLOR[severity] || "#d48806";
+  const severity = (approval.severity || "").trim();
+  const color = SEVERITY_COLOR[severity.toUpperCase()] || "#d48806";
   const structured = approval.reply_format === "com.agentteams.answer";
   const taskReview = isTaskReviewApproval(approval);
   // Dashboard #422：验收卡先显示「提交标题 + 影响」，再由操作者决定。
@@ -201,7 +218,7 @@ export function RuntimeApprovalCard({
         ) : null}
         {severity ? (
           <antd.Tag style={{ margin: 0, fontSize: 12 }} color={color}>
-            {severity}
+            {severityLabel(severity, tr)}
           </antd.Tag>
         ) : null}
         {effective === "pending" ? (

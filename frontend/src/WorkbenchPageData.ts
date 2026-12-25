@@ -327,7 +327,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   }, [manageActiveRef]);
 
   const refreshTree = React.useCallback(
-    async (silent = false, force?: boolean) => {
+    async (silent = false, force?: boolean): Promise<boolean> => {
       const useForce = force ?? !silent;
       if (!silent) setSpawnLoading(true);
       try {
@@ -352,8 +352,13 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
           });
         });
         void loadSpawns();
+        return true;
       } catch (e) {
         if (!silent) message.error(e instanceof Error ? e.message : tr("获取团队结构失败"));
+        // 失败上报（task-18）：返回 false 供 ManagePage 的 usePoller 计失败并
+        // 退避（旧实现内部 catch 后 resolve void，失败恒被当成功）；静默轮询
+        // 仍不弹错（保留旧语义），手动刷新保持 message.error。
+        return false;
       } finally {
         if (!silent) setSpawnLoading(false);
       }
@@ -681,8 +686,8 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
     data: AdminData;
   } | null>(null);
   const adminRefreshRef = React.useRef<
-    (silent?: boolean, strong?: boolean) => Promise<void>
-  >(async () => undefined);
+    (silent?: boolean, strong?: boolean) => Promise<boolean>
+  >(async () => true);
   // 预取作用域 = 账号 + Controller 地址 + config_rev（配置/账号变了旧预取作废）。
   const adminWarmKey = `${controllerAuthScope(config)}|${config?.config_rev || ""}`;
   const adminWarmKeyRef = React.useRef(adminWarmKey);
@@ -698,8 +703,9 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // 是否真强一致由 X-Consistency 响应头判定记入 tracker（普通轮询
   // 不带、不更新标记）。
   const refreshAdmin = React.useCallback(
-    async (silent = false, strong = false) => {
-      if (!isAdmin) return;
+    async (silent = false, strong = false): Promise<boolean> => {
+      // 非 admin（L2/L3）不取管理数据 = 本轮成功（不参与轮询失败退避）。
+      if (!isAdmin) return true;
       if (!silent) {
         setAdminLoading(true);
         // 手动刷新：清待执行的自动重试并重新计次（本次失败会重新排程）。
@@ -746,6 +752,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
           setAdminFailCount(0);
           setAdminData((prev) => (prev && sameSnapshot(prev, data) ? prev : data));
         });
+        return true;
       } catch (e) {
         setAdminFailCount((n) => n + 1);
         if (!silent) message.error(e instanceof Error ? e.message : tr("获取管理视图失败"));
@@ -766,6 +773,9 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
             void adminRefreshRef.current(true, false);
           }, delay);
         }
+        // 失败上报（task-18）：返回 false 供 ManagePage 的 usePoller 计失败并
+        // 退避；上面的 2–15s 自动重试、adminFailCount 与手动刷新报错语义不变。
+        return false;
       } finally {
         if (!silent) setAdminLoading(false);
       }

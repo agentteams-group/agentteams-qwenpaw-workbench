@@ -11,7 +11,7 @@ import {
 import WorkerSessionDot from "./WorkerSessionDot";
 import { type WorkerSessionState } from "../workerSessionState";
 import type { AddressedSend, HitlTimelineState } from "../lib/runtimeHitl";
-import { useSharedManagerAvatar, useSharedWorkerAvatar } from "../useWorkerAvatar";
+import { useMemberAvatarSrc } from "../useWorkerAvatar";
 import {
   PRIMARY,
   TOUCH_ONLY,
@@ -39,19 +39,21 @@ const host = window.QwenPaw.host;
 const React = host.React;
 const antd = host.antd;
 
-// 线程摘要旁「最后回复人」角落头像：与消息气泡同口径，Worker/Manager 优先
-// 共享存储头像，未设置回退首字母。
+// 线程摘要旁「最后回复人」角落头像：与消息气泡同口径，回退链统一走
+// useMemberAvatarSrc（Worker/Manager 共享头像 → 首字母）。
 function ThreadSummaryAvatar(props: {
   name: string;
   workerName?: string;
   managerName?: string;
 }) {
-  const worker = useSharedWorkerAvatar(props.workerName);
-  const manager = useSharedManagerAvatar(props.managerName);
+  const src = useMemberAvatarSrc({
+    workerName: props.workerName,
+    managerName: props.managerName,
+  });
   return (
     <antd.Avatar
       size={18}
-      src={worker || manager}
+      src={src}
       style={{
         backgroundColor: PRIMARY,
         fontSize: 10,

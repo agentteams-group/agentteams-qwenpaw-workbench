@@ -415,6 +415,8 @@ export const chatDict: Record<string, { en: string }> = {
   "加载预览…": { en: "Loading preview…" },
   "PDF 预览": { en: "PDF preview" },
   "PPT 预览": { en: "PPT preview" },
+  "页面缩略图": { en: "Page thumbnails" },
+  "第 {n} 页": { en: "Page {n}" },
   "文档超过 50MB，请直接下载": { en: "Document exceeds 50MB; please download directly" },
   "下一张": { en: "Next" },
   // ── run-ending 哨兵收尾条（dashboard parseRunEnding 三类文案；

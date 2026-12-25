@@ -14,6 +14,7 @@
  *
  * 头像源：data.rooms（team.room_id → room.members[mxid].avatar_url，
  * mxc 经 useAvatarUrl 的 host.fetch blob 链路；取不到落首字母兜底）。
+ * 共享头像优先与回退优先级统一走 useMemberAvatarSrc（审计 P1-2）。
  * 待决策徽章：data.attentionPendingByRoom（room_id → 条数；
  * 旧 controller 未部署 attention = undefined → 整列不显，诚实降级）。
  */
@@ -33,13 +34,10 @@ import {
   ensureWorkerReadyWithFallback,
   shouldShowEnsureReady,
 } from "../api/domains/lifecycle";
-import { useAvatarUrl } from "../useAvatar";
 import {
   notifyManagerAvatarChanged,
   notifyTeamAvatarChanged,
-  useSharedManagerAvatar,
-  useSharedTeamAvatar,
-  useSharedWorkerAvatar,
+  useMemberAvatarSrc,
 } from "../useWorkerAvatar";
 import { invalidateTags } from "../requestCache";
 import {
@@ -80,7 +78,7 @@ const UNGROUPED = "未分组";
 const SLEEPING_PHASES = new Set(["Sleeping", "Stopped"]);
 const ABNORMAL_PHASES = new Set(["Failed", "Error"]);
 
-/** Worker/Leader 头像（mxc → host.fetch blob；加载中/失败 = 首字母兜底）。 */
+/** Worker/Leader/Team 头像（回退链统一走 useMemberAvatarSrc；加载中/失败 = 首字母兜底）。 */
 function MgAvatar({
   url,
   workerName,
@@ -98,13 +96,15 @@ function MgAvatar({
   icon?: ReactNS.ReactNode;
   size?: number;
 }) {
-  const teamShared = useSharedTeamAvatar(teamName);
-  const shared = useSharedWorkerAvatar(workerName);
-  const obj = useAvatarUrl(url);
+  const src = useMemberAvatarSrc({
+    teamName,
+    workerName,
+    avatarUrl: url,
+  });
   return (
     <antd.Avatar
       size={size}
-      src={teamShared || shared || obj}
+      src={src}
       icon={icon}
       style={{ flexShrink: 0, fontSize: Math.round(size * 0.4) }}
     >
@@ -839,7 +839,7 @@ function TeamTopologyPane({
 }
 
 function ManagerAvatarBadge({ name }: { name: string }) {
-  const shared = useSharedManagerAvatar(name);
+  const shared = useMemberAvatarSrc({ managerName: name });
   return (
     <div style={{
       width: 28, height: 28, borderRadius: 6,

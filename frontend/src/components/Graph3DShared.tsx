@@ -75,6 +75,64 @@ export const LARGE_GRAPH_NODE_THRESHOLD = 500;
 export const alphaMinFor = (nodeCount: number): number =>
   nodeCount > LARGE_GRAPH_NODE_THRESHOLD ? 0.01 : 0.001;
 
+// ── 渲染像素比封顶 ──
+// 库初始化固定 min(2, devicePixelRatio)（three-render-objects L585）：2x/3x
+// 真机上 1242×480 画布 = 248/508 万物理像素，fillrate 为 1x 的 2.5/6.3 倍
+// （真机 GPU 卡顿面）。既有实现统一封顶 1.5（2x 机省 44% 像素）。
+// 大图（>500 节点，与 alphaMinFor 同一阈值）再降到 1.25：2070 节点 4 灯
+// MeshStandardMaterial + 6200+ 球体/环/光晕 + 全节点 Sprite 标签的填充压力
+// 最大，1.5→1.25 再省 30.6% 像素（(1.25/1.5)^2），相对库默认 2 省 60.9%；
+// 大图节点屏幕占比小，1.25 下球体边缘/标签仍清晰（标签是 Sprite 纹理，
+// 不是几何边）。小图（≤500）保持既有 1.5，观感零变化。
+export const SMALL_GRAPH_PIXEL_RATIO_CAP = 1.5;
+export const LARGE_GRAPH_PIXEL_RATIO_CAP = 1.25;
+
+/** 首次挂载大图是否先双 rAF 让「3D 布局计算中…」遮罩上屏再跑同步 warmup
+ *（与换数据同策略）。>500 节点 warmup 同步阻塞 0.3–1s（2070 ≈0.95s，
+ * lead 实测）+ 首建 WebGL；React 18 的 passive effect 经 Scheduler 调度，
+ * 可能先于首帧 paint 执行——不先让遮罩上屏就是无解释冻结（挂载时
+ * `!ready` 遮罩虽已在 DOM，但可能没被 paint 出来）。小图（≤500）warmup
+ * 快（40 节点 ≈8ms），保持即时挂载避免 2 帧遮罩闪。warmup/物理收敛策略
+ * 本身不变（只延后首个 blocking tick）。 */
+export function shouldGateMountMask(nodeCount: number): boolean {
+  return nodeCount > LARGE_GRAPH_NODE_THRESHOLD;
+}
+
+/** 节点数 → 渲染器像素比封顶（dpr 非法/缺失按 1 处理）。纯函数。 */
+export function pixelRatioFor(
+  nodeCount: number,
+  devicePixelRatio: number,
+): number {
+  const cap =
+    nodeCount > LARGE_GRAPH_NODE_THRESHOLD
+      ? LARGE_GRAPH_PIXEL_RATIO_CAP
+      : SMALL_GRAPH_PIXEL_RATIO_CAP;
+  const dpr =
+    Number.isFinite(devicePixelRatio) && devicePixelRatio > 0
+      ? devicePixelRatio
+      : 1;
+  return Math.min(dpr, cap);
+}
+
+/** 把 pixelRatioFor 应用到渲染器：值未变不重设——setPixelRatio 会按当前
+ * 尺寸重建 drawing buffer（setSize 无条件重设 canvas.width/height），
+ * 首次挂载/小图沿用库初始值时不产生额外分配。 */
+export function applyGraphPixelRatio(
+  graph: Pick<ForceGraph3DInstance, "renderer">,
+  nodeCount: number,
+  devicePixelRatio: number,
+): void {
+  try {
+    const renderer = graph.renderer();
+    const target = pixelRatioFor(nodeCount, devicePixelRatio);
+    if (renderer.getPixelRatio() !== target) {
+      renderer.setPixelRatio(target);
+    }
+  } catch {
+    /* noop —— 渲染器不可用不影响图谱主流程 */
+  }
+}
+
 export function applyGraphZoomLimits(graph: ForceGraph3DInstance, fitDistance: number): void {
   const controls = graph.controls() as {
     minDistance: number;

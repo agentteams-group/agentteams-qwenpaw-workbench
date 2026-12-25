@@ -9,8 +9,7 @@ import { useT } from "../i18n";
 import { useThemeColors } from "../theme";
 import {
   notifyTeamAvatarChanged,
-  useSharedTeamAvatar,
-  useSharedWorkerAvatar,
+  useMemberAvatarSrc,
 } from "../useWorkerAvatar";
 import WorkerAvatarEditor from "../manage/WorkerAvatarEditor";
 import { PictureIcon } from "./icons";
@@ -28,9 +27,10 @@ const antd = host.antd;
 /** 团队头像（Controller 共享存储）；未设置回退 Leader 的 Worker 头像，再回落团队名首字母。 */
 function TeamAvatar({ name, leaderName }: { name: string; leaderName?: string }) {
   const t = useThemeColors();
-  const shared = useSharedTeamAvatar(name);
-  const leader = useSharedWorkerAvatar(leaderName);
-  const src = shared || leader;
+  const src = useMemberAvatarSrc({
+    teamName: name,
+    teamLeaderWorkerName: leaderName,
+  });
   return (
     <span
       aria-hidden="true"

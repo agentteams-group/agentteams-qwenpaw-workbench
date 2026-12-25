@@ -625,6 +625,12 @@ export const workflowDict: Record<string, { en: string }> = {
   "需修订": { en: "Revision requested" },
   "已阻塞": { en: "Blocked" },
   "已失败": { en: "Failed" },
+  // ── UI-14：RuntimeApprovalCard severity 枚举映射（未知值回退原文）──
+  "严重": { en: "Critical" },
+  "高": { en: "High" },
+  "中": { en: "Medium" },
+  "低": { en: "Low" },
+  "提示": { en: "Info" },
 
   // ── beta2 P2-8（AT 1.3.1 /tasks/{id}/meta 写保护 403 hints）──
   "以下字段由服务端维护（只读），请在对应专用动作中修改：": {

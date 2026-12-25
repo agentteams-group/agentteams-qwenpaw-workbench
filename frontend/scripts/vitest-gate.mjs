@@ -21,8 +21,14 @@
  * - 默认 CJS 打包（react-dom/server 等 CJS 依赖可直接 require 内置模块）；
  *   仅当测试含 top-level await（esbuild 的 cjs 输出不支持）时自动回退
  *   ESM 打包，并用 banner 的 createRequire 兜住 CJS 依赖的 require；
- * - 需要真实 DOM（jsdom）或 vi.mock/fake timers 的测试不在本门能力内，
- *   由 scripts/test-all.mjs 显式排除并注明原因；
+ * - 测试源文件声明 `@vitest-environment jsdom` 时，runner 在导入 bundle 前
+ *   从 frontend/node_modules 运行时加载 jsdom（见 vitest-jsdom-env.mjs；
+ *   不打包 jsdom、不新增依赖），铺好 window/document/DOM 构造器等浏览器面；
+ *   测试自身顶层宿主 shim（window.QwenPaw.host 等）仍按原语义覆盖；
+ * - 需要 vi.mock/fake timers 的测试仍不在本门能力内，由
+ *   scripts/test-all.mjs 显式排除并注明原因；
+ * - 单文件运行超时（默认 120s，QC_VITEST_FILE_TIMEOUT_MS 可调）→ 记 FAIL
+ *   并继续下一个文件，不让一个挂起用例拖死整个门；
  * - 打包产物落 os.tmpdir，不进仓库。
  */
 import { spawnSync } from "node:child_process";
@@ -31,11 +37,13 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import esbuild from "esbuild";
+import { wantsJsdomEnvironment } from "./vitest-jsdom-env.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FRONTEND_DIR = path.resolve(__dirname, "..");
 const SHIM = path.join(FRONTEND_DIR, "node_modules", "vitest", "index.js");
 const RUNNER = path.join(__dirname, "vitest-shim-runner.mjs");
+const FILE_TIMEOUT_MS = Number(process.env.QC_VITEST_FILE_TIMEOUT_MS) || 120_000;
 
 const DEFAULT_FILES = [
   "tests/chat-inline-worker-runs.vitest.test.ts",
@@ -93,9 +101,9 @@ const DEFAULT_FILES = [
   // beta2 审计 P1-3 余项：文件区移动编排（read→write→读回校验→带摘要删源/
   // 删源失败回滚/回滚失败上报）与路径校验；本轮改 pathMove 后纳入默认门。
   "tests/files-batch2.vitest.test.ts",
-  // process-bar-ux.vitest.test.ts 需要 jsdom（@vitest-environment jsdom +
-  // react-dom/client createRoot）——容器无 jsdom/happy-dom，本地 shim
-  // 通道无法覆盖，如实记为门局限（可 CLI 显式指定文件试跑）。
+  // 说明：@vitest-environment jsdom 测试（process-bar-ux、chat-room-isolation）
+  // 现由 runner 运行时加载 frontend/node_modules/jsdom 支持（见
+  // vitest-jsdom-env.mjs）；它们不在本默认集内、由 test-all.mjs 自动发现执行。
 ];
 
 const files = process.argv.slice(2).length > 0 ? process.argv.slice(2) : DEFAULT_FILES;
@@ -169,10 +177,21 @@ for (const rel of files) {
     }
   }
   console.log(`\n── ${rel} ──`);
-  const r = spawnSync(process.execPath, [RUNNER, bundle], {
+  if (wantsJsdomEnvironment(entry)) {
+    console.log("  （@vitest-environment jsdom → runner 从 node_modules 运行时加载 jsdom）");
+  }
+  // 第 2 个参数 = 测试源文件：runner 据此判断是否需要运行时 jsdom 环境。
+  const r = spawnSync(process.execPath, [RUNNER, bundle, entry], {
     encoding: "utf8",
     stdio: ["ignore", "inherit", "inherit"],
+    timeout: FILE_TIMEOUT_MS,
+    killSignal: "SIGTERM",
   });
+  if (r.error && r.error.code === "ETIMEDOUT") {
+    console.log(`FAIL  ${rel} — 单文件运行超时（${FILE_TIMEOUT_MS}ms），已终止`);
+    gateFail = true;
+    continue;
+  }
   if (r.status !== 0) gateFail = true;
 }
 process.exit(gateFail ? 1 : 0);

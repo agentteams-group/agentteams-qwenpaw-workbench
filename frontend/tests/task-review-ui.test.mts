@@ -91,7 +91,14 @@ function installDom() {
       p.children as never,
     );
   const Tag = (p: Record<string, unknown>) =>
-    E("span", { "data-tag": "1" }, p.children as never);
+    E(
+      "span",
+      {
+        "data-tag": "1",
+        "data-color": p.color === undefined ? undefined : String(p.color),
+      },
+      p.children as never,
+    );
   (win as unknown as { QwenPaw: unknown }).QwenPaw = {
     host: {
       React,
@@ -103,7 +110,7 @@ function installDom() {
   };
 }
 
-async function loadCard(tmp: string) {
+async function loadCardModule(tmp: string) {
   const entry = path.join(
     here,
     "..",
@@ -150,9 +157,33 @@ async function loadCard(tmp: string) {
       ),
     ],
   });
-  return (await import(pathToFileURL(outfile).href)).RuntimeApprovalCard as (
-    props: Record<string, unknown>,
-  ) => unknown;
+  return (await import(pathToFileURL(outfile).href)) as {
+    RuntimeApprovalCard: (props: Record<string, unknown>) => unknown;
+    severityLabel: (severity: string, tr: (text: string) => string) => string;
+  };
+}
+
+async function loadCard(tmp: string) {
+  return (await loadCardModule(tmp)).RuntimeApprovalCard;
+}
+
+/** 读真实 workflow 域字典（英文界面断言用真实 en 对照，不另造映射）。 */
+async function loadWorkflowDict(tmp: string) {
+  const outfile = path.join(tmp, "workflow-dict.mjs");
+  await build({
+    entryPoints: [
+      path.join(here, "..", "src", "i18n", "domains", "workflow.ts"),
+    ],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    outfile,
+    logLevel: "silent",
+  });
+  return (await import(pathToFileURL(outfile).href)).workflowDict as Record<
+    string,
+    { en: string }
+  >;
 }
 
 const taskCard = {
@@ -613,6 +644,131 @@ test("任务验收卡：先显示提交标题与影响、提交详情与「仅�
         decision: "approved",
       },
     ]);
+    root.unmount();
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("UI-14：严重级枚举本地化（中英映射、未知回退原文、配色/标签样式不变）", async () => {
+  installDom();
+  const tmp = mkdtempSync(path.join(tmpdir(), "task-review-severity-"));
+  try {
+    const mod = await loadCardModule(tmp);
+    const Card = mod.RuntimeApprovalCard;
+    const dict = await loadWorkflowDict(tmp);
+    // 英文界面用真实 workflow 字典的 en 对照（不另造一份映射）。
+    const trEn = (text: string) => dict[text]?.en ?? text;
+    const zh = {
+      CRITICAL: "严重",
+      HIGH: "高",
+      MEDIUM: "中",
+      LOW: "低",
+      INFO: "提示",
+    } as const;
+    const en = {
+      CRITICAL: "Critical",
+      HIGH: "High",
+      MEDIUM: "Medium",
+      LOW: "Low",
+      INFO: "Info",
+    } as const;
+    // 既有的 severity 配色映射不变。
+    const color = {
+      CRITICAL: "#cf1322",
+      HIGH: "#d4380d",
+      MEDIUM: "#d48806",
+      LOW: "#389e0d",
+      INFO: "#1677ff",
+    } as const;
+
+    // 映射函数：大小写无关；未知值回退原文（不吞信息）。
+    for (const sev of Object.keys(zh) as Array<keyof typeof zh>) {
+      assert.equal(
+        mod.severityLabel(sev, (s) => s),
+        zh[sev],
+        `中文 ${sev}`,
+      );
+      assert.equal(
+        mod.severityLabel(sev.toLowerCase(), (s) => s),
+        zh[sev],
+        `小写 ${sev} 仍映射`,
+      );
+      assert.equal(mod.severityLabel(sev, trEn), en[sev], `英文 ${sev}`);
+    }
+    assert.equal(
+      mod.severityLabel("custom_level", (s) => s),
+      "custom_level",
+      "未知值回退原文",
+    );
+    assert.equal(
+      mod.severityLabel("custom_level", trEn),
+      "custom_level",
+      "未知值在英文界面也不被改写",
+    );
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const { createRoot } = await import("react-dom/client");
+    const act = React.act as (cb: () => Promise<void> | void) => Promise<void>;
+    const root = createRoot(container);
+    const render = async (
+      severity: string,
+      tr: (text: string) => string,
+    ) => {
+      await act(async () => {
+        root.render(
+          E(Card, {
+            approval: { ...answerCard, severity },
+            sender: "@leader:hs",
+            eventId: "$card:hs",
+            t: colors,
+            tr,
+          }) as never,
+        );
+      });
+    };
+    const tag = () =>
+      container.querySelector("[data-tag]") as HTMLElement | null;
+
+    for (const sev of Object.keys(zh) as Array<keyof typeof zh>) {
+      await render(sev, (s) => s);
+      assert.equal(
+        (tag()?.textContent || "").trim(),
+        zh[sev],
+        `中文界面 ${sev} → ${zh[sev]}`,
+      );
+      assert.equal(tag()?.getAttribute("data-color"), color[sev], `${sev} 配色不变`);
+      assert.doesNotMatch(
+        container.textContent || "",
+        new RegExp(`\\b${sev}\\b`),
+        `中文界面不再出现裸英文枚举 ${sev}`,
+      );
+
+      await render(sev, trEn);
+      assert.equal(
+        (tag()?.textContent || "").trim(),
+        en[sev],
+        `英文界面 ${sev} → ${en[sev]}`,
+      );
+      assert.equal(
+        tag()?.getAttribute("data-color"),
+        color[sev],
+        `英文界面 ${sev} 配色不变`,
+      );
+    }
+
+    // 未知值：回退原文 + 既有默认色（旧实现同样落到 #d48806）。
+    await render("custom_level", (s) => s);
+    assert.equal((tag()?.textContent || "").trim(), "custom_level");
+    assert.equal(tag()?.getAttribute("data-color"), "#d48806");
+    await render("custom_level", trEn);
+    assert.equal((tag()?.textContent || "").trim(), "custom_level");
+    assert.equal(tag()?.getAttribute("data-color"), "#d48806");
+
+    // 空 severity：不渲染标签（保持旧行为）。
+    await render("", (s) => s);
+    assert.equal(tag(), null, "无 severity 不显示标签");
     root.unmount();
   } finally {
     rmSync(tmp, { recursive: true, force: true });

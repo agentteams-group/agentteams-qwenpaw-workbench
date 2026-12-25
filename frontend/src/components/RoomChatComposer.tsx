@@ -32,7 +32,7 @@ import {
 } from "../lib/voiceNavigation";
 import type { NavigationFailureKind } from "../lib/voiceNavigation";
 import { resolveNavigation } from "../api/domains/navigation";
-import { useSharedManagerAvatar, useSharedWorkerAvatar } from "../useWorkerAvatar";
+import { useMemberAvatarSrc } from "../useWorkerAvatar";
 import type {RoomChatProps } from "./RoomChat";
 import type {RoomChatCoreState } from "./RoomChatCore";
 
@@ -79,19 +79,21 @@ function MicIcon({ size = 16 }: { size?: number }) {
     </svg>
   );
 }
-// @ 候选行的头像：与消息头像 / 成员详情卡同一口径——Worker/Manager 优先共享
-// 存储头像，未设置时回退首字母。
+// @ 候选行的头像：与消息头像 / 成员详情卡同一口径——回退链统一走
+// useMemberAvatarSrc（Worker/Manager 共享头像 → 首字母）。
 function MentionAvatar(props: {
   name: string;
   workerName?: string;
   managerName?: string;
 }) {
-  const worker = useSharedWorkerAvatar(props.workerName);
-  const manager = useSharedManagerAvatar(props.managerName);
+  const src = useMemberAvatarSrc({
+    workerName: props.workerName,
+    managerName: props.managerName,
+  });
   return (
     <antd.Avatar
       size={24}
-      src={worker || manager}
+      src={src}
       style={{ backgroundColor: PRIMARY, fontSize: 12, flexShrink: 0 }}
     >
       {props.name.slice(0, 1).toUpperCase()}

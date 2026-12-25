@@ -19,7 +19,7 @@
 import type * as ReactNS from "react";
 
 import { useThemeColors } from "../theme";
-import { useSharedManagerAvatar } from "../useWorkerAvatar";
+import { useMemberAvatarSrc } from "../useWorkerAvatar";
 import { useT } from "../i18n";
 import {
   fetchManagerFull,
@@ -176,7 +176,9 @@ function CfgField({
 }
 
 function ManagerHeaderAvatar({ name }: { name: string }) {
-  const shared = useSharedManagerAvatar(name);
+  // 回退链统一走 useMemberAvatarSrc（Manager 共享头像 → 渐变底 "M"）；
+  // 渲染外壳（40px 圆角渐变块）与视觉保持不变。
+  const shared = useMemberAvatarSrc({ managerName: name });
   return (
     <div
       style={{

@@ -1,7 +1,6 @@
 import { MessageIcon, WarnIcon } from "./icons";
 import { fetchMemberMessages, type MemberMessage } from "../api";
-import { useAvatarUrl } from "../useAvatar";
-import { useSharedManagerAvatar, useSharedWorkerAvatar } from "../useWorkerAvatar";
+import { useMemberAvatarSrc } from "../useWorkerAvatar";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
 import ApprovalControl from "./ApprovalControl";
@@ -79,11 +78,13 @@ export default function MemberDetail(props: MemberDetailProps) {
   const [error, setError] = React.useState("");
   // 消息头像（9.556 Worker / 9.557 Manager）优先共享存储头像；成员详情卡与
   // 消息头像同一口径，避免点开头像后看到旧 Matrix 头像或字母回退。
-  const sharedWorker = useSharedWorkerAvatar(workerName);
-  const sharedManager = useSharedManagerAvatar(managerName);
-  // mxc 头像走 blob objectURL（裂图修，8 处之一）。
-  const avatarSrc = useAvatarUrl(avatarUrl);
-  const resolvedAvatarSrc = sharedWorker || sharedManager || avatarSrc;
+  // 回退链统一走 useMemberAvatarSrc：Worker/Manager 共享头像 → Matrix
+  // avatar_url（mxc 走 blob objectURL 裂图修，8 处之一）→ 首字母。
+  const resolvedAvatarSrc = useMemberAvatarSrc({
+    workerName,
+    managerName,
+    avatarUrl,
+  });
 
   React.useEffect(() => {
     if (!roomId) return;
