@@ -135,6 +135,12 @@ export function useWorkbenchDerived(ctx: WorkbenchPageDerivedCtx) {
     () => void refreshRooms(),
     [refreshRooms],
   );
+  // 归档/恢复/删除任务房后的强制刷新：/teams/sync 服务端缓存 60s，归档房
+  // 从 sync 消失/恢复后必须绕过缓存，否则列表最长 60s 仍是旧房间集合。
+  const handleRoomsRefreshForce = React.useCallback(
+    () => void refreshRooms(true, true),
+    [refreshRooms],
+  );
   const handleInviteSettled = React.useCallback(
     () => void refreshRooms(true, true),
     [refreshRooms],
@@ -233,6 +239,7 @@ export function useWorkbenchDerived(ctx: WorkbenchPageDerivedCtx) {
     handleWfTopoRunChange,
     handleWfIntervened,
     handleRoomsRefresh,
+    handleRoomsRefreshForce,
     handleInviteSettled,
     handleConfigChange,
     handleConfigRetry,

@@ -23,7 +23,11 @@ test("#427 任务房归档入口：房间列表对话框 + 房间详情区 + 动
   assert.match(teamOverview, /import \{ ArchivedTaskRoomsDialog \} from "\.\/TaskRoomArchive"/);
   assert.match(teamOverview, /<ArchivedTaskRoomsDialog/);
   assert.match(teamOverview, /tr\("已归档任务房"\)/);
-  assert.match(teamOverview, /onChanged=\{\(\) => onRefresh\?\.\(\)\}/);
+  // 恢复/删除后强制刷新（/teams/sync 服务端缓存 60s → 必须 force）。
+  assert.match(teamOverview, /onChanged=\{\(\) => \(onRoomsRefreshForce \?\? onRefresh\)\?\.\(\)\}/);
+  assert.match(teamOverview, /onRoomsRefreshForce\?: \(\) => void;/);
+  assert.match(read("WorkbenchPage.tsx"), /onRoomsRefreshForce=\{handleRoomsRefreshForce\}/);
+  assert.match(read("WorkbenchPageDerived.ts"), /const handleRoomsRefreshForce = React\.useCallback/);
 
   const drawer = read("components/RoomInfoDrawer.tsx");
   assert.match(drawer, /import \{ TaskRoomArchiveSection \} from "\.\/TaskRoomArchive"/);

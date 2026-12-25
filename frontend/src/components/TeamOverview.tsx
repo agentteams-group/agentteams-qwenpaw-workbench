@@ -29,6 +29,8 @@ interface TeamOverviewProps {
   user_id?: string;
   onOpenRoom?: (roomId: string) => void; // 点击房间 → 父组件切到 RoomChat
   onRefresh?: () => void;
+  /** 归档/恢复/删除任务房后强制刷新房间列表（绕过 /teams/sync 60s 缓存）。 */
+  onRoomsRefreshForce?: () => void;
   /** 点击成员 → 打开/创建 DM（Phase 2 任务向导入口，〇）。 */
   onDm?: (mxid: string, roomId?: string) => void;
   /** 跨房间消息搜索入口：打开全局搜索面板。 */
@@ -64,6 +66,7 @@ function TeamOverview(props: TeamOverviewProps) {
     user_id,
     onOpenRoom,
     onRefresh,
+    onRoomsRefreshForce,
     onDm,
     onGlobalSearch,
     onMarkAllRead,
@@ -477,7 +480,7 @@ function TeamOverview(props: TeamOverviewProps) {
       <ArchivedTaskRoomsDialog
         open={archivedOpen}
         onClose={() => setArchivedOpen(false)}
-        onChanged={() => onRefresh?.()}
+        onChanged={() => (onRoomsRefreshForce ?? onRefresh)?.()}
       />
     </div>
   );

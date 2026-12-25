@@ -549,6 +549,7 @@ export default function WorkbenchPage() {
     handleWfTopoRunChange,
     handleWfIntervened,
     handleRoomsRefresh,
+    handleRoomsRefreshForce,
     handleInviteSettled,
     handleConfigChange,
     handleConfigRetry,
@@ -781,6 +782,7 @@ export default function WorkbenchPage() {
  // 回调 prop 稳定化（同 RoomChat）。
       onOpenRoom={openRoom}
       onRefresh={handleRoomsRefresh}
+      onRoomsRefreshForce={handleRoomsRefreshForce}
       onInviteSettled={handleInviteSettled}
       onDm={handleDmStable}
       onGlobalSearch={openGlobalSearch}
