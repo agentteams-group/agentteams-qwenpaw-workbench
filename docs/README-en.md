@@ -3,11 +3,11 @@
 AgentTeams Workbench (`agentteams-qwenpaw-workbench`) is a **one-stop team collaboration workbench** for AgentTeams (HiClaw) clusters inside QwenPaw: team management, workflow tracking, project artifacts, team knowledge base & knowledge graph, team chat, approvals & notifications, and skill/MCP management — all in a single console page (or a standalone desktop window), with zero changes to host code.
 
 - 中文文档：[README.md](./README.md)
-- Version: v0.5.2-beta2 (supports QwenPaw 2.0 – 2.3)
+- Version: v0.5.2-beta9.572 (supports QwenPaw 2.0 – 2.3)
 
 ## Quick start (3 steps)
 
-1. **Install**: `qwenpaw plugin install agentteams-qwenpaw-workbench-v0.5.2-beta2.zip` (see [Install & upgrade](./01-install-en.md))
+1. **Install**: `qwenpaw plugin install agentteams-qwenpaw-workbench-v0.5.2-beta9.572.zip` (see [Install & upgrade](./01-install-en.md))
 2. **Configure**: open the plugin page → Settings tab → default Matrix login mode (L2, no token); paste the admin token (L1) only if you need full management rights (see [5-minute quickstart](./02-quickstart-en.md))
 3. **Go**: home overview, dispatch a task, handle approvals; in the Projects tab join team rooms and track the current project's workflow and artifacts
 

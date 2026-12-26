@@ -8,6 +8,7 @@ The data plane has **two generations**, read through **two tracks**:
 
 - **legacy generation**: the Controller projects/workflows surface is the source of truth (spawn / OSS `meta.json`), projects addressed by name;
 - **task/v1 generation**: the TaskForge service is the source of truth, projects/tasks addressed by uid (`project_uid` / task id).
+- **R3 project identity (1.3.2, 0.5.2-beta9.572)**: the service mints a 26-char ULID `project_uid` on project create; task views carry `project_key`; the project room `room.meta` is synced to `project_uid`/`project_key`. The 1.3.1 delivery (`v0.5.2-beta2`) does not include R3.
 
 | Surface | Data path | Notes |
 |---------|-----------|-------|

@@ -6,7 +6,7 @@ Since **0.5.1-beta1** the Settings page defaults to a **single entry**: one Agen
 
 | Field | Notes |
 |-------|-------|
-| **AgentTeams entry URL** | The single entry exposed by Higress (same address inside and outside). On that origin: `/api` → Controller, `/_matrix` → Matrix, `/v1` → model gateway; Console is not public. Examples: `http://127.0.0.1:18080` (local d41 environment), `https://agentteams.example.com` (production). |
+| **AgentTeams entry URL** | The single entry exposed by Higress (same address inside and outside). On that origin: `/api` → Controller, `/_matrix` → Matrix, `/v1` → model gateway; Console is not public. Examples: `http://127.0.0.1:18080` (local test environment), `https://agentteams.example.com` (production). |
 | **Admin account** | The L1 admin account (usually `admin`) — **this is the Matrix account** (Controller Human L1), not a separate system account. |
 | **Admin password** | Password of that account. Never echoed back: leave the field blank when already saved to keep it unchanged. |
 
@@ -32,7 +32,7 @@ The **Test connection** button runs the same validation with unsaved draft value
 - **Legacy multi-address config** (Matrix/Controller LAN+WAN entries, Controller token, Higress Console, SGLang, address mode, …) stays readable after upgrade; the Settings page shows a "legacy multi-address config detected" hint with a one-click suggested entry to migrate.
 - Migration writes the new fields only (`entry_url` + `config_schema=single`) and derives the canonical addresses; **legacy fields are not hard-deleted** (rollback / older plugin versions can still read them).
 - Saving with an empty entry URL **rolls back to the legacy multi-address form**; the advanced fields take effect again.
-- **Current adaptation line: AgentTeams 1.2.9+/v1.3.0 / Dashboard v1.4.5**: the unified entry is the default form for new deployments; the Dashboard lives at `<entry>/dashboard` (optional route). After a successful entry verification the plugin probes it and pre-fills the Dashboard URL when empty; selfcheck L1 shows an informational "Dashboard (/dashboard)" row (non-gating).
+- **Current adaptation line: AgentTeams 1.3.2** (including 1.3.1 alignment; the 1.3.1 delivery is v0.5.2-beta2): the unified entry is the default form for new deployments; the Dashboard lives at `<entry>/dashboard` (optional route). After a successful entry verification the plugin probes it and pre-fills the Dashboard URL when empty; selfcheck L1 shows an informational "Dashboard (/dashboard)" row (non-gating).
 - **Legacy Controller 1.2.6** has no `/api/v1/me`: chat/room-side features still work with a single entry, but management surfaces require a Controller token under **Advanced / compatibility** (compat path). Newer Controllers (#1573+) accept the L1 Matrix account directly, no token required.
 
 ## Advanced / compatibility (collapsed by default)

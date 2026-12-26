@@ -8,13 +8,13 @@ After install, the **AgentTeams Workbench** entry appears on the console home pa
 
 Since 0.5.1-beta1 the Settings page has just **3 fields**: **AgentTeams entry URL → admin account → admin password**.
 
-> **Release alignment**: **AgentTeams 1.2.9+/v1.3.0** is the current adaptation line; the unified entry (`AGENTTEAMS_UNIFIED_ENTRY=1`) is the default form for new deployments, and the companion **Dashboard v1.4.5** is served at the `<entry>/dashboard` subpath (optional route). This plugin **0.5.2-beta9.540** is adapted to that form.
+> **Release alignment**: **AgentTeams 1.3.2** is the current adaptation line (including 1.3.1 alignment; the 1.3.1 delivery is `v0.5.2-beta2`); the unified entry (`AGENTTEAMS_UNIFIED_ENTRY=1`) is the default form for new deployments, and the companion Dashboard is served at the `<entry>/dashboard` subpath (optional route). This plugin **0.5.2-beta9.572** is adapted to that form.
 
 ### ① AgentTeams entry URL (required)
 
 Enter the **single entry** exposed by Higress (the same address inside and outside), e.g.:
 
-- Local/test environment (d41 single entry): `http://127.0.0.1:18080`
+- Local/test environment (single entry): `http://127.0.0.1:18080`
 - Production: `https://agentteams.example.com`
 
 On that origin `/api` routes to the Controller, `/_matrix` to Matrix and `/v1` to the model gateway — **Controller/Matrix/model addresses are derived from the entry; no separate input needed**.

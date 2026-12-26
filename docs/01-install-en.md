@@ -6,14 +6,14 @@
 |------|-------|
 | QwenPaw host | 2.0 – 2.3 (plugin version gate `>=2.0.0, <3.0.0`) |
 | AgentTeams cluster | Deployed Controller + Matrix homeserver (the plugin reaches them through an in-process backend proxy; credentials live server-side, the browser stays zero-credential) |
-| Install media | The ZIP from the GitHub Releases page (`agentteams-qwenpaw-workbench-v0.5.2-beta2.zip`) |
+| Install media | The ZIP from the GitHub Releases page (`agentteams-qwenpaw-workbench-v0.5.2-beta9.572.zip`) |
 
 ## Install
 
 **Option 1: CLI (recommended)**
 
 ```
-qwenpaw plugin install agentteams-qwenpaw-workbench-v0.5.2-beta2.zip
+qwenpaw plugin install agentteams-qwenpaw-workbench-v0.5.2-beta9.572.zip
 ```
 
 **Option 2: Console**
@@ -50,7 +50,7 @@ Open the plugin page → **Config tab**; by default only 3 fields are needed:
 2. **Admin account**: the L1 admin account (usually `admin`) — **this is the Matrix account**;
 3. **Admin password**.
 
-Click **Save and verify entry**: the plugin signs in to Matrix and confirms L1 (`permissionLevel=1`) via `GET /api/v1/me`; afterwards Controller management surfaces/chat/notifications work directly, with no manual Controller token. Legacy deployments or old Controller 1.2.6 can expand **Advanced / compatibility** and keep using legacy fields (current adaptation line: AgentTeams 1.2.9+/v1.3.0 / Dashboard v1.4.5; unified entry is the default form and the Dashboard lives at `<entry>/dashboard`). See the [Configuration reference](./12-config-en.md).
+Click **Save and verify entry**: the plugin signs in to Matrix and confirms L1 (`permissionLevel=1`) via `GET /api/v1/me`; afterwards Controller management surfaces/chat/notifications work directly, with no manual Controller token. Legacy deployments or old Controller 1.2.6 can expand **Advanced / compatibility** and keep using legacy fields (current adaptation line: AgentTeams 1.3.2, including 1.3.1 alignment; the 1.3.1 delivery is v0.5.2-beta2; unified entry is the default form and the Dashboard lives at `<entry>/dashboard` as an optional route). See the [Configuration reference](./12-config-en.md).
 
 ## Verify after install
 

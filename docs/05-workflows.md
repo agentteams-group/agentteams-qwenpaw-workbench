@@ -8,6 +8,7 @@
 
 - **legacy 代际**：Controller projects/workflows 面为正源（spawn/OSS `meta.json`），项目按名称寻址；
 - **task/v1 代际**：TaskForge 服务为正源，项目/任务按 uid 寻址（`project_uid` / 任务 id）。
+- **R3 项目身份（1.3.2，0.5.2-beta9.572）**：新建项目由 service 铸造 26 位 ULID `project_uid`；任务视图携带 `project_key`；项目房间 `room.meta` 同步 `project_uid`/`project_key`。1.3.1 交付线（`v0.5.2-beta2`）不含 R3。
 
 | 面 | 数据路径 | 说明 |
 |----|----------|------|
