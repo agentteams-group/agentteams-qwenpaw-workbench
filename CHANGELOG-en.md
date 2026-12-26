@@ -1,3 +1,7 @@
+## 0.5.2-beta9.585 (2026-12-26): search-box Escape clear — Escape clears the search query
+
+- Shortcut: combines with the 9.580 Enter first-match jump. Baseline 9.584.
+
 ## 0.5.2-beta9.584 (2026-12-26): persisted group collapse — collapse state stored in localStorage (COLLAPSE_KEY), surviving reloads
 
 - Persistence: same lazy-init + write-back pattern as the 9.577 favorites; expanded by default. Baseline 9.583.

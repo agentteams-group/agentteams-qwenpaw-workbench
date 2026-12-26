@@ -471,6 +471,10 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
           value={searchQuery}
           onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) => setSearchQuery(e.target.value)}
           onKeyDown={(e: ReactNS.KeyboardEvent<HTMLInputElement>) => {
+            if (e.key === "Escape") {
+              setSearchQuery("");
+              return;
+            }
             if (e.key !== "Enter") return;
             const first = visibleGroups[0]?.rooms[0];
             if (first) onOpenRoom(first.room.room_id);
