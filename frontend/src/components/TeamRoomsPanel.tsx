@@ -106,6 +106,8 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
   const [searchQuery, setSearchQuery] = React.useState("");
   // 本地排序（9.576）：recent=最近活动，name=房间名。
   const [sortMode, setSortMode] = React.useState<"recent" | "name">("recent");
+  // 类别筛选（9.578）：all / project / task / source / dm。
+  const [classFilter, setClassFilter] = React.useState<"all" | "project" | "task" | "source" | "dm">("all");
   // 语音导航（#425）：父级「打开已归档任务房」信号 → 打开对话框。
   React.useEffect(() => {
     if (archivedRoomsSignal && archivedRoomsSignal > 0) setArchivedOpen(true);
@@ -170,8 +172,11 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
   // 房间卡搜索（9.573）：按房间名/归属团队过滤，空组不渲染。
   const searchNeedle = searchQuery.trim().toLowerCase();
   const visibleGroups = React.useMemo(() => {
-    if (!searchNeedle) return [...favoriteGroups, ...groups];
-    return groups
+    const byClass = (g: (typeof groups)[number]) =>
+      classFilter === "all" ? g : { ...g, rooms: g.rooms.filter((r) => r.className === classFilter) };
+    const filtered = groups.map(byClass).filter((g) => g.rooms.length > 0);
+    if (!searchNeedle) return [...favoriteGroups, ...filtered];
+    return filtered
       .map((g) => ({
         ...g,
         rooms: g.rooms.filter(
@@ -181,7 +186,7 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
         ),
       }))
       .filter((g) => g.rooms.length > 0);
-  }, [groups, searchNeedle, favoriteGroups]);
+  }, [groups, searchNeedle, favoriteGroups, classFilter]);
 
   const unreadRoomCount = React.useMemo(
     () => attributable.filter((r) => (r.room.unread || 0) > 0).length,
@@ -431,6 +436,19 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
           onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) => setSearchQuery(e.target.value)}
           placeholder={tr("搜索房间")}
           style={{ fontSize: 12, flex: 1, minWidth: 0 }}
+        />
+        <antd.Select
+          size="small"
+          value={classFilter}
+          onChange={(v: "all" | "project" | "task" | "source" | "dm") => setClassFilter(v)}
+          style={{ width: 104, flexShrink: 0, fontSize: 12 }}
+          options={[
+            { value: "all", label: tr("全部") },
+            { value: "project", label: tr("项目群") },
+            { value: "task", label: tr("任务房") },
+            { value: "source", label: tr("来源房") },
+            { value: "dm", label: tr("DM") },
+          ]}
         />
         <antd.Select
           size="small"

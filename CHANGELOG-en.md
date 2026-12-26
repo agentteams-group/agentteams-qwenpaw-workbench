@@ -1,3 +1,7 @@
+## 0.5.2-beta9.578 (2026-12-26): room-card class filter — all / project / task / source / DM (combines with search, sort, favorites)
+
+- Filter: the sidebar gains a class dropdown affecting only in-group rooms; attribution filtering unchanged. Baseline 9.577.
+
 ## 0.5.2-beta9.577 (2026-12-26): room favorites — star toggle with a pinned favorites group (local persistence under `agentteams-qwenpaw-workbench:favorites`)
 
 - Favorites: star toggle per row, favorites group pinned first; search filtering unchanged. Baseline 9.576.
