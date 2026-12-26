@@ -1,3 +1,7 @@
+## 0.5.2-beta9.586（2026-12-26）：Home 产物换源 — `fetchArtifacts` 优先全局 registry（`GET /api/v1/artifacts`），不可达降级 Matrix 扫描
+
+- 换源：registry 行映射为 `Artifact`（artifact_id→event_id、object_key→url、name→filename）；Matrix 扫描保留为降级。基线 9.585。
+
 ## 0.5.2-beta9.585（2026-12-26）：搜索框 Esc 清空 — 搜索框按 Esc 清空搜索词
 
 - 快捷键：与 9.580 Enter 首个匹配跳转组合。基线 9.584。

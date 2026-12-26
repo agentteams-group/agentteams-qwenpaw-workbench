@@ -649,8 +649,42 @@ export interface Artifact {
 
 /** cachedRequest 包裹（artifacts，30s，tags ["artifacts"]）——已有
  * force 参数透传（force 同样参与在飞去重，完成后覆盖写缓存）。 */
+interface RegistryArtifactRow {
+  artifact_id?: string;
+  name?: string;
+  object_key?: string;
+  size?: number;
+  project_uid?: string;
+  task_id?: string;
+  created_at?: string;
+}
+
+/** 产物计数（Home）：优先全局 registry（GET /api/v1/artifacts，按调用者
+ * 可见项目聚合）；不可达时降级 Matrix 扫描（/agentteams-proxy/artifacts）。 */
 export async function fetchArtifacts(force = false): Promise<Artifact[]> {
   return cachedRequest("artifacts", 30000, async () => {
+    try {
+      const data = (await requestJson(
+        `/agentteams-proxy/controller/api/v1/artifacts${force ? "?force=true" : ""}`,
+      )) as { artifacts?: RegistryArtifactRow[] };
+      if (Array.isArray(data.artifacts)) {
+        return data.artifacts.map((row) => ({
+          event_id: String(row.artifact_id || ""),
+          room_id: "",
+          room_name: String(row.project_uid || ""),
+          sender: "",
+          ts: row.created_at ? Date.parse(row.created_at) : 0,
+          msgtype: "m.file" as const,
+          url: String(row.object_key || ""),
+          filename: String(row.name || ""),
+          body: "",
+          mimetype: "",
+          size: typeof row.size === "number" ? row.size : null,
+        }));
+      }
+    } catch {
+      /* registry 不可达 → 降级 Matrix 扫描 */
+    }
     const data = (await requestJson(
       `/agentteams-proxy/artifacts${force ? "?force=true" : ""}`,
     )) as { items?: Artifact[] };

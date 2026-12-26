@@ -1,3 +1,7 @@
+## 0.5.2-beta9.586 (2026-12-26): Home artifact registry switch — `fetchArtifacts` prefers the global registry (`GET /api/v1/artifacts`), falling back to the Matrix scan
+
+- Switch: registry rows map to `Artifact` (artifact_id→event_id, object_key→url, name→filename); Matrix scan kept as fallback. Baseline 9.585.
+
 ## 0.5.2-beta9.585 (2026-12-26): search-box Escape clear — Escape clears the search query
 
 - Shortcut: combines with the 9.580 Enter first-match jump. Baseline 9.584.
