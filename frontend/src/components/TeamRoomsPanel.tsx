@@ -105,7 +105,7 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
   const [archivedOpen, setArchivedOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState("");
   // 本地排序（9.576）：recent=最近活动，name=房间名。
-  const [sortMode, setSortMode] = React.useState<"recent" | "name">("recent");
+  const [sortMode, setSortMode] = React.useState<"recent" | "name" | "unread">("recent");
   // 类别筛选（9.578）：all / project / task / source / dm。
   const [classFilter, setClassFilter] = React.useState<"all" | "project" | "task" | "source" | "dm">("all");
   // 语音导航（#425）：父级「打开已归档任务房」信号 → 打开对话框。
@@ -139,8 +139,12 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
       rooms: [...g.rooms].sort((a, b) =>
         sortMode === "name"
           ? a.room.name.localeCompare(b.room.name)
-          : (b.room.last_ts || 0) - (a.room.last_ts || 0) ||
-            a.room.name.localeCompare(b.room.name),
+          : sortMode === "unread"
+            ? (b.room.unread || 0) - (a.room.unread || 0) ||
+              (b.room.last_ts || 0) - (a.room.last_ts || 0) ||
+              a.room.name.localeCompare(b.room.name)
+            : (b.room.last_ts || 0) - (a.room.last_ts || 0) ||
+              a.room.name.localeCompare(b.room.name),
       ),
     }));
     return out;
@@ -453,11 +457,12 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
         <antd.Select
           size="small"
           value={sortMode}
-          onChange={(v: "recent" | "name") => setSortMode(v)}
+          onChange={(v: "recent" | "name" | "unread") => setSortMode(v)}
           style={{ width: 96, flexShrink: 0, fontSize: 12 }}
           options={[
             { value: "recent", label: tr("最近活动") },
             { value: "name", label: tr("名称") },
+            { value: "unread", label: tr("未读优先") },
           ]}
         />
       </div>

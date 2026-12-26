@@ -1,3 +1,7 @@
+## 0.5.2-beta9.579 (2026-12-26): room-card "unread first" sort — sort dropdown gains unread-first (unread count desc, then most recent, then name)
+
+- Sort: combines with the 9.576 most-recent/name modes, 9.573 search, 9.578 class filter and 9.577 favorites. Baseline 9.578.
+
 ## 0.5.2-beta9.578 (2026-12-26): room-card class filter — all / project / task / source / DM (combines with search, sort, favorites)
 
 - Filter: the sidebar gains a class dropdown affecting only in-group rooms; attribution filtering unchanged. Baseline 9.577.

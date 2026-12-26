@@ -13,10 +13,10 @@ const read = (rel: string) =>
 
 test("房间卡排序：recent/name 两种模式", () => {
   const panel = read("components/TeamRoomsPanel.tsx");
-  assert.match(panel, /const \[sortMode, setSortMode\] = React\.useState<"recent" \| "name">\("recent"\)/);
+  assert.match(panel, /const \[sortMode, setSortMode\] = React\.useState<"recent" \| "name" \| "unread">\("recent"\)/);
   assert.match(panel, /sortMode === "name"\s*\?\s*a\.room\.name\.localeCompare\(b\.room\.name\)/);
   assert.match(panel, /\(b\.room\.last_ts \|\| 0\) - \(a\.room\.last_ts \|\| 0\)/);
-  assert.match(panel, /onChange=\{\(v: "recent" \| "name"\) => setSortMode\(v\)\}/);
+  assert.match(panel, /onChange=\{\(v: "recent" \| "name" | "unread"\) => setSortMode\(v\)\}/);
   assert.match(panel, /label: tr\("最近活动"\)/);
   assert.match(panel, /label: tr\("名称"\)/);
   assert.match(panel, /\[attributable, sortMode\]\)/);
