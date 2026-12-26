@@ -75,4 +75,5 @@ export const kanbanDict: Record<string, { en: string }> = {
   "当前身份的 Matrix 账号没有项目/任务面读取权限。可在工作台「管理 → 配置」中配置 Controller 管理员 token（L1 身份），或更换有权限的身份后重试。": { en: "The current Matrix identity lacks read permission for the project/task surface. Configure a Controller admin token (L1 identity) in Workbench → Manage → Settings, or switch to an identity with permission and retry." },
   "当前身份为团队级（L2）": { en: "Current identity is team-level (L2)" },
   "项目/任务面属于 L1 平台身份的权限契约，本身份下不可用（设计内行为，非故障）。团队级身份可使用团队面：团队 / Worker / 团队技能。": { en: "The project/task surface belongs to the L1 platform identity's permission contract and is unavailable for this identity (by design, not a fault). Team-level identities use the team surface: teams / Workers / team skills." },
+  "模板 v{n}": { en: "Template v{n}" },
 };

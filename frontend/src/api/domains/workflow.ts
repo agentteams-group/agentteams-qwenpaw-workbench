@@ -96,6 +96,10 @@ export interface WorkflowEvent {
   /** 计划类型（workflowResponse.plan_type：dag/loop/""；replan 仅 dag）。
  * 声明（此前运行时已透传、类型未写——replan 门控需要）。 */
   plan_type?: string;
+  /** 模板绑定（service getWorkflow 透出：template_id/template_version；
+   * 未绑模板时缺省）。 */
+  templateId?: string;
+  templateVersion?: number;
   /** 人工干预中断（paused 项目在此暴露 resume 动作）。 */
   interrupts?: WorkflowInterrupt[];
   pause_reason?: string;
@@ -1008,6 +1012,7 @@ function mapProjectWorkflow(
     };
   });
   const wfTitle = typeof wf.title === "string" ? wf.title : "";
+  const tplVersion = typeof wf.template_version === "number" && wf.template_version > 0 ? wf.template_version : undefined;
   const rawLoop = (wf.loop ?? {}) as Record<string, unknown>;
   // 项目来源（meta.json source 自由文本；旧代际 workflowResponse.source，
   // omitempty）。列表条目 proj 兜底（个别聚合形态把 source 放项目行）。
@@ -1026,6 +1031,8 @@ function mapProjectWorkflow(
     nodes,
     interrupts,
     pause_reason: typeof wf.pause_reason === "string" ? wf.pause_reason : undefined,
+    ...(typeof wf.template_id === "string" && wf.template_id ? { templateId: wf.template_id } : {}),
+    ...(tplVersion ? { templateVersion: tplVersion } : {}),
     ...(rawLoop && Object.keys(rawLoop).length > 0
       ? {
           loop: {

@@ -1,3 +1,7 @@
+## 0.5.2-beta9.582 (2026-12-26): workflow template version display — project workflow panel header shows the template version (template_id/template_version passthrough)
+
+- Display: `WorkflowEvent.templateId/templateVersion` populated by `mapProjectWorkflow` from the service read response; absent when unbound. Baseline 9.581.
+
 ## 0.5.2-beta9.581 (2026-12-26): room-card "unread only" toggle — toolbar gains an unread-only switch (rooms with unread > 0)
 
 - Filter: applies to favorite and regular groups; combines with the 9.573 search, 9.578 class filter and 9.579 unread-first sort. Baseline 9.580.

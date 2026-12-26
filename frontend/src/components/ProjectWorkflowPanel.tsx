@@ -358,6 +358,11 @@ function ProjectTopologyBody(
           >
             {project.title || project.runId}
           </antd.Typography.Text>
+          {project.templateVersion ? (
+            <antd.Tag style={{ fontSize: 10, lineHeight: "16px", marginRight: 0, flexShrink: 0 }}>
+              {tr("模板 v{n}", { n: project.templateVersion })}
+            </antd.Tag>
+          ) : null}
           <antd.Tag style={{ fontSize: 10, lineHeight: "16px", marginRight: 0, flexShrink: 0 }}>
             {meta.label}
           </antd.Tag>
