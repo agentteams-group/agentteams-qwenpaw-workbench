@@ -33,6 +33,7 @@ import {
 } from "../lib/roomAttribution";
 import { roomDisplayName } from "../lib/projectRooms";
 import { useRoomJoin } from "./useRoomJoin";
+import { FAV_KEY } from "./TeamOverviewShared";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -143,10 +144,33 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
     return out;
   }, [attributable, sortMode]);
   const total = groups.reduce((n, g) => n + g.rooms.length, 0);
+  // 房间收藏（9.577）：本地持久化（FAV_KEY），收藏组置顶。
+  const [favorites, setFavorites] = React.useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(FAV_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+  const toggleFavorite = React.useCallback((roomId: string) => {
+    setFavorites((prev) => {
+      const next = prev.includes(roomId) ? prev.filter((x) => x !== roomId) : [...prev, roomId];
+      try { window.localStorage.setItem(FAV_KEY, JSON.stringify(next)); } catch { /* 忽略 */ }
+      return next;
+    });
+  }, []);
+  const favoriteSet = React.useMemo(() => new Set(favorites), [favorites]);
+  const favoriteGroups = React.useMemo(() => {
+    if (favorites.length === 0) return [];
+    const favRooms = attributable.filter((r) => favoriteSet.has(r.room.room_id));
+    return favRooms.length > 0 ? [{ teamName: tr("收藏"), rooms: favRooms }] : [];
+  }, [attributable, favoriteSet, favorites.length, tr]);
   // 房间卡搜索（9.573）：按房间名/归属团队过滤，空组不渲染。
   const searchNeedle = searchQuery.trim().toLowerCase();
   const visibleGroups = React.useMemo(() => {
-    if (!searchNeedle) return groups;
+    if (!searchNeedle) return [...favoriteGroups, ...groups];
     return groups
       .map((g) => ({
         ...g,
@@ -157,7 +181,8 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
         ),
       }))
       .filter((g) => g.rooms.length > 0);
-  }, [groups, searchNeedle]);
+  }, [groups, searchNeedle, favoriteGroups]);
+
   const unreadRoomCount = React.useMemo(
     () => attributable.filter((r) => (r.room.unread || 0) > 0).length,
     [attributable],
@@ -377,6 +402,15 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
                       {tr("待决策 {n}", { n: attentionPendingByRoom[row.room.room_id] })}
                     </span>
                   ) : null}
+                  <span
+                    role="button"
+                    aria-label={tr("收藏")}
+                    title={tr("收藏")}
+                    onClick={(e) => { e.stopPropagation(); toggleFavorite(row.room.room_id); }}
+                    style={{ color: favoriteSet.has(row.room.room_id) ? "#faad14" : t.textSecondary, fontSize: 13, flexShrink: 0, cursor: "pointer" }}
+                  >
+                    {favoriteSet.has(row.room.room_id) ? "★" : "☆"}
+                  </span>
                   <MessageIcon size={11} style={{ color: t.textSecondary, flexShrink: 0 }} />
                 </div>
               );

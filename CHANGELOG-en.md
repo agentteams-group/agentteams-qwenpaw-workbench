@@ -1,3 +1,7 @@
+## 0.5.2-beta9.577 (2026-12-26): room favorites — star toggle with a pinned favorites group (local persistence under `agentteams-qwenpaw-workbench:favorites`)
+
+- Favorites: star toggle per row, favorites group pinned first; search filtering unchanged. Baseline 9.576.
+
 ## 0.5.2-beta9.576 (2026-12-26): room-card local sort — team-level room groups sort by most recent or by name (combines with the 9.573 search)
 
 - Sort: the sidebar gains a sort dropdown (most recent / name) affecting only in-group order; attribution filtering and search are unchanged. Baseline 9.575.

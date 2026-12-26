@@ -264,4 +264,5 @@ export const teamDict: Record<string, { en: string }> = {
   "决定时间": { en: "Decided at" },
   "最近活动": { en: "Most recent" },
   "名称": { en: "Name" },
+  "收藏": { en: "Favorite" },
 };
