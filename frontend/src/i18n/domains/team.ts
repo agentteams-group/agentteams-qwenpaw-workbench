@@ -266,4 +266,5 @@ export const teamDict: Record<string, { en: string }> = {
   "名称": { en: "Name" },
   "收藏": { en: "Favorite" },
   "未读优先": { en: "Unread first" },
+  "只看未读": { en: "Unread only" },
 };

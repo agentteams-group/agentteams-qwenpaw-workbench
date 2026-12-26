@@ -20,5 +20,5 @@ test("房间卡类别筛选：五种模式与过滤", () => {
   assert.match(panel, /label: tr\("任务房"\)/);
   assert.match(panel, /label: tr\("来源房"\)/);
   assert.match(panel, /label: tr\("DM"\)/);
-  assert.match(panel, /\[groups, searchNeedle, favoriteGroups, classFilter\]\)/);
+  assert.match(panel, /\[groups, searchNeedle, favoriteGroups, classFilter, unreadOnly\]\)/);
 });

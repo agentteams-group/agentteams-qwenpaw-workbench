@@ -108,6 +108,7 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
   const [sortMode, setSortMode] = React.useState<"recent" | "name" | "unread">("recent");
   // 类别筛选（9.578）：all / project / task / source / dm。
   const [classFilter, setClassFilter] = React.useState<"all" | "project" | "task" | "source" | "dm">("all");
+  const [unreadOnly, setUnreadOnly] = React.useState(false);
   // 语音导航（#425）：父级「打开已归档任务房」信号 → 打开对话框。
   React.useEffect(() => {
     if (archivedRoomsSignal && archivedRoomsSignal > 0) setArchivedOpen(true);
@@ -178,8 +179,11 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
   const visibleGroups = React.useMemo(() => {
     const byClass = (g: (typeof groups)[number]) =>
       classFilter === "all" ? g : { ...g, rooms: g.rooms.filter((r) => r.className === classFilter) };
-    const filtered = groups.map(byClass).filter((g) => g.rooms.length > 0);
-    if (!searchNeedle) return [...favoriteGroups, ...filtered];
+    const byUnread = (g: (typeof groups)[number]) =>
+      unreadOnly ? { ...g, rooms: g.rooms.filter((r) => (r.room.unread || 0) > 0) } : g;
+    const filtered = groups.map(byClass).map(byUnread).filter((g) => g.rooms.length > 0);
+    if (!searchNeedle)
+      return [...favoriteGroups.map(byUnread).filter((g) => g.rooms.length > 0), ...filtered];
     return filtered
       .map((g) => ({
         ...g,
@@ -190,7 +194,7 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
         ),
       }))
       .filter((g) => g.rooms.length > 0);
-  }, [groups, searchNeedle, favoriteGroups, classFilter]);
+  }, [groups, searchNeedle, favoriteGroups, classFilter, unreadOnly]);
 
   const unreadRoomCount = React.useMemo(
     () => attributable.filter((r) => (r.room.unread || 0) > 0).length,
@@ -470,6 +474,13 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
             { value: "unread", label: tr("未读优先") },
           ]}
         />
+        <antd.Checkbox
+          checked={unreadOnly}
+          onChange={(e: { target: { checked: boolean } }) => setUnreadOnly(e.target.checked)}
+          style={{ flexShrink: 0, fontSize: 12, whiteSpace: "nowrap" }}
+        >
+          {tr("只看未读")}
+        </antd.Checkbox>
       </div>
       {inviteEl}
       {body}

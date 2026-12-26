@@ -1,3 +1,7 @@
+## 0.5.2-beta9.581 (2026-12-26): room-card "unread only" toggle — toolbar gains an unread-only switch (rooms with unread > 0)
+
+- Filter: applies to favorite and regular groups; combines with the 9.573 search, 9.578 class filter and 9.579 unread-first sort. Baseline 9.580.
+
 ## 0.5.2-beta9.580 (2026-12-26): search-box Enter jump — Enter opens the first matching room (combines with the 9.573 search, 9.578 class filter and 9.579 unread-first sort)
 
 - Jump: Enter opens `visibleGroups[0].rooms[0]`; no-op when nothing matches. Baseline 9.579.

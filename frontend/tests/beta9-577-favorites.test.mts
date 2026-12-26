@@ -17,6 +17,6 @@ test("房间收藏：持久化与置顶组", () => {
   assert.match(panel, /window\.localStorage\.getItem\(FAV_KEY\)/);
   assert.match(panel, /window\.localStorage\.setItem\(FAV_KEY, JSON\.stringify\(next\)\)/);
   assert.match(panel, /teamName: tr\("收藏"\)/);
-  assert.match(panel, /if \(!searchNeedle\) return \[\.\.\.favoriteGroups, \.\.\.filtered\]/);
+  assert.match(panel, /return \[\.\.\.favoriteGroups\.map\(byUnread\)\.filter\(\(g\) => g\.rooms\.length > 0\), \.\.\.filtered\]/);
   assert.match(panel, /onClick=\{\(e\) => \{ e\.stopPropagation\(\); toggleFavorite\(row\.room\.room_id\); \}\}/);
 });
