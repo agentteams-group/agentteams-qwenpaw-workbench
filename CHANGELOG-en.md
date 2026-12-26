@@ -1,3 +1,7 @@
+## 0.5.2-beta9.576 (2026-12-26): room-card local sort — team-level room groups sort by most recent or by name (combines with the 9.573 search)
+
+- Sort: the sidebar gains a sort dropdown (most recent / name) affecting only in-group order; attribution filtering and search are unchanged. Baseline 9.575.
+
 ## 0.5.2-beta9.575 (2026-12-26): Task inspection "execution input (read-only)" panel — sources + token estimate (chars/4) assembled from spec/summary/deliverables/deps/history
 
 - Read-only first step: no execution changes, no exclude/pin yet; data comes only from the current task detail. Baseline 9.574.

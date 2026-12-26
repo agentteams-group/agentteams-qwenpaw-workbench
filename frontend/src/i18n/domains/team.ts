@@ -262,4 +262,6 @@ export const teamDict: Record<string, { en: string }> = {
   "决定来源": { en: "Decision via" },
   "到期": { en: "Expires" },
   "决定时间": { en: "Decided at" },
+  "最近活动": { en: "Most recent" },
+  "名称": { en: "Name" },
 };

@@ -103,6 +103,8 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
   // 从 Matrix sync 消失，这里找回/恢复/永久删除）。打开才拉取。
   const [archivedOpen, setArchivedOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState("");
+  // 本地排序（9.576）：recent=最近活动，name=房间名。
+  const [sortMode, setSortMode] = React.useState<"recent" | "name">("recent");
   // 语音导航（#425）：父级「打开已归档任务房」信号 → 打开对话框。
   React.useEffect(() => {
     if (archivedRoomsSignal && archivedRoomsSignal > 0) setArchivedOpen(true);
@@ -131,14 +133,15 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
   const groups = React.useMemo(() => {
     const out = groupTeamLevelRooms(attributable).map((g) => ({
       ...g,
-      rooms: [...g.rooms].sort(
-        (a, b) =>
-          (b.room.last_ts || 0) - (a.room.last_ts || 0) ||
-          a.room.name.localeCompare(b.room.name),
+      rooms: [...g.rooms].sort((a, b) =>
+        sortMode === "name"
+          ? a.room.name.localeCompare(b.room.name)
+          : (b.room.last_ts || 0) - (a.room.last_ts || 0) ||
+            a.room.name.localeCompare(b.room.name),
       ),
     }));
     return out;
-  }, [attributable]);
+  }, [attributable, sortMode]);
   const total = groups.reduce((n, g) => n + g.rooms.length, 0);
   // 房间卡搜索（9.573）：按房间名/归属团队过滤，空组不渲染。
   const searchNeedle = searchQuery.trim().toLowerCase();
@@ -386,14 +389,24 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       {header}
-      <div style={{ flexShrink: 0, padding: "6px 6px 0" }}>
+      <div style={{ flexShrink: 0, padding: "6px 6px 0", display: "flex", gap: 6 }}>
         <antd.Input
           size="small"
           allowClear
           value={searchQuery}
           onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) => setSearchQuery(e.target.value)}
           placeholder={tr("搜索房间")}
-          style={{ fontSize: 12 }}
+          style={{ fontSize: 12, flex: 1, minWidth: 0 }}
+        />
+        <antd.Select
+          size="small"
+          value={sortMode}
+          onChange={(v: "recent" | "name") => setSortMode(v)}
+          style={{ width: 96, flexShrink: 0, fontSize: 12 }}
+          options={[
+            { value: "recent", label: tr("最近活动") },
+            { value: "name", label: tr("名称") },
+          ]}
         />
       </div>
       {inviteEl}
