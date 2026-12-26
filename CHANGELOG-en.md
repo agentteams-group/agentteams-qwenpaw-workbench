@@ -1,3 +1,7 @@
+## 0.5.2-beta9.575 (2026-12-26): Task inspection "execution input (read-only)" panel — sources + token estimate (chars/4) assembled from spec/summary/deliverables/deps/history
+
+- Read-only first step: no execution changes, no exclude/pin yet; data comes only from the current task detail. Baseline 9.574.
+
 ## 0.5.2-beta9.574 (2026-12-26): approval detail by id — detail modal shows decision/expiry and full fields (backend already has `GET /approvals/{id}`; falls back to the list item on fetch failure)
 
 - Approval detail: fetch the full record by `approval_id` when opening, showing decision, decider, decision source, expiry and decision time; falls back to the list item on fetch failure. Baseline 9.573.

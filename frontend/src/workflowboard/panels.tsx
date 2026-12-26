@@ -533,6 +533,42 @@ export function TaskInspectionDrawer(props: {
               </span>
             </div>
           ) : null}
+          {detail ? (
+            <div style={{ marginTop: 8 }}>
+              <div style={{ color: t.textSecondary, fontSize: 11, marginBottom: 5 }}>
+                {tr("本次执行输入（只读）")}
+              </div>
+              {(() => {
+                const rows: Array<{ label: string; value: string }> = [];
+                if (specText) rows.push({ label: tr("任务说明"), value: specText });
+                if (summaryText) rows.push({ label: tr("摘要"), value: summaryText });
+                if (deliverables.length > 0)
+                  rows.push({ label: tr("交付物"), value: deliverables.join("、") });
+                if (depTitles.length > 0)
+                  rows.push({ label: tr("依赖任务"), value: depTitles.join("、") });
+                if (history.length > 0)
+                  rows.push({ label: tr("历史记录"), value: `${history.length} ${tr("条")}` });
+                const totalChars = rows.reduce((n, r) => n + r.value.length, 0);
+                const tokenEstimate = Math.ceil(totalChars / 4);
+                return (
+                  <div style={{ border: `1px solid ${t.border}`, borderRadius: 6, padding: 8, background: t.popoverBg }}>
+                    {rows.map((r) => (
+                      <div key={r.label} style={{ display: "flex", gap: 8, fontSize: 12, lineHeight: 1.5 }}>
+                        <span style={{ color: t.textSecondary, flexShrink: 0 }}>{r.label}：</span>
+                        <span style={{ overflowWrap: "anywhere" }}>{r.value}</span>
+                        <span style={{ marginLeft: "auto", color: t.textSecondary, flexShrink: 0 }}>
+                          {tr("约 {n} tokens", { n: Math.ceil(r.value.length / 4) })}
+                        </span>
+                      </div>
+                    ))}
+                    <div style={{ marginTop: 4, fontSize: 11, color: t.textSecondary }}>
+                      {tr("合计约 {n} tokens（估算，字符数/4）", { n: tokenEstimate })}
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          ) : null}
           {!detail ? (
             <div style={{ color: t.textSecondary, fontSize: 12 }}>
               {tr("无任务级明细——正源任务图有该任务，但 TaskMeta 未落盘（或 Matrix 降级轨无 tasks_detail）")}

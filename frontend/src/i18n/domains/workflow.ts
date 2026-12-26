@@ -1350,4 +1350,10 @@ export const workflowDict: Record<string, { en: string }> = {
   "任务组 → 房间 → 任务；悬停看概览，单击展开；": { en: "Task groups → rooms → tasks; hover for a quick overview, click to expand;" },
   "蓝色虚线箭头 = 任务依赖": { en: "Blue dashed arrow = task dependency" },
   "项目 → 任务组 → 房间 → 任务；悬停看概览，单击展开；双击项目进项目页、其他节点看详情；▸ 展开子拓扑；": { en: "Projects → task groups → rooms → tasks; hover for a quick overview, click to expand; double-click a project for its page, other nodes for details; ▸ expands the subgraph;" },
+  // ── 本次执行输入（9.575）──
+  "本次执行输入（只读）": { en: "Execution input (read-only)" },
+  "约 {n} tokens": { en: "About {n} tokens" },
+  "合计约 {n} tokens（估算，字符数/4）": { en: "Total about {n} tokens (estimate, chars/4)" },
+  "条": { en: "entries" },
+  "历史记录": { en: "History" },
 };
