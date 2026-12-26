@@ -438,6 +438,11 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
           allowClear
           value={searchQuery}
           onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) => setSearchQuery(e.target.value)}
+          onKeyDown={(e: ReactNS.KeyboardEvent<HTMLInputElement>) => {
+            if (e.key !== "Enter") return;
+            const first = visibleGroups[0]?.rooms[0];
+            if (first) onOpenRoom(first.room.room_id);
+          }}
           placeholder={tr("搜索房间")}
           style={{ fontSize: 12, flex: 1, minWidth: 0 }}
         />

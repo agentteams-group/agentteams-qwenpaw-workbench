@@ -1,3 +1,7 @@
+## 0.5.2-beta9.580 (2026-12-26): search-box Enter jump — Enter opens the first matching room (combines with the 9.573 search, 9.578 class filter and 9.579 unread-first sort)
+
+- Jump: Enter opens `visibleGroups[0].rooms[0]`; no-op when nothing matches. Baseline 9.579.
+
 ## 0.5.2-beta9.579 (2026-12-26): room-card "unread first" sort — sort dropdown gains unread-first (unread count desc, then most recent, then name)
 
 - Sort: combines with the 9.576 most-recent/name modes, 9.573 search, 9.578 class filter and 9.577 favorites. Baseline 9.578.
