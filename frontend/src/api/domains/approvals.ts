@@ -218,6 +218,17 @@ export async function fetchTaskApprovals(
   );
 }
 
+/** Fetch one TaskForge approval by id (unified approval detail). */
+export async function fetchApprovalById(
+  approvalId: string,
+): Promise<TaskApproval> {
+  return (await requestJson(
+    `/agentteams-proxy/controller/api/v1/approvals/${encodeURIComponent(
+      approvalId,
+    )}`,
+  )) as TaskApproval;
+}
+
 /** Approve or reject one TaskForge approval; version is sent via If-Match. */
 export async function decideTaskApproval(
   approvalId: string,

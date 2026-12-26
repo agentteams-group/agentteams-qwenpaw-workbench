@@ -1,7 +1,7 @@
 /** HomePage TaskForge approvals card (work.approvals; server ACL filters). */
 import { CheckIcon, CloseIcon, ShieldIcon } from "./icons";
 import type * as ReactNS from "react";
-import { type TaskApproval } from "../api";
+import { fetchApprovalById, type TaskApproval } from "../api";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
 import { ApprovalDetailModal } from "./ApprovalDetailModal";
@@ -22,6 +22,12 @@ function approvalBody(a: TaskApproval, tr: (k: string) => string): string {
   if (a.reason) lines.push(`${tr("原因")}: ${a.reason}`);
   if (a.comment) lines.push(`${tr("备注")}: ${a.comment}`);
   if (a.required_role) lines.push(`${tr("所需角色")}: ${a.required_role}`);
+  if (a.quorum) lines.push(`${tr("法定人数")}: ${a.quorum}`);
+  if (a.decision) lines.push(`${tr("决定")}: ${a.decision}`);
+  if (a.resolved_actor) lines.push(`${tr("决定人")}: ${a.resolved_actor}`);
+  if (a.resolved_via) lines.push(`${tr("决定来源")}: ${a.resolved_via}`);
+  if (a.expires_at) lines.push(`${tr("到期")}: ${a.expires_at}`);
+  if (a.decided_at) lines.push(`${tr("决定时间")}: ${a.decided_at}`);
   lines.push(`${tr("版本")}: ${a.version}`);
   return lines.join("\n");
 }
@@ -38,6 +44,16 @@ export function TaskApprovalsCard({
   const t = useThemeColors();
   const tr = useT();
   const [detail, setDetail] = React.useState<TaskApproval | null>(null);
+  const [detailFull, setDetailFull] = React.useState<TaskApproval | null>(null);
+  const openDetail = React.useCallback((item: TaskApproval) => {
+    setDetail(item);
+    setDetailFull(null);
+    void fetchApprovalById(item.approval_id)
+      .then((full) => setDetailFull(full))
+      .catch(() => {
+        /* Keep the list item; detail fetch is best-effort. */
+      });
+  }, []);
   const cardStyle: ReactNS.CSSProperties = {
     borderRadius: CARD_RADIUS,
     background: t.cardBg,
@@ -93,7 +109,7 @@ export function TaskApprovalsCard({
                 <span style={{ fontSize: 11, color: t.textSecondary, flex: 1, minWidth: 100, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={item.reason || ""}>
                   {item.reason || ""}
                 </span>
-                <antd.Button size="small" type="link" onClick={() => setDetail(item)}>
+                <antd.Button size="small" type="link" onClick={() => openDetail(item)}>
                   {tr("详情")}
                 </antd.Button>
                 <antd.Button size="small" type="primary" loading={busy === item.approval_id} onClick={() => void onAction("approve", item)}>
@@ -109,7 +125,7 @@ export function TaskApprovalsCard({
             <ApprovalDetailModal
               open={!!detail}
               title={detail.action}
-              body={approvalBody(detail, tr)}
+              body={approvalBody(detailFull ?? detail, tr)}
               severity="MEDIUM"
               sender={detail.requested_by}
               roomName={`${detail.subject_type}/${detail.subject_id}`}

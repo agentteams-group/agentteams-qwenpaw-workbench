@@ -255,4 +255,11 @@ export const teamDict: Record<string, { en: string }> = {
   // ── 房间卡搜索（9.573）──
   "搜索房间": { en: "Search rooms" },
   "没有匹配「{q}」的房间": { en: 'No rooms match "{q}"' },
+  // ── 审批详情（9.574）──
+  "法定人数": { en: "Quorum" },
+  "决定": { en: "Decision" },
+  "决定人": { en: "Decided by" },
+  "决定来源": { en: "Decision via" },
+  "到期": { en: "Expires" },
+  "决定时间": { en: "Decided at" },
 };

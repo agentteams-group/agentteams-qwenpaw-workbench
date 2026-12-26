@@ -1,3 +1,7 @@
+## 0.5.2-beta9.574 (2026-12-26): approval detail by id — detail modal shows decision/expiry and full fields (backend already has `GET /approvals/{id}`; falls back to the list item on fetch failure)
+
+- Approval detail: fetch the full record by `approval_id` when opening, showing decision, decider, decision source, expiry and decision time; falls back to the list item on fetch failure. Baseline 9.573.
+
 ## 0.5.2-beta9.573 (2026-12-26): room-card search — TeamRoomsPanel filters by room name / owning team (empty groups hidden; dedicated no-match empty state)
 
 - Room-card search: the no-project sidebar gains a search box filtering team-level room groups by room name or owning team (case-insensitive); a dedicated empty state shows when nothing matches; the invite section is unaffected by the search. Baseline 9.572.
