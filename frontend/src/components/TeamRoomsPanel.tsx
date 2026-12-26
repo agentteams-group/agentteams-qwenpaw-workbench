@@ -102,6 +102,7 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
   // 已归档任务房对话框（AgentTeams 1.3.1 /task-rooms/archived；归档后任务房
   // 从 Matrix sync 消失，这里找回/恢复/永久删除）。打开才拉取。
   const [archivedOpen, setArchivedOpen] = React.useState(false);
+  const [searchQuery, setSearchQuery] = React.useState("");
   // 语音导航（#425）：父级「打开已归档任务房」信号 → 打开对话框。
   React.useEffect(() => {
     if (archivedRoomsSignal && archivedRoomsSignal > 0) setArchivedOpen(true);
@@ -139,6 +140,21 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
     return out;
   }, [attributable]);
   const total = groups.reduce((n, g) => n + g.rooms.length, 0);
+  // 房间卡搜索（9.573）：按房间名/归属团队过滤，空组不渲染。
+  const searchNeedle = searchQuery.trim().toLowerCase();
+  const visibleGroups = React.useMemo(() => {
+    if (!searchNeedle) return groups;
+    return groups
+      .map((g) => ({
+        ...g,
+        rooms: g.rooms.filter(
+          (row) =>
+            (row.room.name || "").toLowerCase().includes(searchNeedle) ||
+            (row.teamName || "").toLowerCase().includes(searchNeedle),
+        ),
+      }))
+      .filter((g) => g.rooms.length > 0);
+  }, [groups, searchNeedle]);
   const unreadRoomCount = React.useMemo(
     () => attributable.filter((r) => (r.room.unread || 0) > 0).length,
     [attributable],
@@ -244,6 +260,18 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
       <div style={{ padding: 10, display: "flex", justifyContent: "center" }}>
         <antd.Spin size="small" />
       </div>
+    ) : searchNeedle && visibleGroups.length === 0 ? (
+      <div style={{ padding: "20px 12px", textAlign: "center" }}>
+        <antd.Empty
+          image={antd.Empty.PRESENTED_IMAGE_SIMPLE}
+          description={
+            <span style={{ fontSize: 12, color: t.textSecondary }}>
+              {tr("没有匹配「{q}」的房间", { q: searchQuery.trim() })}
+            </span>
+          }
+          style={{ margin: 0 }}
+        />
+      </div>
     ) : groups.length === 0 ? (
       <div style={{ padding: "20px 12px", textAlign: "center" }}>
         <antd.Empty
@@ -258,7 +286,7 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
       </div>
     ) : (
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "4px 6px 8px" }}>
-        {groups.map((g) => (
+        {visibleGroups.map((g) => (
           <div key={g.teamName} style={{ marginBottom: 8 }}>
             <div
               style={{
@@ -358,6 +386,16 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       {header}
+      <div style={{ flexShrink: 0, padding: "6px 6px 0" }}>
+        <antd.Input
+          size="small"
+          allowClear
+          value={searchQuery}
+          onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) => setSearchQuery(e.target.value)}
+          placeholder={tr("搜索房间")}
+          style={{ fontSize: 12 }}
+        />
+      </div>
       {inviteEl}
       {body}
       <div

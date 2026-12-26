@@ -1,3 +1,7 @@
+## 0.5.2-beta9.573 (2026-12-26): room-card search — TeamRoomsPanel filters by room name / owning team (empty groups hidden; dedicated no-match empty state)
+
+- Room-card search: the no-project sidebar gains a search box filtering team-level room groups by room name or owning team (case-insensitive); a dedicated empty state shows when nothing matches; the invite section is unaffected by the search. Baseline 9.572.
+
 ## 0.5.2-beta9.572 (2026-12-25): R3 project identity — service mints `project_uid`, task views carry `project_key`, room meta synced to `project_uid`
 
 - R3 project identity: the service mints `project_uid` (26-char ULID) on project create; task views carry `project_key` (`project_id` stays the canonical uid); the project room's `room.meta` is synced to `project_uid` / `project_key`. Base 9.571.

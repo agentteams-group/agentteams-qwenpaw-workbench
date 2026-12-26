@@ -252,4 +252,7 @@ export const teamDict: Record<string, { en: string }> = {
   "已隐藏 {n} 条未归属房间的邀请（来源未知，不在工作台展示）": {
     en: "{n} invite(s) from unattributed rooms hidden (source unknown; not shown in the workbench)",
   },
+  // ── 房间卡搜索（9.573）──
+  "搜索房间": { en: "Search rooms" },
+  "没有匹配「{q}」的房间": { en: 'No rooms match "{q}"' },
 };

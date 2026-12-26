@@ -1,3 +1,7 @@
+## 0.5.2-beta9.573（2026-12-26）：房间卡搜索 — TeamRoomsPanel 按房间名/归属团队过滤（空组不渲染；无匹配专属空态）
+
+- 房间卡搜索：未选择项目时左栏新增搜索框，按房间名或归属团队（不区分大小写）过滤团队级房间组；无匹配时显示专属空态；邀请区不受搜索影响。基线 9.572。
+
 ## 0.5.2-beta9.572（2026-12-25）：R3 项目身份 — 服务端铸造 `project_uid`、任务视图携带 `project_key`、房间 meta 同步到 `project_uid`
 
 - R3 项目身份：新建项目时由服务铸造 `project_uid`（26 字符 ULID）；任务视图携带 `project_key`（`project_id` 仍为规范 uid）；项目房间 `room.meta` 同步到 `project_uid` / `project_key`。基线 9.571。
