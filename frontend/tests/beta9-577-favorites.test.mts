@@ -13,7 +13,7 @@ const read = (rel: string) =>
 
 test("房间收藏：持久化与置顶组", () => {
   const panel = read("components/TeamRoomsPanel.tsx");
-  assert.match(panel, /import \{ FAV_KEY \} from "\.\/TeamOverviewShared"/);
+  assert.match(panel, /import \{ FAV_KEY, COLLAPSE_KEY \} from "\.\/TeamOverviewShared"/);
   assert.match(panel, /window\.localStorage\.getItem\(FAV_KEY\)/);
   assert.match(panel, /window\.localStorage\.setItem\(FAV_KEY, JSON\.stringify\(next\)\)/);
   assert.match(panel, /teamName: tr\("收藏"\)/);

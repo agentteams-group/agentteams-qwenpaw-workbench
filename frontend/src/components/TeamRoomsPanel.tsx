@@ -33,7 +33,7 @@ import {
 } from "../lib/roomAttribution";
 import { roomDisplayName } from "../lib/projectRooms";
 import { useRoomJoin } from "./useRoomJoin";
-import { FAV_KEY } from "./TeamOverviewShared";
+import { FAV_KEY, COLLAPSE_KEY } from "./TeamOverviewShared";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -109,7 +109,16 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
   // 类别筛选（9.578）：all / project / task / source / dm。
   const [classFilter, setClassFilter] = React.useState<"all" | "project" | "task" | "source" | "dm">("all");
   const [unreadOnly, setUnreadOnly] = React.useState(false);
-  const [collapsedGroups, setCollapsedGroups] = React.useState<ReadonlySet<string>>(new Set());
+  // 分组折叠（9.583）：本地持久化（COLLAPSE_KEY），默认展开。
+  const [collapsedGroups, setCollapsedGroups] = React.useState<ReadonlySet<string>>(() => {
+    try {
+      const raw = window.localStorage.getItem(COLLAPSE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : []);
+    } catch {
+      return new Set();
+    }
+  });
   // 语音导航（#425）：父级「打开已归档任务房」信号 → 打开对话框。
   React.useEffect(() => {
     if (archivedRoomsSignal && archivedRoomsSignal > 0) setArchivedOpen(true);
@@ -338,6 +347,7 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
                   const next = new Set(prev);
                   if (next.has(g.teamName)) next.delete(g.teamName);
                   else next.add(g.teamName);
+                  try { window.localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...next])); } catch { /* 忽略 */ }
                   return next;
                 })
               }

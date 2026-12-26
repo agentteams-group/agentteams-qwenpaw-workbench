@@ -13,7 +13,7 @@ const read = (rel: string) =>
 
 test("分组折叠：状态与头部切换", () => {
   const panel = read("components/TeamRoomsPanel.tsx");
-  assert.match(panel, /const \[collapsedGroups, setCollapsedGroups\] = React\.useState<ReadonlySet<string>>\(new Set\(\)\)/);
+  assert.match(panel, /const \[collapsedGroups, setCollapsedGroups\] = React\.useState<ReadonlySet<string>>\(\(\) => \{/);
   assert.match(panel, /const isCollapsed = collapsedGroups\.has\(g\.teamName\)/);
   assert.match(panel, /if \(next\.has\(g\.teamName\)\) next\.delete\(g\.teamName\);/);
   assert.match(panel, /else next\.add\(g\.teamName\);/);

@@ -11,6 +11,7 @@ const React = host.React;
 export const PRIMARY = "var(--app-accent, #FF7F16)"; // 品牌主色
 export const GREEN = "#52c41a"; // 状态绿（DM 标签）
 export const FAV_KEY = "agentteams-qwenpaw-workbench:favorites";
+export const COLLAPSE_KEY = "teamRoomsPanel.collapsedGroups";
 // 排序偏好
 // 客户端本地持久化（与收藏同一思路——Element 房间排序存客户端本地）。
 export const SORT_KEY = "agentteams-qwenpaw-workbench:room-sort";

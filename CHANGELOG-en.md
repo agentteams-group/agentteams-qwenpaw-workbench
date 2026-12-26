@@ -1,3 +1,7 @@
+## 0.5.2-beta9.584 (2026-12-26): persisted group collapse — collapse state stored in localStorage (COLLAPSE_KEY), surviving reloads
+
+- Persistence: same lazy-init + write-back pattern as the 9.577 favorites; expanded by default. Baseline 9.583.
+
 ## 0.5.2-beta9.583 (2026-12-26): room-card group collapse — click a team group header to collapse/expand (remembered per team, expanded by default)
 
 - Collapse: collapsed groups render no rooms; combines with search, class filter, sort and favorites. Baseline 9.582.
