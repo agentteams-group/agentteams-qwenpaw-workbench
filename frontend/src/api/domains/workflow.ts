@@ -1673,3 +1673,59 @@ export async function submitTaskReview(
   );
   invalidateTags(["workflow", "projects"]);
 }
+
+/** 工作流模板版本（T-59）：版本列表/结构差异/恢复草稿。
+ * 服务端端点经 controller 网关 /api/v1/templates/... 暴露。 */
+export interface TemplateVersionMeta {
+  version: number;
+  status: string;
+  published_at?: string;
+}
+
+export interface TemplateNodeChange {
+  node_key: string;
+  from: unknown;
+  to: unknown;
+}
+
+export interface TemplateDiff {
+  template_id: string;
+  from_version: number;
+  to_version: number;
+  nodes_added: unknown[];
+  nodes_removed: unknown[];
+  nodes_changed: TemplateNodeChange[];
+  edges_added: unknown[];
+  edges_removed: unknown[];
+  edges_changed: unknown[];
+}
+
+/** 模板版本列表（升序）。 */
+export async function fetchTemplateVersions(templateId: string): Promise<TemplateVersionMeta[]> {
+  const data = (await requestJson(
+    `/agentteams-proxy/controller/api/v1/templates/${encodeURIComponent(templateId)}/versions`,
+  )) as { versions?: TemplateVersionMeta[] };
+  return data.versions || [];
+}
+
+/** 结构差异：from 版本 → against 版本。 */
+export async function fetchTemplateDiff(
+  templateId: string,
+  from: number,
+  against: number,
+): Promise<TemplateDiff> {
+  return (await requestJson(
+    `/agentteams-proxy/controller/api/v1/templates/${encodeURIComponent(templateId)}/versions/${from}/diff?against=${against}`,
+  )) as TemplateDiff;
+}
+
+/** 把旧版本定义恢复为新草稿版本（与当前相同则 changed=false）。 */
+export async function restoreTemplateDraft(
+  templateId: string,
+  version: number,
+): Promise<{ template_id: string; version: number; changed: boolean }> {
+  return (await requestJson(
+    `/agentteams-proxy/controller/api/v1/templates/${encodeURIComponent(templateId)}/versions/${version}/restore-draft`,
+    { method: "POST" },
+  )) as { template_id: string; version: number; changed: boolean };
+}

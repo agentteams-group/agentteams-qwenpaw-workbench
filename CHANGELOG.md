@@ -1,3 +1,7 @@
+## 0.5.2-beta9.587（2026-12-26）：模板版本 API — `fetchTemplateVersions` / `fetchTemplateDiff` / `restoreTemplateDraft`（T-59 前端接线）
+
+- API：走 controller 网关 `/api/v1/templates/{tid}/versions`、`/versions/{v}/diff?against=`、`/versions/{v}/restore-draft`。基线 9.586。
+
 ## 0.5.2-beta9.586（2026-12-26）：Home 产物换源 — `fetchArtifacts` 优先全局 registry（`GET /api/v1/artifacts`），不可达降级 Matrix 扫描
 
 - 换源：registry 行映射为 `Artifact`（artifact_id→event_id、object_key→url、name→filename）；Matrix 扫描保留为降级。基线 9.585。

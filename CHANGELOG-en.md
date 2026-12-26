@@ -1,3 +1,7 @@
+## 0.5.2-beta9.587 (2026-12-26): template version APIs — `fetchTemplateVersions` / `fetchTemplateDiff` / `restoreTemplateDraft` (T-59 frontend wiring)
+
+- API: controller gateway `/api/v1/templates/{tid}/versions`, `/versions/{v}/diff?against=`, `/versions/{v}/restore-draft`. Baseline 9.586.
+
 ## 0.5.2-beta9.586 (2026-12-26): Home artifact registry switch — `fetchArtifacts` prefers the global registry (`GET /api/v1/artifacts`), falling back to the Matrix scan
 
 - Switch: registry rows map to `Artifact` (artifact_id→event_id, object_key→url, name→filename); Matrix scan kept as fallback. Baseline 9.585.
