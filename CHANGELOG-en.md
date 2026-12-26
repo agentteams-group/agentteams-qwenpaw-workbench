@@ -1,3 +1,7 @@
+## 0.5.2-beta9.583 (2026-12-26): room-card group collapse — click a team group header to collapse/expand (remembered per team, expanded by default)
+
+- Collapse: collapsed groups render no rooms; combines with search, class filter, sort and favorites. Baseline 9.582.
+
 ## 0.5.2-beta9.582 (2026-12-26): workflow template version display — project workflow panel header shows the template version (template_id/template_version passthrough)
 
 - Display: `WorkflowEvent.templateId/templateVersion` populated by `mapProjectWorkflow` from the service read response; absent when unbound. Baseline 9.581.

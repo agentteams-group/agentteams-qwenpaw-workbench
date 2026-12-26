@@ -109,6 +109,7 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
   // 类别筛选（9.578）：all / project / task / source / dm。
   const [classFilter, setClassFilter] = React.useState<"all" | "project" | "task" | "source" | "dm">("all");
   const [unreadOnly, setUnreadOnly] = React.useState(false);
+  const [collapsedGroups, setCollapsedGroups] = React.useState<ReadonlySet<string>>(new Set());
   // 语音导航（#425）：父级「打开已归档任务房」信号 → 打开对话框。
   React.useEffect(() => {
     if (archivedRoomsSignal && archivedRoomsSignal > 0) setArchivedOpen(true);
@@ -327,16 +328,31 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
       </div>
     ) : (
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "4px 6px 8px" }}>
-        {visibleGroups.map((g) => (
+        {visibleGroups.map((g) => {
+          const isCollapsed = collapsedGroups.has(g.teamName);
+          return (
           <div key={g.teamName} style={{ marginBottom: 8 }}>
             <div
+              onClick={() =>
+                setCollapsedGroups((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(g.teamName)) next.delete(g.teamName);
+                  else next.add(g.teamName);
+                  return next;
+                })
+              }
               style={{
                 display: "flex",
                 alignItems: "center",
                 gap: 4,
                 padding: "4px 6px 4px",
+                cursor: "pointer",
+                userSelect: "none",
               }}
             >
+              <span style={{ fontSize: 10, color: t.textSecondary, flexShrink: 0 }}>
+                {isCollapsed ? "▸" : "▾"}
+              </span>
               <span style={{ fontSize: 11, fontWeight: 700, color: t.textSecondary }}>
                 {tr("团队：{team}", { team: g.teamName })}
               </span>
@@ -344,7 +360,8 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
                 ({g.rooms.length})
               </span>
             </div>
-            {g.rooms.map((row) => {
+            {!isCollapsed &&
+            g.rooms.map((row) => {
               const joinErr = join.errors[row.room.room_id];
               const displayName = roomDisplayName(row.className, row.room.name) || row.room.name;
               return (
@@ -429,7 +446,8 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
               );
             })}
           </div>
-        ))}
+          );
+        })}
       </div>
     );
 

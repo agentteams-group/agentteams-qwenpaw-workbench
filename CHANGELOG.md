@@ -1,3 +1,7 @@
+## 0.5.2-beta9.583（2026-12-26）：房间卡分组折叠 — 团队组头部点击折叠/展开（按团队记忆，默认展开）
+
+- 折叠：折叠时不渲染组内房间；与搜索/筛选/排序/收藏组合。基线 9.582。
+
 ## 0.5.2-beta9.582（2026-12-26）：工作流模板版本前端展示 — 项目工作流面板头部显示模板版本（`template_id`/`template_version` 透传）
 
 - 展示：`WorkflowEvent.templateId/templateVersion` 由 `mapProjectWorkflow` 从 service 读响应填充；未绑模板缺省。基线 9.581。
