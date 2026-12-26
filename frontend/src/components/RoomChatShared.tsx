@@ -1,3 +1,4 @@
+import { parseApprovalCommands } from "../lib/approvalEvent.ts";
 import {
   type RoomMessage,
   type TeamMember,
@@ -18,7 +19,27 @@ export const EMPTY_REPLIES: RoomMessage[] = [];
 // ── UI 常量（与 WorkbenchPage 视觉一致）──────────────────────────────
 export const PRIMARY = "var(--app-accent, #FF7F16)"; // 品牌主色
 
-/** 纯触屏设备（无 hover 能力）：hover 操作条改 tap 切换（T5）。
+/** Stable sender tones for group rooms; same MXID always gets the same tone.
+ *  White initials on these mid-dark colors stay readable in light/dark themes. */
+const SENDER_TONES = [
+  "#1677ff",
+  "#722ed1",
+  "#13c2c2",
+  "#c41d7f",
+  "#d46b08",
+  "#2f54eb",
+  "#389e0d",
+  "#cf1322",
+];
+export function senderToneColor(mxid: string): string {
+  let hash = 0;
+  for (let i = 0; i < mxid.length; i += 1) {
+    hash = (hash * 31 + mxid.charCodeAt(i)) >>> 0;
+  }
+  return SENDER_TONES[hash % SENDER_TONES.length];
+}
+
+/** 纯触屏设备（无 hover 能力）：hover 操作条改 tap 切换。
  * 模块级一次求值——设备指针类型在会话内不变。 */
 export const TOUCH_ONLY =
   typeof window !== "undefined" &&
@@ -143,14 +164,7 @@ export function wantsDateSeparator(prev: RoomMessage | null, cur: RoomMessage): 
 export function parseApproval(
   body: string,
 ): { approveCmd: string; denyCmd: string } | null {
-  if (body.includes("🛡️") && body.includes("Approval Required")) {
-    return { approveCmd: "/approval approve", denyCmd: "/approval deny" };
-  }
-  if (body.includes("⏳") && body.includes("Waiting for approval")) {
-    // 旧版语义：/approve 批准，任意其他消息=拒绝（发「拒绝」最明确）。
-    return { approveCmd: "/approve", denyCmd: "拒绝" };
-  }
-  return null;
+  return parseApprovalCommands(body);
 }
 
 /** loop 状态语义相等（引用稳定化用）——

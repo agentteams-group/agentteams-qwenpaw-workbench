@@ -3,6 +3,13 @@
 export const settingsDict: Record<string, { en: string }> = {
   // ── 第五批：WorkbenchPage 提示 / 设置 / 自检 ──
   "导出失败": { en: "Export failed" },
+  "扫码填入 {url}": { en: "Scan to open {url}" },
+  "App 扫码填入地址": { en: "Scan in the App to fill the address" },
+  "网络配置指南": { en: "Network guide" },
+  "局域网": { en: "LAN" },
+  "公网访问": { en: "Public access" },
+  "当前证书未覆盖 {ip}。请重新自签。": { en: "The current certificate does not cover {ip}. Re-generate it." },
+  "当前证书未覆盖 {ip}。请上传包含该 IP 的证书。": { en: "The current certificate does not cover {ip}. Upload a certificate that includes this IP." },
   "诊断包导出失败": { en: "Failed to export diagnostics" },
   "先填写 Matrix 账号和密码": { en: "Fill in Matrix username and password first" },
   "当前": { en: "Active" },
@@ -328,6 +335,11 @@ export const settingsDict: Record<string, { en: string }> = {
   "入口 IP（如 192.168.1.10）": { en: "Entry IP (e.g. 192.168.1.10)" },
   "入口 LAN HTTPS 证书": { en: "Entry LAN HTTPS certificate" },
   "入口 LAN HTTPS 证书已应用": { en: "Entry LAN HTTPS certificate applied" },
+  "下载根证书": { en: "Download root certificate" },
+  "核对根证书指纹": { en: "Verify root certificate fingerprint" },
+  "仅在可信设备上安装；请先与部署主机核对指纹，信任根证书会影响设备上的其他连接。": {
+    en: "Install only on trusted devices; compare this fingerprint with the deployment host first — trusting the root certificate affects other connections on the device.",
+  },
   "入口管理员与 HTTPS": { en: "Entry administrator & HTTPS" },
   "应用证书": { en: "Apply certificate" },
   "当前密码": { en: "Current password" },
@@ -364,4 +376,11 @@ export const settingsDict: Record<string, { en: string }> = {
   "请选择头像图片": { en: "Choose an avatar image" },
   "选择图片": { en: "Choose image" },
   "选择头像图片": { en: "Choose avatar image" },
+  "修改我的密码": { en: "Change my password" },
+  "当前账号自助改密；成功后旧会话失效，当前入口账号会自动用新密码重新登录。": { en: "Change the current account password. Existing sessions are revoked; the local entry account signs in again with the new password." },
+  "当前入口账号已同步新密码并重新登录": { en: "The local entry account synced the new password and signed in again" },
+  "本地入口账号不是当前账号，未更新本地密码": { en: "The local entry account is not the current account; its local password was not updated" },
+  "密码已修改": { en: "Password changed" },
+  "密码已修改（{note}）": { en: "Password changed ({note})" },
+
 };

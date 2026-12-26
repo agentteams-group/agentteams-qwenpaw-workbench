@@ -36,8 +36,10 @@ export default function CrdHumanForm({
         styles={{ body: { padding: 10 } }}
       >
         <div style={{ display: "grid", gap: 8 }}>
+          <style>{".wb-l2-limit { height: 30px !important; } .wb-l2-limit input { text-align: center !important; height: 30px !important; line-height: 30px !important; padding-top: 0 !important; padding-bottom: 0 !important; box-sizing: border-box; }"}</style>
           <antd.Input
             size="small"
+            aria-label={tr("账号名（Matrix localpart，如 alice）")}
             placeholder={tr("账号名（Matrix localpart，如 alice）")}
             value={hForm.name}
             onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) =>
@@ -46,6 +48,7 @@ export default function CrdHumanForm({
           />
           <antd.Input
             size="small"
+            aria-label={tr("显示名（如 张三）")}
             placeholder={tr("显示名（如 张三）")}
             value={hForm.displayName}
             onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) =>
@@ -54,6 +57,7 @@ export default function CrdHumanForm({
           />
           <antd.Input
             size="small"
+            aria-label={tr("邮箱（可选）")}
             placeholder={tr("邮箱（可选）")}
             value={hForm.email}
             onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) =>
@@ -64,6 +68,7 @@ export default function CrdHumanForm({
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <antd.Select
               size="small"
+              aria-label={tr("权限级别")}
               style={{ flex: 1, minWidth: 0 }}
               value={hForm.permissionLevel}
               onChange={(v: number) =>
@@ -79,6 +84,7 @@ export default function CrdHumanForm({
           </div>
           <antd.Select
             size="small"
+            aria-label={tr("可访问团队（可选）")}
             mode="multiple"
             allowClear
             style={{ width: "100%" }}
@@ -91,6 +97,7 @@ export default function CrdHumanForm({
           />
           <antd.Select
             size="small"
+            aria-label={tr("可访问 Worker（可选）")}
             mode="multiple"
             allowClear
             style={{ width: "100%" }}
@@ -101,8 +108,42 @@ export default function CrdHumanForm({
             }
             options={workerNames.map((n) => ({ value: n, label: n }))}
           />
+          {hForm.permissionLevel === 2 ? (
+            <div style={{ display: "grid", gap: 6, padding: "6px 8px", border: "1px solid #f0f0f0", borderRadius: 6 }}>
+              <div style={{ fontSize: 12, fontWeight: 600 }}>{tr("L2 创建权限（L1 控制）")}</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <antd.Checkbox
+                  checked={hForm.canCreateTeams}
+                  onChange={(e: { target: { checked: boolean } }) => setHForm({ ...hForm, canCreateTeams: e.target.checked })}
+                >{tr("可新建团队")}</antd.Checkbox>
+                <antd.InputNumber
+                  size="small" min={0} style={{ flex: 1, minWidth: 80 }}
+                  className="wb-l2-limit"
+                  aria-label={tr("可新建团队上限（0=不限）")}
+                  value={hForm.maxTeams}
+                  onChange={(v: number | string | null) => setHForm({ ...hForm, maxTeams: Number(v) || 0 })}
+                  placeholder={tr("上限（0=不限）")}
+                />
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <antd.Checkbox
+                  checked={hForm.canCreateWorkers}
+                  onChange={(e: { target: { checked: boolean } }) => setHForm({ ...hForm, canCreateWorkers: e.target.checked })}
+                >{tr("可新建 Worker")}</antd.Checkbox>
+                <antd.InputNumber
+                  size="small" min={0} style={{ flex: 1, minWidth: 80 }}
+                  className="wb-l2-limit"
+                  aria-label={tr("可新建 Worker 上限（0=不限）")}
+                  value={hForm.maxWorkers}
+                  onChange={(v: number | string | null) => setHForm({ ...hForm, maxWorkers: Number(v) || 0 })}
+                  placeholder={tr("上限（0=不限）")}
+                />
+              </div>
+            </div>
+          ) : null}
           <antd.Input
             size="small"
+            aria-label={tr("备注（可选）")}
             placeholder={tr("备注（可选）")}
             value={hForm.note}
             onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) => setHForm({ ...hForm, note: e.target.value })}

@@ -11,6 +11,8 @@ import {
 } from "./icons";
 import { useSettingsTabCore } from "./SettingsTabCore";
 import ProfileAvatarEditor from "./ProfileAvatarEditor";
+import { entryTlsCovered, entryTlsQrUrl, literalIP, rootCertificateInfo } from "../lib/entryTls";
+import { qrGeometry } from "../lib/qrSvg";
 import {
   AddrAuthEditor,
   ConnRow,
@@ -134,6 +136,16 @@ export function SettingsTabView(props: {
     adminPwError,
     adminPwOk,
     doChangeAdminPassword,
+    myPwCur,
+    setMyPwCur,
+    myPwNew,
+    setMyPwNew,
+    myPwNew2,
+    setMyPwNew2,
+    myPwBusy,
+    myPwError,
+    myPwOk,
+    doChangeMyPassword,
     entryTlsInfo,
     tlsIp,
     setTlsIp,
@@ -1012,6 +1024,75 @@ export function SettingsTabView(props: {
                     fp: (entryTlsInfo?.fingerprint || "").slice(0, 16) || "-",
                   })}
                 </div>
+                {(() => {
+                  const target = literalIP(tlsIp);
+                  if (!target || entryTlsCovered(entryTlsInfo, target)) return null;
+                  return (
+                    <div style={{ fontSize: 12, color: "#faad14", lineHeight: 1.7 }}>
+                      {tr(
+                        entryTlsInfo?.generated
+                          ? "当前证书未覆盖 {ip}。请重新自签。"
+                          : "当前证书未覆盖 {ip}。请上传包含该 IP 的证书。",
+                        { ip: target },
+                      )}
+                    </div>
+                  );
+                })()}
+                {(() => {
+                  const rootCert = rootCertificateInfo(
+                    entryTlsInfo,
+                    typeof window !== "undefined" && window.isSecureContext,
+                  );
+                  if (!rootCert) return null;
+                  return (
+                    <div style={{ fontSize: 12, color: t.textSecondary, lineHeight: 1.7 }}>
+                      {rootCert.downloadHref ? (
+                        <a
+                          download="AgentTeams-Root-CA.crt"
+                          href={rootCert.downloadHref}
+                        >
+                          {tr("下载根证书")}
+                        </a>
+                      ) : null}
+                      <details style={{ marginTop: 4 }}>
+                        <summary style={{ cursor: "pointer" }}>
+                          {tr("核对根证书指纹")}
+                        </summary>
+                        <div style={{ wordBreak: "break-all" }}>
+                          SHA-256 {rootCert.fingerprint}
+                        </div>
+                        <div>
+                          {tr("仅在可信设备上安装；请先与部署主机核对指纹，信任根证书会影响设备上的其他连接。")}
+                        </div>
+                      </details>
+                    </div>
+                  );
+                })()}
+                {(() => {
+                  const url = entryTlsQrUrl(entryTlsInfo);
+                  const qr = url ? qrGeometry(url) : null;
+                  if (!url || !qr) return null;
+                  const quiet = 4;
+                  const size = qr.count + quiet * 2;
+                  return (
+                    <figure style={{ margin: 0, display: "inline-flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+                      <svg
+                        role="img"
+                        aria-label={tr("扫码填入 {url}", { url })}
+                        width={120}
+                        height={120}
+                        viewBox={`${-quiet} ${-quiet} ${size} ${size}`}
+                        shapeRendering="crispEdges"
+                      >
+                        <rect x={-quiet} y={-quiet} width={size} height={size} fill="#fff" />
+                        <path d={qr.path} fill="#000" />
+                      </svg>
+                      <figcaption style={{ fontSize: 11, color: t.textSecondary }}>
+                        {tr("App 扫码填入地址")}
+                      </figcaption>
+                    </figure>
+                  );
+                })()}
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <antd.Input
                     placeholder={tr("入口 IP（如 192.168.1.10）")}
@@ -1056,9 +1137,90 @@ export function SettingsTabView(props: {
                 )}
               </>
             )}
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", fontSize: 12, color: t.textSecondary }}>
+              <span>{tr("网络配置指南")}</span>
+              {[
+                ["lan", "局域网"],
+                ["tunnel", "公网访问"],
+                ["kubernetes", "Kubernetes"],
+              ].map(([id, label]) => (
+                <a
+                  key={id}
+                  href={`https://agentteams.cloud/docs/network/#${id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: "var(--app-accent, #FF7F16)" }}
+                >
+                  {tr(label)}
+                </a>
+              ))}
+            </div>
           </div>
         </div>
       )}
+      {controllerAuth?.name &&
+      !(adminPwInfo && adminPwInfo.username === controllerAuth.name) ? (
+        <div
+          style={{
+            gridColumn: "1 / -1",
+            ...cardBox,
+            display: "grid",
+            gap: 12,
+          }}
+        >
+          <div style={{ fontWeight: 700 }}>{tr("修改我的密码")}</div>
+          <div style={{ fontSize: 12, color: t.textSecondary, lineHeight: 1.6 }}>
+            {tr(
+              "当前账号自助改密；成功后旧会话失效，当前入口账号会自动用新密码重新登录。",
+            )}
+          </div>
+          {myPwError ? (
+            <div style={{ fontSize: 12, color: t.mode === "dark" ? "#ff7875" : "#cf1322", background: "rgba(245,34,45,0.08)", padding: "6px 10px", borderRadius: 6 }}>
+              {myPwError}
+            </div>
+          ) : null}
+          {myPwOk ? (
+            <div style={{ fontSize: 12, color: t.mode === "dark" ? "#95de64" : "#389e0d", background: "rgba(82,196,26,0.08)", padding: "6px 10px", borderRadius: 6 }}>
+              {myPwOk}
+            </div>
+          ) : null}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))", gap: 8 }}>
+            <antd.Input.Password
+              placeholder={tr("当前密码")}
+              aria-label={tr("当前密码")}
+              value={myPwCur}
+              onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) =>
+                setMyPwCur(e.target.value)
+              }
+            />
+            <antd.Input.Password
+              placeholder={tr("新密码（8–128 位）")}
+              aria-label={tr("新密码")}
+              value={myPwNew}
+              onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) =>
+                setMyPwNew(e.target.value)
+              }
+            />
+            <antd.Input.Password
+              placeholder={tr("确认新密码")}
+              aria-label={tr("确认新密码")}
+              value={myPwNew2}
+              onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) =>
+                setMyPwNew2(e.target.value)
+              }
+            />
+          </div>
+          <div>
+            <antd.Button
+              type="primary"
+              loading={myPwBusy}
+              onClick={() => void doChangeMyPassword()}
+            >
+              {tr("修改我的密码")}
+            </antd.Button>
+          </div>
+        </div>
+      ) : null}
       {/* 旧多地址/凭据配置收进「高级 / 兼容配置」——默认收起。
  老用户仍可在这里维护旧字段（含 Controller token、Higress Console、
  SGLang、地址模式、Matrix 手工登录）；字段与保存逻辑完全保留。 */}
@@ -1203,7 +1365,7 @@ export function SettingsTabView(props: {
         <>
         <div>
           <div style={{ fontWeight: 600, marginBottom: 4 }}>
-            Matrix 地址（必填至少一个）
+            {tr("Matrix 地址（必填至少一个）")}
             <EffectiveBadge url={config?.effective?.matrix} label={tr("当前")} />
           </div>
           <antd.Input
@@ -1234,7 +1396,7 @@ export function SettingsTabView(props: {
         </div>
         <div>
           <div style={{ fontWeight: 600, marginBottom: 4 }}>
-            {tr("Controller 地址（L1/CRD 管理/Worker/Team 状态依赖；不填仅房间侧功能）")}
+            {tr("Controller 地址（L1 管理 / Worker / Team 状态依赖；不填仅房间侧功能）")}
             <EffectiveBadge url={config?.effective?.controller} label={tr("当前")} />
           </div>
           <antd.Input
@@ -1631,6 +1793,17 @@ export function SettingsTabView(props: {
             {tr("「Matrix 登录」= AgentTeams 消息系统账号（与上方 Matrix 地址同一账号）；权限等级由 Controller 的 /api/v1/me 自动识别，与 QwenPaw 页面自身的登录是两回事，不冲突。")}
           </div>
           {ctlMode === "token" ? (
+            /* 旧版 1.2.6 兼容：管理员 token 输入归入折叠区（默认收起）——
+  单 matrix 形态默认零 token 输入，L2 会话恒用自己的 Matrix token
+  （preferred_controller_token 身份化），此 token 只供 L1/legacy 会话。 */
+            <antd.Collapse
+              size="small"
+              defaultActiveKey={[]}
+              items={[
+                {
+                  key: "legacy126",
+                  label: tr("旧版 Controller 1.2.6 兼容——管理员 token（粘贴 / env 注入）"),
+                  children: (
             <div style={{ display: "grid", gap: 14 }}>
               {/* （14.17 「Higress 的认证和 controller
  token 认证应该分开吧」）：两块凭据拆成视觉上独立的两块——
@@ -1713,6 +1886,10 @@ export function SettingsTabView(props: {
                 </div>
               ) : null}
             </div>
+                  ),
+                },
+              ]}
+            />
           ) : (
             <div
               style={{
@@ -1867,7 +2044,7 @@ export function SettingsTabView(props: {
                   }}
                 >
                   <span>
-                    {tr("L1 账号/密码验证通过 = 已持有网关 Console 会话（模型下拉的 alias 可用）。但 Worker 运行配置的 L1 字段（并发限流/上下文管理/shell 组等）与 CRD 管理还需要 Controller 管理员 token——另一套凭证，密码不替代 token。")}
+                    {tr("L1 账号/密码验证通过 = 已持有网关 Console 会话（模型下拉的 alias 可用）。但 Worker 运行配置的 L1 字段（并发限流/上下文管理/shell 组等）与团队/人员管理还需要 Controller 管理员 token——另一套凭证，密码不替代 token。")}
                   </span>
                   <span>
                     {tr("获取（在部署宿主机执行后复制，切到上方「旧版 Controller / 备用管理员 token」模式粘进 token 字段）：")}
@@ -1961,8 +2138,8 @@ export function SettingsTabView(props: {
               checked={sglangEnabled}
               aria-label={tr("集群负载（可选模块）")}
               onChange={setSglangEnabled}
-              checkedChildren="开启"
-              unCheckedChildren="关闭"
+              checkedChildren={tr("开启")}
+              unCheckedChildren={tr("关闭")}
             />
           </div>
           {/* SGLang 双地址（内网/外网）——与 Matrix/Controller 同款：

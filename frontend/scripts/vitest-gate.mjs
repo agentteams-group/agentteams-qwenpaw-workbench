@@ -16,6 +16,7 @@
  * - 宿主 shim（window.QwenPaw.host）由各测试文件自行按需在模块顶层/
  *   beforeAll 前设置；
  * - 资源 import（.svg/.webp）按 dataurl 内联（与 Vite `?inline` 语义一致）；
+ *   `.md?raw`（如 WorkbenchPage 嵌入 CHANGELOG）按 text loader 返回原文；
  * - import.meta.url 统一指向测试源文件（而不是 os.tmpdir 下的 bundle），
  *   使 dirname(fileURLToPath(import.meta.url)) 仍能定位 tests/ 与 src/；
  * - 默认 CJS 打包（react-dom/server 等 CJS 依赖可直接 require 内置模块）；
@@ -30,9 +31,23 @@
  * - 单文件运行超时（默认 120s，QC_VITEST_FILE_TIMEOUT_MS 可调）→ 记 FAIL
  *   并继续下一个文件，不让一个挂起用例拖死整个门；
  * - 打包产物落 os.tmpdir，不进仓库。
+ *
+ * 2026-11-28 全量首跑 @ beta9.55 tip（64 文件）权威状态 = 48 文件全绿 +
+ * 2 文件部分（m2-modules 15/16、process-bar-ux 0/9）+ 14 文件 = 已声明
+ * 门局限类（0 源码缺陷，全部环境问题，需宿主真实 vitest 通道覆盖）：
+ * - import.meta.url 在 cjs bundle 下 = undefined（8 文件模块初始化即崩：
+ *   cluster-meta-card / codingcli-bridge / manage-checkpoint-card /
+ *   manage-session-dot / mf-workbench / skills-download / speech-input +
+ *   chat-room-isolation 运行时；m2-modules 的 i18n bonus 断言同因）；
+ * - vi.mock UNSUPPORTED（3 文件：ckpt-fallback / cluster-meta-api /
+ *   runtime-handoff）；
+ * - top-level await 在 cjs 输出不支持（3 文件打包失败：files-ux-r2 /
+ *   files-v3-4-fcols / module-update-picker）；
+ * - jsdom 缺失（process-bar-ux = document.createElement，本门最小集
+ *   本就不含，见上方 DEFAULT_FILES 注释）。
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -41,17 +56,36 @@ import { wantsJsdomEnvironment } from "./vitest-jsdom-env.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FRONTEND_DIR = path.resolve(__dirname, "..");
-const SHIM = path.join(FRONTEND_DIR, "node_modules", "vitest", "index.js");
+const SHIM_PKG_DIR = path.join(FRONTEND_DIR, "node_modules", "vitest");
+const SHIM_SRC = path.join(__dirname, "vitest-shim.js");
+// 自愈物化：node_modules/vitest 是 untracked 占位，npm ci（按 lock 重建）会抹掉；
+// 权威源 = scripts/vitest-shim.js（tracked），缺失时按 runner 契约物化回占位。
+if (!existsSync(path.join(SHIM_PKG_DIR, "index.js"))) {
+  mkdirSync(SHIM_PKG_DIR, { recursive: true });
+  copyFileSync(SHIM_SRC, path.join(SHIM_PKG_DIR, "index.js"));
+  writeFileSync(
+    path.join(SHIM_PKG_DIR, "package.json"),
+    JSON.stringify({ name: "vitest", version: "0.0.0-local-shim", private: true, main: "index.js" }, null, 2) + "\n"
+  );
+}
+const SHIM = path.join(SHIM_PKG_DIR, "index.js");
 const RUNNER = path.join(__dirname, "vitest-shim-runner.mjs");
 const FILE_TIMEOUT_MS = Number(process.env.QC_VITEST_FILE_TIMEOUT_MS) || 120_000;
 
 const DEFAULT_FILES = [
   "tests/chat-inline-worker-runs.vitest.test.ts",
+  "tests/chat-catchup.vitest.test.ts",
+  "tests/chat-messages-shape.vitest.test.ts",
   "tests/chat-replace-aggregate.vitest.test.ts",
   "tests/chat-render2.vitest.test.ts",
   "tests/chat-run-blocks.vitest.test.ts",
   "tests/chat-think-fold.vitest.test.ts",
   "tests/chat-thread-panel.vitest.test.ts",
+  // beta9 线默认门保留项（rebase 到 beta2 时旧分支的这 3 项曾被 -X ours 丢掉，
+  // 这里与 beta2 的 29 项取并集，恢复旧分支默认门覆盖）。
+  "tests/chat-progress-edit.vitest.test.ts",
+  "tests/worker-activity.vitest.test.ts",
+  "tests/task-handoff-retry.vitest.test.ts",
   // beta2 dashboard #434/#436：房间用量面板 + 头像预设画廊静态渲染。
   "tests/dash1-ui.vitest.test.ts",
   // beta2 消息格式切片：#423 附件 caption/报告、#432 image_album、
@@ -109,7 +143,13 @@ const DEFAULT_FILES = [
 const files = process.argv.slice(2).length > 0 ? process.argv.slice(2) : DEFAULT_FILES;
 const tmp = mkdtempSync(path.join(os.tmpdir(), "vitest-gate-"));
 
-const ASSET_LOADERS = { ".svg": "dataurl", ".webp": "dataurl" };
+// 资产 loader：
+// - .svg/.webp 按 dataurl 内联（与 Vite `?inline` 语义一致）；
+// - .md 按 text 返回原文（`?raw` 导入，2026-11-28 门缺口：chat-room-isolation
+//   + mf-workbench esbuild 打包失败 = No loader configured；单元测试只断言
+//   逻辑面，资产内容无需二进制保真）。esbuild 会忽略 query 后缀按扩展名选
+//   loader，因此 `CHANGELOG.md?raw` 命中这里。
+const ASSET_LOADERS = { ".md": "text", ".svg": "dataurl", ".webp": "dataurl" };
 // ESM 回退产物里 CJS 依赖（react-dom/server 等）仍会 require 内置模块
 // （如 "stream"）：createRequire 指向 bundle 自身即可，同时补齐 __dirname。
 const ESM_BANNER = [

@@ -1,9 +1,11 @@
-import { BellIcon, CheckIcon, RefreshIcon, MailIcon, ShieldIcon, WarnIcon, MessageIcon, MonitorIcon, TrashIcon, CloseIcon } from "./icons";
+import { BellIcon, CheckIcon, RefreshIcon, ShieldIcon, WarnIcon, MessageIcon, MonitorIcon, TrashIcon, CloseIcon } from "./icons";
 import type * as ReactNS from "react";
 
 import {
   deleteInboxEvent,
+  cleanupInboxEvents,
   fetchInboxEvents,
+  fetchInboxEventsIncremental,
   fetchRoomApprovals,
   fetchRoomMentions,
   fetchTeamAttention,
@@ -20,22 +22,34 @@ import {
   type TeamAttentionRow,
 } from "../api";
 import { AttentionHistoryList } from "./AttentionPanel";
+import { InviteSection } from "./TeamOverviewInvite";
 import { senderShort } from "./MessageSearch";
 import { isTaskReviewAttention } from "../pending/parse";
 import { usePendingStore } from "../pending/store";
+import { PendingApprovalActions } from "./PendingApprovalActions";
 import type { PendingTally } from "../pending/tally";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
 import { useTabActive } from "../tabActivity";
 import { usePoller } from "../usePoller";
 import { useForceReload } from "../lib/useForceReload";
-import { formatChatTime, sevColor } from "../util";
+import { invalidateTags } from "../requestCache";
+import { formatChatTime, humanizeInboxBody, sevColor } from "../util";
+import { appendInboxPage, inboxCountsAfterDelete, inboxCountsAfterMarkRead, mergeInboxFirstPage } from "../lib/inboxPaging";
 
 const host = window.QwenPaw.host;
 const React = host.React;
 const antd = host.antd;
 
 const PRIMARY = "var(--app-accent, #FF7F16)";
+
+const activateOnKey = (e: ReactNS.KeyboardEvent<HTMLElement>) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.click();
+  }
+};
 
 /** 通知中心：宿主 /console/inbox 事件流聚合。
  * 与 OS 通知/MenuBar 铃铛同一事件源（useOsNotifyPoller 同款端点）。
@@ -49,12 +63,14 @@ function NotificationCenter(props: {
  * eventId 可选 → 跳房间并定位到该消息。 */
   onGotoRoom?: (roomId: string, eventId?: string) => void;
   refreshTick?: number;
-  /** ：待接受邀请（sync rooms.invite 段，
- * WorkbenchPage 已随 /teams/sync 持有）——此处只做入口卡，接受/拒绝
- * UI 留在团队概览（单一事实源，Tuwunel /join 修复不重复实现）。 */
+  /** 待接受邀请（sync rooms.invite 段，WorkbenchPage 已随 /teams/sync 持有）。
+   *  **只传有归属的邀请**（已归属项目房间 / 初始团队群）——未归属邀请由
+   *  父层 splitInvites 过滤，本组件不渲染（用户硬规则）。 */
   invites?: InviteRoom[];
-  /** 跳团队概览处理邀请（chat tab + 无激活房间 → 邀请区可见）。 */
-  onGotoInvites?: () => void;
+  /** 被过滤掉的未归属邀请条数（只披露数量，不展示房间名）。 */
+  hiddenInvitesCount?: number;
+  /** 邀请接受/拒绝后 force 重同步（接受的房间立即进入列表）。 */
+  onInviteSettled?: () => void;
   // ── 待处理子页签（10/26 原顶层「待决策」tab 并入通知页；
   // P0 人工介入闭环后由 attention 单源升级为三源统一待办池）──
   /** attention 聚合 payload（全局轮询源在 WorkbenchPageData；
@@ -75,6 +91,8 @@ function NotificationCenter(props: {
   tally?: PendingTally | null;
   /** pending 项「去项目」→ 工作流 tab 打开对应项目（interrupt 源）。 */
   onOpenProject?: (runId: string) => void;
+  /** Current Matrix user id (runtime structured approval actor). */
+  myUserId?: string;
 }) {
   const {
     onUnreadCount,
@@ -82,7 +100,8 @@ function NotificationCenter(props: {
     onGotoRoom,
     refreshTick,
     invites,
-    onGotoInvites,
+    hiddenInvitesCount,
+    onInviteSettled,
     attention,
     attentionSubTab,
     onAttentionSubTabChange,
@@ -90,6 +109,7 @@ function NotificationCenter(props: {
     onRefreshAttention,
     tally,
     onOpenProject,
+    myUserId,
   } = props;
   const t = useThemeColors();
   const tr = useT();
@@ -106,6 +126,10 @@ function NotificationCenter(props: {
   const [unreadOnly, setUnreadOnly] = React.useState(false);
   const [expandedId, setExpandedId] = React.useState<string | null>(null);
   const [marking, setMarking] = React.useState(false);
+  const [loadingMore, setLoadingMore] = React.useState(false);
+  const filterRef = React.useRef(unreadOnly);
+  /** 最新已见 created_at（秒）；增量轮询的 since 游标。 */
+  const newestRef = React.useRef(0);
   // 房间级 Worker Tool Guard 审批请求——
   // 与上面「宿主待审批」（本机 QwenPaw 原生队列）不同源：Worker 的受控
   // 工具调用在 Matrix 房间发「🛡️ Approval Required」，不带 @人类，
@@ -174,15 +198,30 @@ function NotificationCenter(props: {
   }, []);
 
   const load = React.useCallback(async (): Promise<boolean> => {
+    // 过滤切换（全部↔未读）与增量游标同轮：切换当轮不能拿旧 newest 去
+    // 合并/反推（filterChanged 会重置游标并替换首页）。
+    const filterChanged = filterRef.current !== unreadOnly;
+    filterRef.current = unreadOnly;
     let ok = true;
     try {
       const page = await fetchInboxEvents({
         limit: 50,
         unread_only: unreadOnly,
       });
-      setEvents(page.events || []);
+      const first = page.events || [];
+      const newest = first.reduce((max, ev) => Math.max(max, ev.created_at || 0), 0);
+      if (filterChanged) newestRef.current = newest;
+      else if (newest > newestRef.current) newestRef.current = newest;
+      setEvents((prev) =>
+        mergeInboxFirstPage(
+          prev,
+          first,
+          page.total,
+          filterChanged,
+        ),
+      );
       setUnread(page.unread_count ?? 0);
-      setTotal(page.total ?? (page.events || []).length);
+      setTotal(page.total ?? first.length);
       setError("");
       onUnreadCount?.(page.unread_count ?? 0);
     } catch (e) {
@@ -197,9 +236,67 @@ function NotificationCenter(props: {
     return ok;
   }, [unreadOnly, onUnreadCount, loadMentions, loadApprovals]);
 
-  // 手动刷新必穿透 30s inbox 缓存（["inbox"]）——统一走 useForceReload
-  //（loading 状态仅初始 true、刷新从不置位，本 hook 的 loading 接管按钮）。
-  const { reload, loading: reloadLoading } = useForceReload(load, ["inbox"]);
+  /** 30s 轮询的增量路径：已有游标时只拉新事件；首次/过滤变化/增量不可用、
+   * 或请求失败时回退全量 load（SSE 与手动刷新仍走全量）。 */
+  const loadIncremental = React.useCallback(async () => {
+    if (filterRef.current !== unreadOnly || newestRef.current <= 0) {
+      await load();
+      return;
+    }
+    try {
+      const page = await fetchInboxEventsIncremental(newestRef.current, unreadOnly);
+      if (!page.available) {
+        await load();
+        return;
+      }
+      const fresh = page.events || [];
+      if (fresh.length) {
+        setEvents((prev) => mergeInboxFirstPage(prev, fresh, page.total, false));
+        const newest = fresh.reduce(
+          (max, ev) => Math.max(max, ev.created_at || 0),
+          newestRef.current,
+        );
+        newestRef.current = newest;
+      }
+      setUnread(page.unread_count ?? 0);
+      setTotal(page.total ?? fresh.length);
+      setError("");
+      onUnreadCount?.(page.unread_count ?? 0);
+      setLoading(false);
+      void loadMentions(true);
+      void loadApprovals();
+    } catch {
+      await load();
+    }
+  }, [unreadOnly, onUnreadCount, load, loadMentions, loadApprovals]);
+
+  const loadMoreInbox = React.useCallback(async () => {
+    if (loadingMore || events.length >= total) return;
+    setLoadingMore(true);
+    try {
+      const page = await fetchInboxEvents({
+        limit: 50,
+        offset: events.length,
+        unread_only: unreadOnly,
+      });
+      setEvents((prev) => appendInboxPage(prev, page.events || []));
+      setUnread(page.unread_count ?? unread);
+      setTotal(page.total ?? total);
+      onUnreadCount?.(page.unread_count ?? unread);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loadingMore, events.length, total, unreadOnly, unread, onUnreadCount]);
+
+  // 手动刷新必穿透 inbox / room-mentions / room-approvals 缓存——统一走
+  // useForceReload（loading 状态仅初始 true、刷新从不置位，本 hook 的
+  // loading 接管按钮）。
+  const { reload, loading: reloadLoading } = useForceReload(load, [
+    "inbox",
+    "room-approvals",
+  ]);
 
   // 30s 轮询（含未读计数 → tab badge）。
   // 旧定时器 → usePoller（30s）。任务书条件写作
@@ -212,7 +309,7 @@ function NotificationCenter(props: {
   React.useEffect(() => {
     void load();
   }, [load]);
-  usePoller({ fn: load, intervalMs: 30000, active: inboxActive });
+  usePoller({ fn: loadIncremental, intervalMs: 30000, active: inboxActive });
 
   // SSE 事件触发（IM 式）：refreshTick 变化 → 刷新（不等轮询）。
   // 加 500ms 合并窗 + 可见性门——此前 5 类 SSE
@@ -223,6 +320,13 @@ function NotificationCenter(props: {
   const tickRef = React.useRef(refreshTick);
   const loadRef2 = React.useRef(load);
   loadRef2.current = load;
+  // SSE 是事件驱动主路：必须先失效相关缓存再 load，否则 inbox 30s /
+  // approvals 15s / mentions 30s 缓存会把“立即刷新”吞掉。tab 激活的
+  // pending 补刷走同一函数，避免两条路径一快一慢。
+  const refreshNow = React.useCallback(() => {
+    invalidateTags(["inbox", "room-approvals"]);
+    return loadRef2.current();
+  }, []);
   const activeRef = React.useRef(inboxActive);
   activeRef.current = inboxActive;
   const pendingTick = React.useRef(false);
@@ -236,10 +340,10 @@ function NotificationCenter(props: {
       sseDebounce.current = null;
       if (pendingTick.current && activeRef.current) {
         pendingTick.current = false;
-        void loadRef2.current();
+        void refreshNow();
       }
     }, 500);
-  }, [refreshTick, load]);
+  }, [refreshTick, refreshNow]);
   // tab 激活/回前台：pending 立即补刷（不等 500ms 窗尾）。
   React.useEffect(() => {
     if (!inboxActive || !pendingTick.current) return;
@@ -248,8 +352,8 @@ function NotificationCenter(props: {
       sseDebounce.current = null;
     }
     pendingTick.current = false;
-    void load();
-  }, [inboxActive, load]);
+    void refreshNow();
+  }, [inboxActive, refreshNow]);
   // 卸载清窗。
   React.useEffect(
     () => () => {
@@ -291,11 +395,15 @@ function NotificationCenter(props: {
     if (ev.read) return;
     try {
       await markInboxRead({ event_ids: [ev.id] });
+      const counts = inboxCountsAfterMarkRead(total, unread, ev, unreadOnly);
       setEvents((prev) =>
-        prev.map((e) => (e.id === ev.id ? { ...e, read: true } : e)),
+        unreadOnly
+          ? prev.filter((e) => e.id !== ev.id)
+          : prev.map((e) => (e.id === ev.id ? { ...e, read: true } : e)),
       );
-      setUnread((n) => Math.max(0, n - 1));
-      onUnreadCount?.(Math.max(0, unread - 1));
+      setUnread(counts.unread);
+      setTotal(counts.total);
+      onUnreadCount?.(counts.unread);
     } catch {
       /* 静默 */
     }
@@ -304,10 +412,56 @@ function NotificationCenter(props: {
   const removeOne = async (ev: InboxEvent) => {
     try {
       await deleteInboxEvent(ev.id);
+      const counts = inboxCountsAfterDelete(total, unread, ev);
       setEvents((prev) => prev.filter((e) => e.id !== ev.id));
+      setUnread(counts.unread);
+      setTotal(counts.total);
+      onUnreadCount?.(counts.unread);
     } catch {
       /* 静默 */
     }
+  };
+
+  /** D8（beta9.13）：清理陈旧宿主通知（>3 天）。阈值=3 天：实证存量
+   * 垃圾 = 2026-11-21 nav-e2e 残留 21 条（工具转录/协议消息裸显），
+   * 产生于装机前 2-3 天——7 天阈值下按钮对当前存量无效（点击=
+   * 「没有陈旧通知」= 半修复观感）；3 天 = 覆盖当前存量且仍属「陈旧」
+   * 语义（3 天未读宿主噪声）。写入侧已修复不再产新垃圾，存量批量
+   * 清理走既有单条 DELETE 端点（宿主无批量端点）。 */
+  const [staleCleaning, setStaleCleaning] = React.useState(false);
+  const cleanStale = async () => {
+    const cutoff = Date.now() / 1000 - 3 * 86400;
+    const stale = events.filter((e) => (e.created_at || 0) < cutoff);
+    if (stale.length === 0) {
+      antd.message.info(tr("没有陈旧通知（>3 天）"));
+      return;
+    }
+    setStaleCleaning(true);
+    let ok = 0;
+    let serverDone = false;
+    try {
+      const result = await cleanupInboxEvents(cutoff);
+      if (result.available) {
+        ok = result.deleted ?? 0;
+        serverDone = true;
+      }
+    } catch {
+      /* 旧 connector/宿主不支持下走逐条回退 */
+    }
+    if (!serverDone) {
+      for (const ev of stale) {
+        try {
+          await deleteInboxEvent(ev.id);
+          ok += 1;
+        } catch {
+          /* 单条失败继续 */
+        }
+      }
+    }
+    setEvents((prev) => prev.filter((e) => (e.created_at || 0) >= cutoff));
+    setStaleCleaning(false);
+    void load();
+    antd.message.success(tr("已清理 {n} 条陈旧通知", { n: ok }));
   };
 
   return (
@@ -333,6 +487,7 @@ function NotificationCenter(props: {
           onOpenAttentionItem={(item) => onOpenAttentionItem?.(item)}
           onOpenProject={onOpenProject}
           onGotoRoom={onGotoRoom}
+          myUserId={myUserId}
         />
       ) : (
         <>
@@ -347,6 +502,7 @@ function NotificationCenter(props: {
         <div style={{ flex: 1 }} />
         <antd.Segmented
           size="small"
+          aria-label={tr("通知筛选")}
           value={unreadOnly ? "unread" : "all"}
           onChange={(v: string | number) => setUnreadOnly(v === "unread")}
           options={[
@@ -370,7 +526,10 @@ function NotificationCenter(props: {
       {/* 待审批入口（跳首页审批卡；房间审批源=Worker Tool Guard 真实队列） */}
       {approvals.length > 0 && onGotoApprovals ? (
         <div
+          role="button"
+          tabIndex={0}
           onClick={onGotoApprovals}
+          onKeyDown={activateOnKey}
           style={{
  border: "1px solid color-mix(in srgb, var(--app-accent, #FF7F16) 40%, transparent)",
  background: "color-mix(in srgb, var(--app-accent, #FF7F16) 8%, transparent)",
@@ -396,58 +555,18 @@ function NotificationCenter(props: {
         <div style={{ color: "#ff4d4f", fontSize: 13, display: "flex", alignItems: "center", gap: 4 }}><WarnIcon size={12} /> {error}</div>
       ) : null}
 
-      {/* ：新邀请卡片 → 跳团队概览处理。
- OS toast/铃铛由后端 sync_watcher 写宿主收件箱（本区是面板内入口，
- 防 toast 漏看——「邀请有时候收不到，要去 Element 点」）。 */}
+      {/* 邀请区（只展示有归属的邀请：已归属项目房间 / 初始团队群）。
+       * 未归属邀请不渲染，只披露数量——用户硬规则「没有归属的邀请不得
+       * 出现」。接受/拒绝就地完成：HEAD 起项目页不再渲染团队级邀请，
+       * 旧「跳团队概览处理」入口会落空。 */}
       {invites && invites.length > 0 ? (
-        <div>
-          <div
-            style={{
-              fontSize: 13,
-              fontWeight: 700,
-              color: t.text,
-              marginBottom: 8,
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-            }}
-          >
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><MailIcon size={13} /> {tr("邀请（{n}）", { n: invites.length })}</span>
-            <span style={{ fontSize: 11, color: t.textSecondary, fontWeight: 400 }}>
-              {tr("新房间邀请 · 点击到团队概览接受/拒绝")}
-            </span>
-          </div>
-          <div style={{ display: "grid", gap: 6 }}>
-            {invites.map((inv) => (
-              <div
-                key={inv.room_id}
-                onClick={() => onGotoInvites?.()}
-                title={tr("点击处理邀请")}
-                style={{
-                  border: "1px solid color-mix(in srgb, var(--app-accent, #FF7F16) 40%, transparent)",
-                  borderRadius: 10,
-                  padding: "8px 12px",
-                  background: "color-mix(in srgb, var(--app-accent, #FF7F16) 8%, transparent)",
-                  cursor: "pointer",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                  <span style={{ fontWeight: 700, fontSize: 13, color: t.text, flex: "0 1 60%" }}>
-                    {inv.name}
-                  </span>
-                  <span style={{ color: t.textSecondary, fontSize: 11.5 }}>
-                    {tr("邀请人：")}
-                    {inv.inviter ? senderShort(inv.inviter) : "—"}
-                    {inv.inviter_ts ? ` · ${formatChatTime(inv.inviter_ts)}` : ""}
-                  </span>
-                  <span style={{ flex: 1 }} />
-                  <span style={{ color: PRIMARY, fontSize: 12, fontWeight: 600 }}>
-                    {tr("去处理")} ▸
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
+        <InviteSection invites={invites} onSettled={onInviteSettled} />
+      ) : null}
+      {hiddenInvitesCount && hiddenInvitesCount > 0 ? (
+        <div style={{ fontSize: 11, color: t.textSecondary, lineHeight: 1.5 }}>
+          {tr("已隐藏 {n} 条未归属房间的邀请（来源未知，不在工作台展示）", {
+            n: hiddenInvitesCount,
+          })}
         </div>
       ) : null}
 
@@ -525,7 +644,10 @@ function NotificationCenter(props: {
                     whiteSpace: "pre-wrap",
                   }}
                 >
-                  {a.body}
+                  {/* .275：审批卡正文走 humanizeInboxBody（审批模板 →
+                      紧凑单行；非模板形态原样）。此前裸 {a.body} =
+                      用户可见字面 ** 星号与 ``` 围栏。 */}
+                  {humanizeInboxBody(a.body)}
                 </div>
                 <div style={{ display: "flex", gap: 6, marginTop: 6, alignItems: "center" }}>
                   <antd.Button
@@ -592,7 +714,10 @@ function NotificationCenter(props: {
             {mentions.map((m, idx) => (
               <div
                 key={m.event_id || `${m.room_id}-${idx}`}
+                role="button"
+                tabIndex={0}
                 onClick={() => onGotoRoom?.(m.room_id, m.event_id)}
+                onKeyDown={activateOnKey}
                 title={tr("点击跳转对应消息")}
                 style={{
                   border: `1px solid ${t.border}`,
@@ -642,7 +767,7 @@ function NotificationCenter(props: {
                     whiteSpace: "pre-wrap",
                   }}
                 >
-                  {m.body}
+                  {humanizeInboxBody(m.body)}
                 </div>
               </div>
             ))}
@@ -667,6 +792,17 @@ function NotificationCenter(props: {
           <span style={{ fontSize: 11, color: t.textSecondary, fontWeight: 400 }}>
             {tr("本机 QwenPaw 事件 · 与团队房间通知不同源，多数无房间可跳")}
           </span>
+          <span style={{ flex: 1 }} />
+          <antd.Button
+            size="small"
+            type="text"
+            loading={staleCleaning}
+            onClick={() => void cleanStale()}
+            title={tr("删除 3 天前的宿主通知（含未读）")}
+            style={{ fontSize: 11, color: t.textSecondary }}
+          >
+            <TrashIcon size={12} style={{ verticalAlign: "-1px", marginRight: 3 }} /> {tr("清理陈旧（3 天）")}
+          </antd.Button>
         </div>
 
       {/* 事件列表 */}
@@ -717,6 +853,9 @@ function NotificationCenter(props: {
                   }
                   setExpandedId(isExpanded ? null : ev.id);
                 }}
+                role="button"
+                tabIndex={0}
+                onKeyDown={activateOnKey}
               >
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
                   <span
@@ -762,7 +901,10 @@ function NotificationCenter(props: {
                         {formatChatTime(ev.created_at)}
                       </span>
                     </div>
-                    {/* 15.14：展开=全文（无 clamp 类），收起=wb-clamp-2。 */}
+                    {/* 15.14：展开=全文（无 clamp 类），收起=wb-clamp-2。
+                    D8（beta9.13）：humanizeInboxBody 渲染层人性化——
+                    工具转录块 → 紧凑标记，裸 JSON → 人面字段提取
+                    （存量垃圾覆盖；写入侧已修复）。 */}
                     <div
                       className={isExpanded ? undefined : "wb-clamp-2"}
                       style={{
@@ -772,7 +914,7 @@ function NotificationCenter(props: {
                         whiteSpace: "pre-wrap",
                       }}
                     >
-                      {ev.body}
+                      {humanizeInboxBody(ev.body)}
                     </div>
                     <div
                       style={{
@@ -800,7 +942,12 @@ function NotificationCenter(props: {
                           style={{ fontSize: 11, padding: "0 4px" }}
                           onClick={(e: ReactNS.MouseEvent) => {
                             e.stopPropagation();
-                            onGotoRoom?.(String(ev.payload?.room_id));
+                            onGotoRoom?.(
+                              String(ev.payload?.room_id),
+                              typeof ev.payload?.event_id === "string"
+                                ? ev.payload.event_id
+                                : undefined,
+                            );
                           }}
                           title={tr("去房间")}
                         >
@@ -827,6 +974,27 @@ function NotificationCenter(props: {
           })}
         </div>
       )}
+      {events.length < total ? (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+          }}
+        >
+          <span style={{ fontSize: 11, color: t.textSecondary }}>
+            {tr("已加载 {n} / {m}", { n: events.length, m: total })}
+          </span>
+          <antd.Button
+            size="small"
+            loading={loadingMore}
+            onClick={() => void loadMoreInbox()}
+          >
+            {tr("加载更多")}
+          </antd.Button>
+        </div>
+      ) : null}
       </div>
         </>
       )}
@@ -881,12 +1049,14 @@ function PendingPanel({
   onOpenAttentionItem,
   onOpenProject,
   onGotoRoom,
+  myUserId,
 }: {
   attention: AttentionPayload | null;
   onRefresh: () => void;
   onOpenAttentionItem?: (item: AttentionItem) => void;
   onOpenProject?: (runId: string) => void;
   onGotoRoom?: (roomId: string, eventId?: string) => void;
+  myUserId?: string;
 }) {
   const t = useThemeColors();
   const tr = useT();
@@ -978,6 +1148,7 @@ function PendingPanel({
         <span style={{ fontSize: 12, color: t.textSecondary }}>{tr("团队视角")}</span>
         <antd.Select
           size="small"
+          aria-label={tr("团队视角")}
           style={{ minWidth: 140 }}
           value={scopeTeam}
           onChange={(v: string) => setScopeTeam(v)}
@@ -990,6 +1161,7 @@ function PendingPanel({
         {scopeTeam ? (
           <antd.Segmented
             size="small"
+            aria-label={tr("待处理状态")}
             value={teamStatus}
             onChange={(v: string | number) => setTeamStatus(v as TeamStatus)}
             options={[
@@ -1165,6 +1337,7 @@ function PendingPanel({
             const taskReview = isTaskReviewAttention(p);
             const title =
               p.question ||
+              p.toolName ||
               (isAttention ? p.taskId : p.projectId || p.taskId) ||
               tr("待处理项");
             return (
@@ -1240,6 +1413,7 @@ function PendingPanel({
                       {tr("去项目")}
                     </antd.Button>
                   ) : null}
+                  <PendingApprovalActions item={p} myUserId={myUserId} />
                   {p.roomId && onGotoRoom ? (
                     <antd.Button
                       size="small"

@@ -26,6 +26,9 @@ import {
   getDirectExecution,
   getGroupExecutions,
   groupControl,
+  groupMediaSteerTargets,
+  groupReplyMediaTarget,
+  implicitGroupSteerTargets,
   groupSteerTargets,
   groupStopTarget,
 } from "../lib/executionControl";
@@ -41,6 +44,7 @@ import {
   MessageIcon,
 } from "./icons";
 import { useStickToBottom } from "./useStickToBottom";
+import { newMessagesAfterTail } from "../lib/chatNewMessages";
 import {
   MSG_WINDOW_LIMIT,
   CARD_RADIUS,
@@ -60,12 +64,14 @@ import {
 } from "../pending/parse";
 import { selectCompanionIds } from "../pending/tally";
 import { notifyPending } from "../pending/notify";
+import { applyRuntimeApprovalEvent } from "../pending/runtimeApproval";
 import type { PendingItem } from "../pending/types";
 import {
   buildHitlTimelineState,
   type HitlTimelineEvent,
 } from "../lib/runtimeHitl";
 import { secureReceipts } from "../lib/secureInput";
+import type { DraftAttachment } from "./RoomChatDraftAttachments";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -87,6 +93,8 @@ export function useRoomChatCore(props: RoomChatProps) {
     secureInputEnabled,
     onSendEdit,
     onRedact,
+    onRetryFailed,
+    onRemoveFailed,
     onReact,
     onDm,
     onBack,
@@ -108,6 +116,7 @@ export function useRoomChatCore(props: RoomChatProps) {
     workerBadge,
     sessionState,
     workerMxids,
+    taskRoom,
     workerSessionByMxid,
     onOpenProject,
     onWorkflowIntervened,
@@ -167,6 +176,9 @@ export function useRoomChatCore(props: RoomChatProps) {
   }, [room?.name]);
   const [fileRefs, setFileRefs] = React.useState<FileRef[]>([]);
   const [refPickerOpen, setRefPickerOpen] = React.useState(false);
+  const [draftAttachments, setDraftAttachments] = React.useState<DraftAttachment[]>([]);
+  const draftAttachmentSeq = React.useRef(0);
+  const sendInFlight = React.useRef(false);
   // 编辑模式（Element 同款——banner「正在编辑此消息」+
   // 输入框预填原文；发送=m.replace 替换，Esc/✕ 取消）。
   const [editing, setEditing] = React.useState<{
@@ -174,6 +186,22 @@ export function useRoomChatCore(props: RoomChatProps) {
     sender: string;
     body: string;
   } | null>(null);
+  const addDraftAttachments = React.useCallback((files: File[]) => {
+    if (!files.length || editing || !onSendFiles || !canSend || sendInFlight.current) return;
+    setDraftAttachments((prev) => [
+      ...prev,
+      ...files.map((file) => ({
+        id: `draft-${Date.now()}-${++draftAttachmentSeq.current}`,
+        file,
+      })),
+    ]);
+  }, [editing, onSendFiles, canSend]);
+  const removeDraftAttachment = React.useCallback((id: string) => {
+    setDraftAttachments((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+  React.useEffect(() => {
+    if (editing) setDraftAttachments([]);
+  }, [editing]);
   // 重命名（Element 同款）+ 权限诊断。
   const [renameOpen, setRenameOpen] = React.useState(false);
   const [renameValue, setRenameValue] = React.useState("");
@@ -215,7 +243,14 @@ export function useRoomChatCore(props: RoomChatProps) {
   // 成员详情卡：选中成员的 MXID，null=关闭。
   const [detailMxid, setDetailMxid] = React.useState<string | null>(null);
   // 工具消息过滤开关（🔧 read_file 之类；默认折叠显示一行，可完全隐藏）。
-  const [hideTools, setHideTools] = React.useState(false);
+  // 手机默认隐藏工具调用，避免 20+ 思考/工具行吞掉消息区；⋯ 菜单可恢复。
+  const [hideTools, setHideTools] = React.useState(() => {
+    try {
+      return window.innerWidth <= 600;
+    } catch {
+      return false;
+    }
+  });
   // 打开的线程：activeThread = 线程面板/抽屉中展示的 root event_id
   // （Element ThreadView 同款：宽屏右侧固定面板，窄屏 antd.Drawer 弹出）。
   // 状态记忆：thread + 面板宽度持久化，重开插件恢复上次展开的话题。
@@ -309,7 +344,7 @@ export function useRoomChatCore(props: RoomChatProps) {
   // 覆盖层，不关会「浮在别的 tab 之上」；宽屏内联面板隐藏于非激活 tab
   // 无副作用，但统一关闭更干净（重开 chat tab 点消息可再开，thread 仍在
   // localStorage，重开插件宽屏侧栏可恢复）。
-  const chatTabActive1514 = useTabActive("chat");
+  const chatTabActive1514 = useTabActive("projects");
   React.useEffect(() => {
     if (chatTabActive1514) return;
     if (activeThread) setActiveThread(null);
@@ -558,6 +593,7 @@ export function useRoomChatCore(props: RoomChatProps) {
       `[data-event-id="${eventId}"]`,
     );
     if (!el) return;
+    stick.releaseFollowing();
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     el.setAttribute("data-jump-target", "1");
     el.style.transition = "background 0.4s";
@@ -591,7 +627,7 @@ export function useRoomChatCore(props: RoomChatProps) {
         antd.message.warning(tr("未找到该消息的上下文——可手动加载更早消息后重试"));
       }
     },
-    [jumpToMessage, onLoadOriginal, tr],
+    [stick, jumpToMessage, onLoadOriginal, tr],
   );
 
   // 跨房间搜索跳转：jumpToEventId 变化后轮询定位——切房时消息列表
@@ -658,6 +694,7 @@ export function useRoomChatCore(props: RoomChatProps) {
   React.useEffect(() => {
     setFileRefs([]);
     setRefPickerOpen(false);
+    setDraftAttachments([]);
   }, [room?.room_id]);
 
   // AT 1.3.0 执行控制：1:1 直聊（com.agentteams.control）与群聊
@@ -681,81 +718,164 @@ export function useRoomChatCore(props: RoomChatProps) {
     () => getGroupExecutions(messages, user_id || null, executionAgentIds),
     [messages, user_id, executionAgentIds],
   );
+  const singleExecutionRoom =
+    Boolean(taskRoom) || workerMxids?.size === 1;
 
   const handleSend = React.useCallback(async () => {
     const text = draft.trim();
-    // #87：纯引用消息（无文本）也可发——空文本 + 无引用才拦截。
-    if (!text && fileRefs.length === 0) return;
+    const attachments = draftAttachments;
+    // #87：纯引用/纯附件也可发——文本、引用、附件都空才拦截。
+    if (!text && fileRefs.length === 0 && attachments.length === 0) return;
+    if (sendInFlight.current) return;
+    const hasMessage = !!text || fileRefs.length > 0;
+    const sendMessage = onSend;
+    const sendFiles = onSendFiles;
+    if (hasMessage && !sendMessage) return;
+    if (attachments.length > 0 && !sendFiles) return;
     // 编辑模式优先（发送=m.replace 替换，不走新消息链）。
     if (editing) {
       if (!onSendEdit) return;
-      const target = editing;
+      sendInFlight.current = true;
       try {
-        await onSendEdit(target.event_id, text);
-        setDraft("");
+        await onSendEdit(editing.event_id, text);
+        setDraft((prev) => (prev.trim() === text ? "" : prev));
         setEditing(null);
       } catch {
         /* 编辑失败保留草稿和编辑态 */
+      } finally {
+        sendInFlight.current = false;
       }
       return;
     }
-    if (!onSend) return;
-    const replying = replyTo;
-    const refs = fileRefs.length ? fileRefs : undefined;
-    // steer：/ 开头 = 普通命令/斜杠命令，不抢占执行；1:1 房间优先直控；
-    // 群聊仅在 @ 到可 steer 的活跃 Agent（或房间只有唯一 Agent）时附带。
-    let controlExtra: Record<string, unknown> | undefined;
-    if (text && !text.startsWith("/")) {
-      if (directExecution && directExecutionActive(directExecution)) {
-        controlExtra = {
-          [CONTROL_KEY]: executionControl(directExecution, "steer"),
-        };
-      } else if (groupExecutions.size > 0 && room) {
-        const mentions = detectMentions(text, room.members);
-        const singleTarget =
-          !mentions.length && workerMxids?.size === 1
-            ? Array.from(groupExecutions.keys())
-            : [];
-        const targets = groupSteerTargets(
-          groupExecutions,
-          mentions.length ? mentions : singleTarget,
+    sendInFlight.current = true;
+    try {
+      if (attachments.length > 0 && sendFiles) {
+        let mediaExtra:
+          | Record<string, unknown>
+          | (() => Record<string, unknown> | undefined)
+          | undefined;
+        if (directExecution && directExecutionActive(directExecution)) {
+          if (directExecution.steerMedia) {
+            mediaExtra = {
+              [CONTROL_KEY]: executionControl(directExecution, "steer"),
+            };
+          }
+        } else if (groupExecutions.size > 0 && room) {
+          let targets;
+          if (replyTo) {
+            const replyTarget = groupReplyMediaTarget(
+              groupExecutions,
+              messages,
+              replyTo,
+            );
+            targets = replyTarget ? [replyTarget] : undefined;
+          } else {
+            const implicit = implicitGroupSteerTargets(
+              groupExecutions,
+              [],
+              singleExecutionRoom,
+            );
+            if (implicit.length) {
+              targets = groupMediaSteerTargets(groupExecutions, implicit);
+            }
+          }
+          if (targets) {
+            mediaExtra = () => ({
+              [GROUP_CONTROL_EVENT]: groupControl("steer", targets),
+            });
+          }
+        }
+        let result;
+        try {
+          result = await sendFiles(
+            attachments.map((item) => item.file),
+            mediaExtra,
+          );
+        } catch {
+          return;
+        }
+        if (result === false) return;
+        const sentFiles =
+          result && typeof result === "object"
+            ? result.sentFiles
+            : attachments.map((item) => item.file);
+        const sentSet = new Set(sentFiles);
+        setDraftAttachments((prev) =>
+          prev.filter((item) => !sentSet.has(item.file)),
         );
-        if (targets) {
+      }
+      if (!hasMessage) {
+        setReplyTo(null);
+        setReadTs(Date.now());
+        stick.pinToBottom();
+        return;
+      }
+      if (!sendMessage) return;
+      const replying = replyTo;
+      const refs = fileRefs.length ? fileRefs : undefined;
+      // steer：/ 开头 = 普通命令/斜杠命令，不抢占执行；1:1 房间优先直控；
+      // 群聊仅在 @ 到可 steer 的活跃 Agent（或房间只有唯一 Agent）时附带。
+      let controlExtra: Record<string, unknown> | undefined;
+      if (text && !text.startsWith("/")) {
+        if (directExecution && directExecutionActive(directExecution)) {
           controlExtra = {
-            [GROUP_CONTROL_EVENT]: groupControl("steer", targets),
+            [CONTROL_KEY]: executionControl(directExecution, "steer"),
           };
+        } else if (groupExecutions.size > 0 && room) {
+          const mentions = detectMentions(text, room.members);
+          const singleTarget = implicitGroupSteerTargets(
+            groupExecutions,
+            mentions,
+            singleExecutionRoom,
+          );
+          const targets = groupSteerTargets(
+            groupExecutions,
+            mentions.length ? mentions : singleTarget,
+          );
+          if (targets) {
+            controlExtra = {
+              [GROUP_CONTROL_EVENT]: groupControl("steer", targets),
+            };
+          }
         }
       }
-    }
-    try {
-      await onSend(
-        text,
-        replying || undefined,
-        undefined,
-        refs,
-        controlExtra,
-      );
-      setDraft("");
-      setReplyTo(null);
-      setFileRefs([]);
-      // 自己发的消息不算"新消息"——未读线随发送下移。
-      setReadTs(Date.now());
-      // 滚动到底部（instant；其后 DOM 增高的收敛由 stick hook 跟随）。
-      stick.pinToBottom();
-    } catch {
-      /* {tr("发送失败")}保留草稿与已选引用 */
+      try {
+        await sendMessage(
+          text,
+          replying || undefined,
+          undefined,
+          refs,
+          controlExtra,
+        );
+        setDraft((prev) => (prev.trim() === text ? "" : prev));
+        setReplyTo(null);
+        setFileRefs([]);
+        // 自己发的消息不算"新消息"——未读线随发送下移。
+        setReadTs(Date.now());
+        // 滚动到底部（instant；其后 DOM 增高的收敛由 stick hook 跟随）。
+        stick.pinToBottom();
+      } catch {
+        /* {tr("发送失败")}保留草稿与已选引用 */
+      }
+    } finally {
+      sendInFlight.current = false;
     }
   }, [
     draft,
     fileRefs,
+    draftAttachments,
     onSend,
+    onSendFiles,
     onSendEdit,
     replyTo,
     editing,
     directExecution,
     groupExecutions,
     room,
+    messages,
     workerMxids,
+    taskRoom,
+    singleExecutionRoom,
   ]);
 
   // 停止当前执行：body 仅作人类可读回执；真正控制走 content 的
@@ -1008,20 +1128,36 @@ export function useRoomChatCore(props: RoomChatProps) {
         }
         continue;
       }
-      if (myId && m.sender !== myId && (m.mentions || []).includes(myId)) {
-        const pitem: PendingItem = {
-          id: `${roomId}:${m.event_id}:mention`,
-          source: "room_message",
-          kind: "mention",
-          roomId,
-          eventId: m.event_id,
-          sender: m.sender || undefined,
-          createdAt: m.origin_server_ts || Date.now(),
-          raw: (m.body || "").slice(0, 500),
-        };
-        store.upsert(pitem);
-        notifyPending(pitem);
-      }
+      // @我 的全局待办由 WorkbenchPage 按未读房间统一生成（一房一条）；
+      // 这里不再按活动房间的时间线逐消息写入，否则未打开房间会缺项、
+      // 打开后又会多行，与顶栏“rooms @you”口径不一致。
+    }
+  }, [messages, room?.room_id, user_id]);
+
+  // 结构化运行时工具审批 → 全局待处理池（活动房间路径）。时间线里可能
+  // 同时有 pending 请求和终态事件：按时间顺序 upsert/resolve，同一 id
+  // 重复处理幂等；不保存 parameters，pending store 只留摘要。
+  React.useEffect(() => {
+    const roomId = room?.room_id;
+    if (!roomId) return;
+    const store = pendingRef.current;
+    const ordered = [...messages].sort(
+      (a, b) => (a.origin_server_ts || 0) - (b.origin_server_ts || 0),
+    );
+    for (const m of ordered) {
+      const approval = m.runtimeApproval;
+      if (!approval || !m.event_id) continue;
+      if (user_id && m.sender === user_id) continue;
+      applyRuntimeApprovalEvent(
+        store,
+        roomId,
+        m.event_id,
+        m.sender || "",
+        m.origin_server_ts || 0,
+        approval,
+        Date.now(),
+        notifyPending,
+      );
     }
   }, [messages, room?.room_id, user_id]);
 
@@ -1032,11 +1168,25 @@ export function useRoomChatCore(props: RoomChatProps) {
   const lastMsgIdRef = React.useRef("");
   React.useEffect(() => {
     const lastId = messages[messages.length - 1]?.event_id || "";
-    const grew = lastId !== "" && lastId !== lastMsgIdRef.current;
+    const prevTailId = lastMsgIdRef.current;
+    const grew = lastId !== "" && lastId !== prevTailId;
     lastMsgIdRef.current = lastId;
     if (!grew) return;
     const last = messages[messages.length - 1];
-    stick.onNewMessages(!!user_id && !!last && last.sender === user_id);
+    const appended = newMessagesAfterTail(messages, prevTailId);
+    if (appended.length > 0) {
+      // A poll/batch can append several messages. Count each visible non-self
+      // message; execution progress-only frames are data plane (controls), not
+      // chat content, so they must not inflate the unread badge.
+      for (const m of appended) {
+        if (m.progressOnly) continue;
+        stick.onNewMessages(!!user_id && m.sender === user_id);
+      }
+    } else if (!last?.progressOnly) {
+      // Old tail disappeared (server replaced the loaded window): stay
+      // conservative and process the tail once.
+      stick.onNewMessages(!!user_id && !!last && last.sender === user_id);
+    }
   }, [messages, user_id, stick.onNewMessages]);
 
   // 数据推进即解锁——messages 引用变化（前插/轮询追加）
@@ -1087,13 +1237,19 @@ export function useRoomChatCore(props: RoomChatProps) {
     return memberWorkerNames?.[mxid];
   }, [workerMxids, memberWorkerNames]);
   const [roomLoop, setRoomLoop] = React.useState<WorkerLoopStatus | null>(null);
- // 旧定时器 → usePoller（15s——任务书 E 表规范值；
+ // 旧定时器 → usePoller（15s——表规范值；
   // 原码实况 10000，按任务书实施并已在报告列明）。换房时清陈旧 chip +
   // 立即拉；roomSeqRef 防旧房迟到响应（原码 dead flag 语义）。
   const roomId = room?.room_id;
   const roomSeqRef = React.useRef(0);
+  // 会话级 loop 状态的能力/退避门：非 qwenpaw runtime 返回 400（runtime-config
+  // 仅支持 qwenpaw）、旧 runtime 无该路由返回 404 → 本室内不再查询；连续 3 次
+  // 5xx/网络失败也暂停查询。换房/换 Worker（effect 重跑）时重新探测——避免对
+  // 不支持该能力的部署持续打印失败请求。
+  const loopPollOffRef = React.useRef(false);
+  const loopFailRef = React.useRef(0);
   const roomTick = React.useCallback(() => {
-    if (!roomWorkerName || !roomId) return;
+    if (!roomWorkerName || !roomId || loopPollOffRef.current) return;
     const seq = roomSeqRef.current;
     const sid = `matrix:${roomId}`;
     void fetchWorkerLoopStatusBySession(roomWorkerName, sid)
@@ -1104,15 +1260,30 @@ export function useRoomChatCore(props: RoomChatProps) {
  // 值未变 → 复用旧引用——
         // 15s 轮询每次拿**新对象**，直接 setRoomLoop 每 15s 击穿一次
         // RoomChat memo；state+mode 语义相等则保留 prev。
+        loopFailRef.current = 0;
         setRoomLoop((prev) => (sameLoopStatus(prev, next) ? prev : next));
       })
-      .catch(() => {
-        if (roomSeqRef.current === seq) setRoomLoop(null);
+      .catch((err: unknown) => {
+        if (roomSeqRef.current !== seq) return;
+        setRoomLoop(null);
+        const msg = err instanceof Error ? err.message : "";
+        // 400 = runtime 不支持（runtime-config 仅 qwenpaw）= 能力信号，本室立即停；
+        // 404 = 端点/会话尚未建立（旧 controller 无端点、1:1 房 session 未建），
+        // 与 5xx/网络同走失败计数（连续 3 次 ≈45s 才停），避免首次 tick 404 后
+        // 用户发起 loop 也永远不显示 chip。
+        if (/HTTP 400/.test(msg)) {
+          loopPollOffRef.current = true;
+          return;
+        }
+        loopFailRef.current += 1;
+        if (loopFailRef.current >= 3) loopPollOffRef.current = true;
       });
   }, [roomWorkerName, roomId]);
   // 换房 → 清陈旧 chip + 立即拉（原码 effect 重跑时的 tick()）。
   React.useEffect(() => {
     roomSeqRef.current += 1;
+    loopPollOffRef.current = false;
+    loopFailRef.current = 0;
     setRoomLoop(null);
     void roomTick();
   }, [roomWorkerName, roomId, roomTick]);
@@ -1121,7 +1292,7 @@ export function useRoomChatCore(props: RoomChatProps) {
     intervalMs: 15000,
  // 布尔快照（非 chat 互切不重渲）。
     active:
-      useTabActive("chat") && !!roomWorkerName && !!roomId,
+      useTabActive("projects") && !!roomWorkerName && !!roomId,
   });
 
   if (!room) {
@@ -1475,8 +1646,14 @@ export function useRoomChatCore(props: RoomChatProps) {
       {headerPrefix}
       {onBack ? (
         // 返回钮放大适配触屏（size large≈40px 触区，替代 small 24px 难点）。
-        <antd.Button size="large" onClick={onBack} aria-label={tr("返回")} style={{ flexShrink: 0 }}>
-          ← 返回
+        <antd.Button
+          size="large"
+          onClick={onBack}
+          aria-label={tr("返回")}
+          title={tr("返回")}
+          style={{ flexShrink: 0 }}
+        >
+          <span aria-hidden>←</span>
         </antd.Button>
       ) : null}
       <div style={{ flex: 1, minWidth: 0, overflow: "hidden", display: "flex", alignItems: "center" }}>
@@ -1486,9 +1663,13 @@ export function useRoomChatCore(props: RoomChatProps) {
             margin: 0,
             fontSize: 14,
             lineHeight: 1.2,
-            // 群名自动换行（竖屏不截断——长群名完整显示多行，短群名单行）。
+            // 长房间名最多两行；再多会挤压消息/输入区。
             whiteSpace: "normal",
             wordBreak: "break-word",
+            display: "-webkit-box",
+            WebkitBoxOrient: "vertical",
+            WebkitLineClamp: 2,
+            overflow: "hidden",
           }}
         >
           {room.name}
@@ -1550,6 +1731,8 @@ export function useRoomChatCore(props: RoomChatProps) {
     hitlState,
     onSendEdit,
     onRedact,
+    onRetryFailed,
+    onRemoveFailed,
     onReact,
     onDm,
     onBack,
@@ -1581,6 +1764,9 @@ export function useRoomChatCore(props: RoomChatProps) {
     setDraft,
     fileRefs,
     setFileRefs,
+    draftAttachments,
+    addDraftAttachments,
+    removeDraftAttachment,
     refPickerOpen,
     setRefPickerOpen,
     editing,

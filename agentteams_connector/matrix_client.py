@@ -9,6 +9,7 @@ explicit homeserver so profiles can switch without touching client state.
 from __future__ import annotations
 
 import logging
+import urllib.parse
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -225,6 +226,60 @@ def send_message(
     )
 
 
+def create_room(
+    homeserver: str,
+    token: str,
+    *,
+    name: str,
+    topic: str = "",
+    invite: Optional[List[str]] = None,
+    initial_state: Optional[List[Dict[str, Any]]] = None,
+    preset: str = "trusted_private_chat",
+) -> Dict[str, Any]:
+    """Create a project-owned room (no DM reuse, no implicit binding).
+
+    The caller passes the room.meta state event explicitly so the room's
+    roomKind/projectId identify it before any service-side registration.
+    """
+    body: Dict[str, Any] = {
+        "preset": preset,
+        "name": name,
+        "topic": topic,
+        "invite": [mxid for mxid in (invite or []) if mxid],
+    }
+    if initial_state:
+        body["initial_state"] = initial_state
+    return _request(
+        "POST",
+        homeserver,
+        "/_matrix/client/v3/createRoom",
+        token,
+        json_body=body,
+    )
+
+
+def set_room_meta(
+    homeserver: str,
+    token: str,
+    room_id: str,
+    content: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Replace room.meta (PUT .../state/room.meta/).
+
+    Used after project create to point a project room at the service-minted
+    project_uid while keeping the readable key alongside it:
+    projectId=project_uid, projectKey=project_key.
+    """
+    encoded_room = urllib.parse.quote(room_id, safe="")
+    return _request(
+        "PUT",
+        homeserver,
+        f"/_matrix/client/v3/rooms/{encoded_room}/state/room.meta/",
+        token,
+        json_body=content,
+    )
+
+
 def create_dm(
     homeserver: str,
     token: str,
@@ -312,15 +367,55 @@ def _ensure_room_name(
         )
 
 
+_OWN_USER_ID_CACHE: Dict[str, str] = {}
+
+
+def _own_user_id(homeserver: str, token: str) -> Optional[str]:
+    """MXID of the user owning *token* (GET /account/whoami), cached.
+
+    Best-effort: returns None on any failure (caller treats the
+    registered-room lookup as unavailable and degrades).
+    """
+    key = f"{homeserver.rstrip('/')}|{token[:16]}"
+    cached = _OWN_USER_ID_CACHE.get(key)
+    if cached:
+        return cached
+    url = f"{homeserver.rstrip('/')}/_matrix/client/v3/account/whoami"
+    headers = {"Authorization": f"Bearer {token}"}
+    try:
+        with sync_dial_slot(), httpx.Client(timeout=TIMEOUT, verify=False) as client:
+            resp = client.get(url, headers=headers)
+        if resp.status_code != 200:
+            return None
+        user_id = str((resp.json() or {}).get("user_id") or "")
+        if user_id:
+            _OWN_USER_ID_CACHE[key] = user_id
+        return user_id or None
+    except Exception:  # noqa: BLE001 - best-effort lookup
+        return None
+
+
 def _existing_direct_room(
     homeserver: str, token: str, mxid: str
 ) -> Optional[str]:
-    """Look up m.direct account data for an existing DM with *mxid*."""
+    """Look up the m.direct of the token owner for an existing DM with *mxid*.
+
+    Reads the account data of the caller itself
+    ("/user/{me}/account_data/m.direct"): the Matrix spec only allows a
+    user to read own account data, so the previous cross-user variant
+    (reading the target m.direct with the caller token) was a guaranteed
+    403 (measured on Tuwunel: M_FORBIDDEN "You cannot get account data
+    of other users") and a structurally dead path. Standard m.direct
+    format = "{user_id: [room_id...]}" (what Element writes natively).
+    """
     import urllib.parse
 
+    me = _own_user_id(homeserver, token)
+    if not me:
+        return None
     url = (
         f"{homeserver.rstrip('/')}/_matrix/client/v3/user/"
-        f"{urllib.parse.quote(mxid)}/account_data/m.direct"
+        f"{urllib.parse.quote(me)}/account_data/m.direct"
     )
     headers = {"Authorization": f"Bearer {token}"}
     try:
@@ -330,6 +425,8 @@ def _existing_direct_room(
             return None
         direct_map = resp.json() or {}
         rooms = direct_map.get(mxid) or []
+        if isinstance(rooms, str):
+            rooms = [rooms]
         return rooms[0] if rooms else None
     except Exception:  # noqa: BLE001 - best-effort lookup
         return None

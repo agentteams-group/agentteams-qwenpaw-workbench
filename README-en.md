@@ -1,7 +1,7 @@
 # AgentTeams Workbench
 
-**Version**: 0.5.2-beta2 ｜ **Author**: LUOSENGWA
-**Requirements**: QwenPaw 2.0 – 2.3 (`qwenpaw_version: >=2.0.0, <3.0.0` — 2.1+ unlocks host-skill details / knowledge graph / reindex; on 2.0 those features auto-degrade) + AgentTeams Controller 1.3.1 (HiClaw cluster)
+**Version**: 0.5.2-beta9.585 ｜ **Author**: LUOSENGWA
+**Requirements**: QwenPaw 2.0 – 2.3 (`qwenpaw_version: >=2.0.0, <3.0.0` — 2.1+ unlocks host-skill details / knowledge graph / reindex; on 2.0 those features auto-degrade) + AgentTeams Controller 1.3.2 target line (includes 1.3.1 alignment; the 1.3.1 delivery is v0.5.2-beta2; HiClaw cluster)
 
 > 中文版本: [README.md](README.md)
 
@@ -11,19 +11,17 @@ A team workbench for AgentTeams (HiClaw) clusters through QwenPaw: manage teams,
 
 ## Features
 
+Four top-level tabs: Home / Projects / Manage / Notifications (since beta9.19 — the task board was removed from the top level in beta9.19 and is now a standalone page reached from the Home quick-actions row; the mobile bottom quick bar mirrors the same four).
+
 | Tab | Capabilities |
 |-----|--------------|
-| Home | Teams / tasks / workers / artifacts / recent activity / cluster load overview + pending-approval cards (approve/deny via the host's native approval chain) + quick actions + host-skills entry |
-| Chat | Team room chat (direct Matrix), thread panel, member detail cards, room favorites / mute / leave / delete (Element-style), "All" single timeline (group/DM interleaved), message search, `@mentions`, in-chat workflow card live refresh (controller source, 15 s, v0.5.0-beta.12.9) |
-| Notifications | Notification center (aggregated inbox of `@mentions` / task progress; click a card to jump to the room and locate the message) |
-| Workflows | Board / topology two views (list & card views retired, v0.5.0-beta.16.16); the topology is a left project list (time/status/name sort) + right detail with independent column scroll (v0.5.0-beta.16.16), a top-down layered DAG (ready-state highlight, external-dependency note) + project task graph (pause / resume / replan); board column mapping shared with the dashboard; current view & selected project remembered across reloads; 15 s auto-refresh while the tab is visible (stops when switched away) |
-| Artifacts | Project artifact file tree + online preview + download |
-| Team Management | Worker hierarchy tree, approval mode (4 tool-execution security levels: strict / smart / auto / off), Team / Worker / Human CRD management + team access matrix (L1), create workers while creating teams; "Channels" sub-tab (worker channel config / enable-disable / health check / restart / QR-code auth / conflict pre-check, pending the upstream channel endpoint); "Skill Center" sections (skill catalog, pending the upstream skill endpoint / Worker × skill assignment matrix / MCP servers matrix) |
-| Knowledge Base | Remote worker KB and local memory: browse, preview, download, 2D/3D knowledge graph (click a node to open the file preview directly); 2D graph zoom/pan + cluster focus + cluster separation (v0.5.0-beta.12.9) |
-| Host Skills | Skill management for the local QwenPaw instance (SkillPool — host skills, not worker skills) |
-| Self-check | L0-L3 layered self-check (L0 local environment / L1 connectivity / L2 auth & API / L3 per-room live test) |
-| Ops | Cluster load, container logs (L1) |
-| Config | Controller address / credentials, Matrix login, dark theme, start-page toggle |
+| Home | Teams / tasks / workers / artifacts / recent activity / cluster load overview + pending-approval cards (room-approval source = the Worker Tool Guard's real queue; approve/deny sends the command with the `@Worker` mention, v0.5.0-beta.12) + quick actions (dispatch task, global search, notification center, knowledge base, skill center, quick config) |
+| Projects | Three-column layout: left col1 = project list (project rows carry an "N rooms" room-count badge — shown only once the authoritative /rooms data has been fetched and is non-empty, beta9.17), col2 = the selected project's room list (project main room / task rooms / source rooms as segments; authoritative `GET /api/v1/projects/{uid}/rooms` > snapshot-derived fallback); nothing selected = the full room list. Center = team room chat (direct Matrix, thread panel, member detail cards, room favorites / mute / leave / delete, message search, `@mentions`, in-chat workflow card live refresh — controller source, 15 s, v0.5.0-beta.12.9). Right rail = two sub-tabs, "Workflow / Artifacts" — the workflow sub-tab shows the **current project's** workflow (project header (title + status + task count) + task graph + task details; **task-graph data plane = service task rows dual-source merge (beta9.48)**: the panel issues one `/api/v1/tasks?project_uid=P` fetch (30s cache) per selected project and merges the service task rows with the legacy workflow data (service rows first / legacy-only fields preserved / unmatched rows appended) → task nodes on the graph (status coloring: green border for completed / red dot for stuck) + three edge kinds (dependency blue solid / executes accent solid / affiliation grey dashed) + a legend row (dependency / executes / affiliation / stuck) + main_task_id executes-edges (orphan-filtered) + task-ID / executor on node cards + **task-room attribution line (beta9.49)** (authoritative /rooms endpoint kind=task entries joined — the only read path surfacing the service-plane tasks.origin_room_id column; task node card "⌂ room name" line + NodeDetailPanel "Room" row / "Open task room" button light up on their own + F4 room scope revives data-driven on its own; no room data = honest empty state, nothing rendered, nothing fabricated); projects with 0 tasks = honest empty state "No tasks for this project yet / service task rows · DAG nodes appear once registered" (the older-generation d41 controller /workflow endpoint answers 200-but-empty = service rows are the true source; this merge unlocks the graph face with no controller change); nothing selected = empty state + an "Open the global board (all projects and tasks)" button); the artifacts sub-tab = project artifact file tree + online preview + download. Rail open/close = explicit "Expand/Collapse Workflow/Artifacts" button at the right end of the top tab bar (wide ≥1280px: rail open by default; narrow: closed by default as a drawer; the old bottom-right floating capsule is gone, beta9.17). Project/task-surface 401/403 (e.g. an L2 identity without project/task-surface read permission) → honest failure banner at the top of the page ("Failed to load the project list (401/403 insufficient permission)") + remediation hint (no longer a silent "no projects", beta9.17) |
+| Task Board (Home entry) | A standalone page (reached from the Home quick-actions row since beta9.20; it was a top-level tab in beta9.17–beta9.19) = the global WorkflowBoard rendered full-width: the task board of all projects and tasks, interleaved across projects + the topology view (Segmented switch, the view choice persists across reloads) + the project rail. Topology = left project list (time/status/name sort) + right detail in independently scrolling columns, a top-down layered DAG (ready-state highlight, external-dependency note) + the project task graph (pause / resume / replan); board column mapping shared with the dashboard. Switching to the tab triggers a silent refresh (SSE task_status events are the primary path, with a 60 s fallback while disconnected). This is the global view of all projects and tasks — it does not mix with the project-scoped workflow in the "Projects" tab's right rail |
+| Manage | Rail domains (row-level gating): Team Management / People / Files / Artifact Management / Cluster / Knowledge Base / Models (L1 admins only) / Self-check / Config (the last four render as full-page domains); Create Team / New Worker live in Team Management, New User in People. Artifact Management = global artifact-project list (L2 = team-scope filter via the controller /me accessibleTeams, fail-closed honest empty state, beta9.46); Team Management = team list (including Manager rows) + team topology + Worker/Manager detail + team settings (including the team-skill "Skill Center" section: skill catalog / Worker × skill matrix / MCP matrix); Cluster = cluster overview (status/version + SGLang load) + container logs / audit / runtime batch upgrade; Models = model gateway config page (Higress Console session passthrough / Controller read-only route catalog, dual source; read-only v1, L1 only, hidden on older controllers via 404, v0.5.0-beta.12.5); Knowledge Base = remote worker KB and local memory browsing/preview/download + 2D/3D knowledge graph (click a node to preview the file directly, v0.5.0-beta.12); Self-check = L0-L3 layered self-check (L0 local environment / L1 connectivity / L2 auth & API / L3 per-room live test); Config = **single entry** (one AgentTeams entry URL + one L1 admin account; Controller/Matrix/model addresses derived from it; legacy multi-address config under the collapsed Advanced/compatibility section) + Matrix login + dark theme + start-page toggle. For L2 accounts the admin-only rows (People / Cluster / Models) are hidden entirely (Knowledge Base is L2-visible since beta9.38; Artifact Management is L2-visible with team scope since beta9.46) |
+| Notifications | Notification center (aggregated inbox of `@mentions` / task progress; click to jump to the room and locate the message) + proactive new-room-invite notifications (desktop toast + notification-center entry; jump to the team overview to accept/reject) + proactive Worker tool-approval-request notifications (desktop toast + one-click approve/deny in the notification center, v0.5.0-beta.12) |
+
+(IA aligned to 0.5.2-beta9.49, 2026-11-27)
 
 ## Documentation
 
@@ -31,34 +29,30 @@ Product-grade feature docs (bilingual, one page per feature): [docs/](./docs/REA
 
 ## Installation
 
-> Consistent with the official QwenPaw plugin docs: plugin operations can only be performed while QwenPaw is **offline**.
+> QwenPaw 2.x supports **hot install while running** (the CLI/console automatically use the hot-install API — no shutdown needed; reload the plugin / hard-refresh afterwards). Offline install remains supported.
 
 **Option 1: Console UI (recommended)**
 
 1. Open the QwenPaw console → **Settings → Plugin Manager**
-2. Click **Install** and select the ZIP file (`agentteams-qwenpaw-workbench-v0.5.2-beta2.zip`, available in [Releases](https://github.com/agentteams-group/agentteams-qwenpaw-workbench/releases))
+2. Click **Install** and select the ZIP file (`agentteams-qwenpaw-workbench-v0.5.2-beta9.585.zip`, available in [Releases](https://github.com/agentteams-group/agentteams-qwenpaw-workbench/releases))
 3. Refresh the console after install — **AgentTeams** (with the AgentTeams logo icon) appears in the sidebar
 
 **Option 2: CLI**
 
 ```bash
 # stop QwenPaw first, then install from a local path
-qwenpaw plugin install /path/to/agentteams-qwenpaw-workbench-v0.5.2-beta2.zip
+qwenpaw plugin install /path/to/agentteams-qwenpaw-workbench-v0.5.2-beta9.585.zip
 
 # install from a URL (ZIP supported)
-qwenpaw plugin install https://example.com/agentteams-qwenpaw-workbench-v0.5.2-beta2.zip
+qwenpaw plugin install https://example.com/agentteams-qwenpaw-workbench-v0.5.2-beta9.585.zip
 
 # force reinstall (in-place upgrade)
-qwenpaw plugin install /path/to/agentteams-qwenpaw-workbench-v0.5.2-beta2.zip --force
+qwenpaw plugin install /path/to/agentteams-qwenpaw-workbench-v0.5.2-beta9.585.zip --force
 ```
 
-**Option 3: GitHub Release URL**
+**Option 3: GitHub Release asset**
 
-```bash
-qwenpaw plugin install https://github.com/agentteams-group/agentteams-qwenpaw-workbench/releases/download/v0.5.2-beta2/agentteams-qwenpaw-workbench-v0.5.2-beta2.zip
-```
-
-(The Console install dialog also accepts a URL.)
+Download the matching ZIP from [Releases](https://github.com/agentteams-group/agentteams-qwenpaw-workbench/releases) and install it via Option 1/2. `0.5.2-beta9.585` targets AgentTeams 1.3.2 and ships with the 1.3.2 release; the latest published release is `v0.5.2-beta2` (the 1.3.1 delivery line). The Console install dialog also accepts a URL.
 
 **Upgrading**:
 
@@ -80,7 +74,7 @@ This plugin does not guarantee a Release for every version; if you want the late
 **Quick (recommended)**:
 
 ```bash
-git clone https://github.com/LUOSENGWA/agentteams-qwenpaw-workbench.git
+git clone https://github.com/agentteams-group/agentteams-qwenpaw-workbench.git
 cd agentteams-qwenpaw-workbench
 bash tools/build-from-source.sh
 ```
@@ -140,7 +134,7 @@ qwenpaw plugin uninstall agentteams-qwenpaw-workbench
 | Symptom | Resolution |
 |---------|------------|
 | Console re-upload of a ZIP returns 409 | Remove the old version first, then install (or use CLI `--force`) |
-| Self-check L1 fails (Controller unreachable) | Verify the Controller address and network; for multi-node deployments list all addresses |
+| Self-check L1 fails (entry unreachable) | Single entry: verify the entry URL and network; legacy multi-address deployments: verify the Controller/Matrix addresses, list all addresses for multi-node setups |
 | L2 shows "no permission" | Expected — L2 can only access its own team's data; admin operations such as worker config changes require L1 |
 | 3D graph unavailable | Falls back to the 2D graph automatically when the browser lacks WebGL |
 | Room not visible / cannot enter | You must be invited first (team-scope rooms are invited automatically by the platform; accept in the "Invites" area once invited) |
@@ -160,4 +154,4 @@ Version history: [CHANGELOG.md](CHANGELOG.md) (中文) / [CHANGELOG-en.md](CHANG
 
 ---
 
-> **Repository**: [LUOSENGWA/agentteams-qwenpaw-workbench](https://github.com/LUOSENGWA/agentteams-qwenpaw-workbench) (source + release packages; plugin registration ID is `agentteams-qwenpaw-workbench`)
+> **Repository**: [agentteams-group/agentteams-qwenpaw-workbench](https://github.com/agentteams-group/agentteams-qwenpaw-workbench) (source + release packages; plugin registration ID is `agentteams-qwenpaw-workbench`)

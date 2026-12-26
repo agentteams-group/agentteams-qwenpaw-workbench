@@ -8,6 +8,7 @@ import {
   httpErrorStatus,
   setApprovalLevel,
   setWorkerApproval,
+  updateWorker,
 } from "../api";
 import { useT } from "../i18n";
 import { isQwenpawOnlyDisabled, RuntimeNotice } from "../runtimeGuard";
@@ -20,6 +21,14 @@ const EmptyIcon = (() => null) as unknown as ReactNS.FC<Record<string, unknown>>
 const pick = (name: string): ReactNS.FC<Record<string, unknown>> =>
   (icons[name] as ReactNS.FC<Record<string, unknown>>) || EmptyIcon;
 const ReloadIcon = pick("ReloadOutlined");
+
+const activateOnKey = (e: ReactNS.KeyboardEvent<HTMLElement>) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.click();
+  }
+};
 
 // #1216 审批端点「不可用」判定——
 // 404 = 旧 Controller（无该端点）；
@@ -165,7 +174,10 @@ function LevelCardGrid({
         return (
           <div
             key={lv}
+            role="button"
+            tabIndex={0}
             onClick={() => onPick(lv)}
+            onKeyDown={activateOnKey}
             style={{
               display: "flex",
               gap: 8,
@@ -284,7 +296,7 @@ function ApprovalControl({
         antd.message.success(
           `${tr("「{name}」工具执行安全已设为 {lv}（live 生效）", {
             name: workerName,
-            lv: APPROVAL_LABEL[lv] || lv,
+            lv: tr(APPROVAL_LABEL[lv] || lv),
           })}`,
         );
       };
@@ -293,7 +305,40 @@ function ApprovalControl({
         let primary502 = false;
         try {
           const d = await setWorkerApproval(workerName, v);
-          ok(String(d.approval_level || v).toUpperCase());
+          const lv = String(d.approval_level || v).toUpperCase();
+          if (lv === "OFF" || lv === "AUTO") {
+            try {
+              await updateWorker(workerName, {
+                approvalMode: lv === "OFF" ? "allow" : "ask",
+              });
+            } catch (e) {
+              if (httpErrorStatus(e) === 403) {
+                antd.message.info(
+                  tr(
+                    "当前账号无权写 Worker CR（L2/只读身份）；审批仅运行期生效，重启后可能回退；持久化需 L1 管理员",
+                  ),
+                );
+              } else {
+                antd.message.warning(
+                  tr(
+                    "审批已 live 生效，但写入 Worker CR 失败（重启后可能回退）：{detail}",
+                    { detail: e instanceof Error ? e.message : String(e) },
+                  ),
+                );
+              }
+            }
+          } else {
+            antd.message.info(
+              tr(
+                "「{name}」{lv} 仅运行期生效；重启后由 Worker CR 决定",
+                {
+                  name: workerName,
+                  lv: tr(APPROVAL_LABEL[lv] || lv),
+                },
+              ),
+            );
+          }
+          ok(lv);
           return;
         } catch (e) {
           if (!approvalUpstreamGone(e)) throw e; // 403/400 等 = 透传
@@ -430,7 +475,7 @@ function ApprovalControl({
                 color={APPROVAL_COLOR[level]}
                 style={{ margin: 0, fontSize: 11, whiteSpace: "nowrap" }}
               >
-                {tr("当前模式")}: {APPROVAL_LABEL[level] || level}（{level}）
+                {tr("当前模式")}: {tr(APPROVAL_LABEL[level] || level)}（{level}）
               </antd.Tag>
               {sel && sel !== level ? (
                 <antd.Button
@@ -440,7 +485,7 @@ function ApprovalControl({
                   loading={busy}
                   onClick={() => void apply(sel)}
                 >
-                  {tr("应用")}: {APPROVAL_CARD_LABEL[sel] || sel}
+                  {tr("应用")}: {tr(APPROVAL_CARD_LABEL[sel] || sel)}
                 </antd.Button>
               ) : (
                 <span style={{ color: t.textSecondary, fontSize: 11 }}>
@@ -471,6 +516,7 @@ function ApprovalControl({
           <antd.Button
             size="small"
             type="text"
+            aria-label={tr("刷新")}
             icon={<ReloadIcon />}
             onClick={() => void load()}
           />

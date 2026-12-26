@@ -254,6 +254,15 @@ export function clampPan(
 
 export type MediaKind = "image" | "video" | "audio" | "file";
 
+/** 视频封面时长标签：秒 → m:ss（非有限/非正值归零）。 */
+export function formatMediaDuration(seconds?: number): string {
+  const safe =
+    typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0
+      ? Math.round(seconds)
+      : 0;
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, "0")}`;
+}
+
 /**
  * 媒体大类判定（消息渲染分派 + 附件卡图标共用）：
  * mimetype 优先，缺 mimetype 时看 msgtype，再看文件名扩展名。

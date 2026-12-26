@@ -1,4 +1,6 @@
 import type { ThemeColors } from "../theme";
+import { hitlAuditForRuntimeAnswer } from "../lib/hitlAudit";
+import { recordHitlAudit } from "../api/domains/audit";
 import { ShieldIcon } from "./icons";
 import { submitTaskReviewDecision } from "../api/domains/taskReview";
 import { taskActionError } from "../lib/taskActionError";
@@ -23,6 +25,7 @@ interface RuntimeApprovalCardProps {
   sender: string;
   myUserId?: string;
   eventId: string;
+  roomId?: string;
   onSendAddressed?: AddressedSend;
   t: ThemeColors;
   tr: (text: string, vars?: Record<string, string | number>) => string;
@@ -88,6 +91,7 @@ export function RuntimeApprovalCard({
   sender,
   myUserId,
   eventId,
+  roomId,
   onSendAddressed,
   t,
   tr,
@@ -147,6 +151,11 @@ export function RuntimeApprovalCard({
           decision,
         });
         setSent(true);
+        if (roomId && sender) {
+          void recordHitlAudit(
+            hitlAuditForRuntimeAnswer(roomId, sender, approval, decision),
+          );
+        }
       } catch (e) {
         setError(reviewDecisionError(e, tr));
       } finally {
@@ -179,7 +188,14 @@ export function RuntimeApprovalCard({
           body: approval.tool_name || "",
         }),
       );
-      if (ok !== false) setSent(true);
+      if (ok !== false) {
+        setSent(true);
+        if (roomId) {
+          void recordHitlAudit(
+            hitlAuditForRuntimeAnswer(roomId, sender, approval, decision),
+          );
+        }
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -296,6 +312,18 @@ export function RuntimeApprovalCard({
           style={{
             fontSize: 12,
             color: t.fail,
+            marginBottom: 8,
+            wordBreak: "break-word",
+          }}
+        >
+          {error}
+        </div>
+      ) : null}
+      {error ? (
+        <div
+          style={{
+            fontSize: 12,
+            color: "#cf1322",
             marginBottom: 8,
             wordBreak: "break-word",
           }}

@@ -26,6 +26,7 @@
 with the DAG/Mermaid merge — same structure as the self-drawn DAG but
 non-interactive; keeping the interactive DAG drops the main bundle by 5.1MB. -->
 | lucide (icon path data) | 2026-08 snapshot | ISC | © lucide contributors | Four-level tool-execution-security icons (Ban / AlertTriangle / Shield / CircleCheck; SVG path data inlined, zero runtime dependency) | [lucide-icons/lucide](https://github.com/lucide-icons/lucide) |
+| qrcode-generator | 1.4.4 | MIT | © 2009 Kazuhiko Arase | Worker channel QR SVG generation (rendered locally, no network request) | [kazuhikoarase/qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) |
 
 **Version alignment**: three.js / 3d-force-graph / three-spritetext are
 identical to the QwenPaw 2.2 official console's `console/package.json`

@@ -4,10 +4,12 @@ import type {
   ManagerInfo,
   TeamInfo,
   TeamRoom,
-  WorkflowEvent,
   WorkerTreeTeam,
 } from "../api";
 import { workerDisplayName } from "../lib/workerDisplayName";
+import { workflowStats } from "../lib/workflowStats";
+
+export { workflowStats };
 
 export const PRIMARY = "var(--app-accent, #FF7F16)";
 export const CARD_RADIUS = 10;
@@ -20,6 +22,9 @@ export interface NewTaskTarget {
   mxid: string;
   /** Manager 行标「跨团队」；Leader 行空。 */
   crossTeam?: boolean;
+  /** Leader 行：注册 Leader↔Admin DM 房间 ID（team.Status.LeaderDMRoomID，
+   * teams/structure tree 行透传）= task intake 通道。Manager 行恒无。 */
+  leaderDmRoomId?: string;
   /** 对应团队当前 Team Admin 名（Team.spec.admin.name；仅 Leader 行）。
    * 空/undefined = 未设置或团队数据未知。 */
   teamAdminName?: string;
@@ -81,14 +86,19 @@ export function buildNewTaskTargets({
           label: workerDisplayName(w),
           team: team.team_name,
           mxid,
+          // 注册 intake 房间（controller 契约 = task-create source
+          // room 正源）；room-fallback 源无此字段（向导回落 openDm）。
+          leaderDmRoomId: team.leader_dm_room_id || undefined,
           teamAdminName: adminName || undefined,
           teamAdminMissing: known ? !adminName : undefined,
         });
       }
     }
   }
-  const mgr = (managers || [])[0];
-  if (mgr && mgr.name) {
+  // Every registered Manager is an assistant target (admin sees the same
+  // list the dashboard exposes as the top-level assistants).
+  for (const mgr of managers || []) {
+    if (!mgr || !mgr.name) continue;
     out.push({
       key: `manager:${mgr.name}`,
       label: mgr.name,
@@ -107,28 +117,6 @@ export function memberName(room: TeamRoom, mxid: string): string {
   if (m?.display_name) return m.display_name;
   const lp = mxid.startsWith("@") ? mxid.slice(1).split(":")[0] : mxid;
   return lp || mxid;
-}
-
-/** 状态分组统计（与 WorkflowBoard STATUS_COLOR 口径一致）。 */
-export function workflowStats(events: WorkflowEvent[]): {
-  running: number;
-  blocked: number;
-  done: number;
-} {
-  let running = 0;
-  let blocked = 0;
-  let done = 0;
-  for (const ev of events) {
-    const s = String(ev.status || "").toLowerCase();
-    if (s === "running" || s === "in_progress" || s === "in-progress") {
-      running += 1;
-    } else if (s === "blocked") {
-      blocked += 1;
-    } else if (s === "completed" || s === "done") {
-      done += 1;
-    }
-  }
-  return { running, blocked, done };
 }
 
 /** Worker 角色计数（领/工/审）。 */

@@ -4,18 +4,20 @@
  * 数据源：现有 workflow API 事件流 fetchProjectTransitionEvents
  * （GET /controller/api/v1/projects/{id}/events）→ ProjectTransitionEvent。
  * 状态映射（task-transitions.json 契约词汇）：
- * - to=assigned  → 🚀 spawn（已派遣）
- * - to=completed → ✅ complete（完成，耗时=该任务首事件→本事件）
- * - to=cancelled → ❌ fail（失败，摘要取 note）
- * - to=blocked   → ⏱ timeout（受阻/超时，摘要取 note）
+ * - to=assigned  → spawn（已派遣，SendIcon）
+ * - to=completed → complete（完成，CheckIcon；耗时=该任务首事件→本事件）
+ * - to=cancelled → fail（失败，CloseIcon；摘要取 note）
+ * - to=blocked   → timeout（受阻/超时，ClockIcon；摘要取 note）
  * 未知状态不产卡（新状态上线不误报）。
  *
  * 事件在渲染序列里按 ts 与 turn 交错「插入」（不替换任何消息）。
  * 紧凑单行；点击展开详情（task_id / from→to / actor / note 全文）。
  */
 import type { ProjectTransitionEvent, TaskDetail } from "../api";
+import { CheckIcon, ClockIcon, CloseIcon, SendIcon } from "../components/icons";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
+import { useWbViewport } from "../WbViewportContext";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -29,6 +31,7 @@ export interface TaskEvent {
   kind: TaskEventKind;
   worker: string;
   taskId: string;
+  title?: string;
   summary?: string;
   durationSec?: number;
   error?: string;
@@ -54,6 +57,7 @@ export function transitionToTaskEvent(
     ts: Number.isNaN(ts) ? 0 : ts,
     worker,
     taskId: ev.task_id,
+    title: detail?.title,
     summary: detail?.summary,
     error: ev.note,
     from: ev.from,
@@ -91,50 +95,73 @@ export function normalizeTaskEvents(
   return out;
 }
 
-const KIND_ICON: Record<TaskEventKind, string> = {
-  spawn: "🚀",
-  complete: "✅",
-  fail: "❌",
-  timeout: "⏱",
+/** 事件类型 → 语义 SVG 图标 + 颜色（9.536 TASK-C §4：原 🚀/✅/❌/⏱
+ * emoji 字形替换；颜色保留 emoji 原有的扫视区分——完成绿/失败红/超时橙，
+ * spawn 中性文字色）。图标全部来自 components/icons.tsx 既有库（无新依赖）。 */
+const KIND_ICON: Record<
+  TaskEventKind,
+  { Icon: typeof SendIcon; color?: string }
+> = {
+  spawn: { Icon: SendIcon },
+  complete: { Icon: CheckIcon, color: "#52c41a" },
+  fail: { Icon: CloseIcon, color: "#ff4d4f" },
+  timeout: { Icon: ClockIcon, color: "#fa8c16" },
 };
 
 export function TaskEventCard({ ev }: { ev: TaskEvent }) {
   const t = useThemeColors();
   const tr = useT();
+  const { narrow } = useWbViewport();
   const [open, setOpen] = React.useState(false);
+  const title = (ev.title || "").trim().slice(0, narrow ? 34 : 60);
+  const summary = (ev.summary || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line && !/^#*\s*Original request\b/i.test(line))
+    ?.replace(/^#+\s*/, "")
+    .slice(0, narrow ? 34 : 60);
+  const detailTitle = title || summary || (ev.taskId ? ev.taskId.slice(0, 10) : "");
+
+  const kindMeta = KIND_ICON[ev.kind];
+  const KindIcon = kindMeta.Icon;
 
   let label: string;
   if (ev.kind === "spawn") {
-    label = tr("{w} 已派遣", { w: ev.worker }) +
-      (ev.summary ? ` · ${ev.summary.slice(0, 60)}` : ev.taskId ? ` · ${ev.taskId}` : "");
+    label = tr("{w} 已派遣", { w: ev.worker }) + (detailTitle ? ` · ${detailTitle}` : "");
   } else if (ev.kind === "complete") {
     label = tr("{w} 完成", { w: ev.worker }) +
-      (ev.durationSec != null ? ` · ${tr("{x}s", { x: ev.durationSec.toFixed(0) })}` : "");
+      (detailTitle ? ` · ${detailTitle}` : "") +
+      (ev.durationSec != null && ev.durationSec >= 1
+        ? ` · ${tr("{x}s", { x: ev.durationSec.toFixed(0) })}`
+        : "");
   } else if (ev.kind === "fail") {
     label = tr("{w} 失败", { w: ev.worker }) +
-      (ev.error ? ` · ${ev.error.slice(0, 60)}` : "");
+      (ev.error ? ` · ${ev.error.slice(0, narrow ? 34 : 60)}` : "");
   } else {
     label = tr("{w} 超时", { w: ev.worker });
   }
 
   return (
-    <div style={{ display: "flex", justifyContent: "flex-start", padding: "2px 6px" }}>
+    <div style={{ display: "flex", justifyContent: "flex-start", padding: narrow ? "1px 2px" : "2px 6px" }}>
       <div
         onClick={() => setOpen((v) => !v)}
         style={{
           cursor: "pointer",
-          padding: "5px 10px",
+          padding: narrow ? "3px 8px" : "5px 10px",
           borderRadius: 8,
           background: t.cardBg,
           border: `1px solid ${t.border}`,
-          fontSize: 12.5,
-          maxWidth: 560,
+          fontSize: narrow ? 11.5 : 12.5,
+          maxWidth: narrow ? "100%" : 560,
+          boxSizing: "border-box",
           color: t.text,
           userSelect: "none",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span style={{ fontSize: 12, flexShrink: 0 }}>{KIND_ICON[ev.kind]}</span>
+          <span aria-hidden style={{ flexShrink: 0, color: kindMeta.color }}>
+            <KindIcon size={12} />
+          </span>
           <span
             style={{
               overflow: "hidden",

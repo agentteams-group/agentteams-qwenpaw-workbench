@@ -77,6 +77,8 @@ export interface RoomChatMessageRowProps {
   absorbedTool: boolean;
   /** 思考过程 notice（isThinkingNotice）：正文已并入过程折叠条，行只留锚点。 */
   absorbedThinking?: boolean;
+  /** execution progress-only 状态帧：数据面保留，聊天正文不渲染。 */
+  absorbedProgress?: boolean;
   /** 结构化运行时块（无 text 块）：内容已由过程条/卡片承载，行只留锚点。 */
   absorbedBlocks?: boolean;
   /** worker「处理中...」根占位（§4.3）：正文已由内联回复承载，行只留锚点。 */
@@ -108,6 +110,10 @@ export interface RoomChatMessageRowProps {
   onOpenProject?: (runId: string) => void;
   onWorkflowIntervened?: () => void;
   onRedact?: (eventId: string) => Promise<void> | void;
+  /** OPT-4（.271）：失败消息出口——按原 body 重发。 */
+  onRetryFailed?: (msg: RoomMessage) => Promise<void> | void;
+  /** OPT-4（.271）：失败消息出口——移除（屏幕 + 模块级缓存）。 */
+  onRemoveFailed?: (msg: RoomMessage) => Promise<void> | void;
   onLoadOriginal?: (eventId: string) => Promise<"found" | "exhausted" | "cancelled">;
   setHoveredId: ReactNS.Dispatch<ReactNS.SetStateAction<string | null>>;
   hoverTimerRef: ReactNS.MutableRefObject<number | null>;
@@ -139,6 +145,7 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
     unreadLine,
     absorbedTool,
     absorbedThinking,
+    absorbedProgress,
     absorbedBlocks,
     absorbedPlaceholder,
     mine,
@@ -167,6 +174,8 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
     onOpenProject,
     onWorkflowIntervened,
     onRedact,
+    onRetryFailed,
+    onRemoveFailed,
     onLoadOriginal,
     setHoveredId,
     hoverTimerRef,
@@ -182,6 +191,11 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
     composerRef,
     setActiveThread,
   } = props;
+  // Group rooms (multi-agent teams) keep a compact avatar on every message so
+  // identity is never lost in a fast alternating conversation. 1:1 rooms stay
+  // grouped like Element/dashboard.
+  const memberCount = Object.keys(room?.members || {}).length || room?.member_count || 0;
+  const repeatAvatar = sameSender && memberCount > 2;
   // live workflow 事件（controller 正源，按 runId 匹配）——气泡 live overlay。
   const live = msg.workflow?.runId
     ? (liveByRunId.get(msg.workflow.runId) ?? null)
@@ -219,7 +233,7 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
       {/* 日期分隔 Element 同款居中胶囊
 （旧 antd.Divider 通栏线太散，与扁平消息行不搭）。 */}
       {sep ? <ChatDatePill ts={msg.origin_server_ts} t={t} tr={tr} /> : null}
-      {absorbedTool || absorbedThinking || absorbedBlocks || absorbedPlaceholder ? (
+      {absorbedTool || absorbedThinking || absorbedProgress || absorbedBlocks || absorbedPlaceholder ? (
         // 吸收行：DOM 锚点（搜索/深跳定位目标）保留，正文不渲染。
         // 占位根（absorbedPlaceholder）的线程摘要「N 条回复 + ThreadIcon」
         // 在下方独立块，不受吸收影响（§4.2 线程面板入口保留）。
@@ -257,13 +271,30 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
               display: "flex",
               flexDirection: "column",
               alignItems: mine ? "flex-end" : "flex-start",
-              maxWidth: "82%",
+              maxWidth: "min(82%, 760px)",
               minWidth: 0,
             }}
           >
-            {sameSender ? (
-              // 组内延续消息——28px 占位对齐头像列（gutter），hover 显时间
-              // （Element 同款 gutter time；气泡行 onMouseEnter 触发）。
+            {sameSender && repeatAvatar ? (
+              <TurnHeader
+                msg={msg}
+                room={room}
+                myUserId={myUserId}
+                t={t}
+                tr={tr}
+                showTime={showTime}
+                compact
+                workerSessionByMxid={workerSessionByMxid}
+                memberWorkerNames={memberWorkerNames}
+                memberManagerNames={memberManagerNames}
+                workerRuntimeByMxid={workerRuntimeByMxid}
+                insertMention={insertMention}
+                openDetailMxid={openDetailMxid}
+                onDm={onDm}
+                onOpenWorkerChats={onOpenWorkerChats}
+              />
+            ) : sameSender ? (
+              // 1:1 continuation: keep the dense Element gutter time.
               <div
                 style={{
                   height: 28,
@@ -376,6 +407,60 @@ function RoomChatMessageRow(props: RoomChatMessageRowProps) {
                   setDraft={setDraft}
                   composerRef={composerRef}
                 />
+              ) : hovered && msg.failed && onRetryFailed && onRemoveFailed ? (
+                // OPT-4（.271）：失败消息出口——旧行为 failed 行被操作条
+                // 显式排除且全链路无 retry handler（红「!」纯展示，失败
+                // 消息永久滞留）。重发 = 移除 failed 条目后按原 body 走
+                // handleSend 乐观路径；移除 = 屏幕 + 模块级缓存清掉。
+                <div
+                  style={{
+                    position: "absolute",
+                    top: -14,
+                    [mine ? "right" : "left"]: 6,
+                    zIndex: 5,
+                    display: "grid",
+                    gap: 2,
+                    background: t.popoverBg,
+                    border: `1px solid ${t.border}`,
+                    borderRadius: 8,
+                    boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
+                    padding: "3px 4px",
+                  }}
+                >
+                  <button
+                    type="button"
+                    aria-label={tr("重发失败消息")}
+                    onClick={() => void onRetryFailed(msg)}
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      color: "var(--app-accent, #FF7F16)",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      padding: "2px 6px",
+                      borderRadius: 4,
+                    }}
+                  >
+                    {tr("重发")}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={tr("移除失败消息")}
+                    onClick={() => void onRemoveFailed(msg)}
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      color: t.textSecondary,
+                      fontSize: 12,
+                      cursor: "pointer",
+                      padding: "2px 6px",
+                      borderRadius: 4,
+                    }}
+                  >
+                    {tr("移除")}
+                  </button>
+                </div>
               ) : null}
             </div>
           </div>

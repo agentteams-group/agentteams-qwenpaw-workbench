@@ -11,6 +11,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from .. import config as config_mod, selfcheck
+from .. import workspace_files_policy
 from ..dial_gate import GatedAsyncClient, should_failover_status
 from ..router import (
     CONTROLLER_ALLOWED_PREFIXES,
@@ -18,6 +19,7 @@ from ..router import (
     _FILE_PROXY_TIMEOUT,
     _PROXY_TIMEOUT,
     _approval_list_cache,
+    _room_name_cache,
     _ctl_json,
     _headers_for,
     _mark_working,
@@ -33,11 +35,20 @@ from ..router import (
 # through the plugin. Same intent as the Controller's qrcodeStatusTimeout.
 _LONG_POLL_TIMEOUT = httpx.Timeout(connect=5.0, read=45.0, write=10.0, pool=5.0)
 
+# coding-cli install/config writes can block on the controller side (fetches,
+# installs); allow the long read that the upstream slow-write path needs.
+_CLI_WRITE_TIMEOUT = httpx.Timeout(connect=5.0, read=180.0, write=10.0, pool=5.0)
+
 # 控制器条件写请求头：仅在变更类方法上透传（#429 共享文件 create-only PUT
 # 需 If-None-Match:*、带 SHA 校验的 DELETE 需 X-File-SHA256；人工在线编辑
 # 的 If-Match 乐观并发同走这里）。GET/HEAD 不转发——既有读缓存/条件读
 # 语义不在本次变更面内，避免无意改变所有控制器 GET 的缓存行为。
-_CONTROLLER_FORWARD_HEADERS = ("If-Match", "If-None-Match", "X-File-SHA256")
+_CONTROLLER_FORWARD_HEADERS = (
+    "If-Match",
+    "If-None-Match",
+    "Idempotency-Key",
+    "X-File-SHA256",
+)
 _CONTROLLER_MUTATING_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 
 # AgentTeams 1.3.1 的 `.agent-exports` 只是 workspaceAccess 的私有前缀，服务端
@@ -261,6 +272,13 @@ def _is_controller_file_io(method: str, path: str) -> bool:
     return ("/humans/" in path and m in ("PUT", "POST")) or (
         "/files/" in path and m == "GET"
     )
+
+
+def _is_controller_slow_write(method: str, path: str) -> bool:
+    """Controller 同步慢写判定：coding-cli settings PUT（及 install 启动）。
+    纯函数（method+path 无副作用）便于单测；调用方以 target == "controller" 门控。"""
+    m = (method or "").upper()
+    return m in ("PUT", "POST") and "/coding-cli" in (path or "")
 
 
 def _rewrite_location(
@@ -840,6 +858,15 @@ def build_approval_router(kb_shared: Dict[str, Any]) -> APIRouter:
                     status_code=403,
                     media_type="application/json",
                 )
+            # Workspace-files writes use the generic Controller catch-all (the
+            # plugin has no dedicated write BFF route). Pre-flight the same KB
+            # allowlist as the Controller so read-only files never round-trip
+            # only to fail there with 400 (mirrors the Dashboard BFF gate).
+            wf_error = workspace_files_policy.workspace_files_write_path_error(
+                request.method, full_path, request.url.query or ""
+            )
+            if wf_error:
+                raise HTTPException(status_code=400, detail=wf_error)
             headers = {}
             # 唯一凭据策略（controller_auth.controller_bearer）：Matrix L1 /
             # L2 scoped → Matrix token；否则显式 token > Matrix 兜底；非法显式
@@ -962,7 +989,14 @@ def build_approval_router(kb_shared: Dict[str, Any]) -> APIRouter:
                                 and _is_controller_file_io(
                                     request.method, full_path
                                 )
-                                else _PROXY_TIMEOUT
+                                else (
+                                    _CLI_WRITE_TIMEOUT
+                                    if target == "controller"
+                                    and _is_controller_slow_write(
+                                        request.method, full_path
+                                    )
+                                    else _PROXY_TIMEOUT
+                                )
                             )
                         )
                         async with GatedAsyncClient(
@@ -1000,6 +1034,18 @@ def build_approval_router(kb_shared: Dict[str, Any]) -> APIRouter:
                         await asyncio.sleep(0.3)
                 if resp.status_code < 400:
                     _mark_working(target, base)
+                    if (
+                        target == "matrix"
+                        and "/state/m.room.name" in full_path
+                        and request.method in ("PUT", "POST")
+                    ):
+                        # 改房名后清 connector 内存房名缓存（live_api 的
+                        # _room_name_cache 无 TTL，不失效会读到旧名）。
+                        _m = re.search(
+                            r"/rooms/([^/]+)/state/m\.room\.name", full_path)
+                        if _m:
+                            _room_name_cache.pop(
+                                _urlparse_mod.unquote(_m.group(1)), None)
                     elapsed_ms = int((time.time() - req_started) * 1000)
                     logger.debug(
                         "proxy %s %s -> %d (%dms)",

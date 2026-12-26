@@ -17,10 +17,12 @@ import {
   getAccounts,
   addWorkbenchAccount,
   activateWorkbenchAccount,
+  loginWorkbenchAccount,
   deleteWorkbenchAccount,
   updateWorkbenchAccount,
   getAdminPassword,
   changeAdminPassword,
+  changeMyPassword,
   getEntryTls,
   setEntryTls,
 } from "../api";
@@ -37,7 +39,8 @@ import type {
   WorkbenchConfig,
 } from "../api";
 import { useThemeColors } from "../theme";
-import { useT } from "../i18n";
+import { useT, translate } from "../i18n";
+import { literalIP } from "../lib/entryTls";
 import { copyText } from "../util";
 import { useWbViewport } from "../WbViewportContext";
 import {
@@ -134,6 +137,12 @@ export function useSettingsTabCore({
   const [adminPwBusy, setAdminPwBusy] = React.useState(false);
   const [adminPwError, setAdminPwError] = React.useState("");
   const [adminPwOk, setAdminPwOk] = React.useState("");
+  const [myPwCur, setMyPwCur] = React.useState("");
+  const [myPwNew, setMyPwNew] = React.useState("");
+  const [myPwNew2, setMyPwNew2] = React.useState("");
+  const [myPwBusy, setMyPwBusy] = React.useState(false);
+  const [myPwError, setMyPwError] = React.useState("");
+  const [myPwOk, setMyPwOk] = React.useState("");
   const [entryTlsInfo, setEntryTlsInfo] =
     React.useState<EntryTlsInfo | null>(null);
   const [tlsIp, setTlsIp] = React.useState("");
@@ -443,13 +452,16 @@ export function useSettingsTabCore({
       setImportOpen(false);
       setImportText("");
       setImportPw("");
-      onConfigChange();
+      // 导入可能换入口/账号/认证：走统一身份重置（清旧账号视图与缓存），
+      // 不要只 refreshConfig 继续显示旧身份数据。
+      if (onLoginSuccess) onLoginSuccess();
+      else onConfigChange();
     } catch (e) {
       message.error(e instanceof Error ? e.message : tr("导入失败"));
     } finally {
       setImporting(false);
     }
-  }, [importText, importPw, tr, onConfigChange]);
+  }, [importText, importPw, tr, onConfigChange, onLoginSuccess]);
 
   const exportDiagnostic = React.useCallback(async () => {
     try {
@@ -671,7 +683,10 @@ export function useSettingsTabCore({
             : "str";
           if ((got[i] || "str") !== want) {
             mismatch.push(
-              `${{ matrix: "Matrix", controller: "Controller", sglang: "SGLang", gateway: "Higress" }[fam]} 第 ${i + 1} 个地址`,
+              translate("{fam} 第 {i} 个地址", {
+                fam: { matrix: "Matrix", controller: "Controller", sglang: "SGLang", gateway: "Higress" }[fam],
+                i: i + 1,
+              }),
             );
           }
         });
@@ -921,7 +936,10 @@ export function useSettingsTabCore({
           message.error(err);
           return;
         }
-        onConfigChange();
+        // 账号切换是完整身份切换：清 React 侧 rooms/tree/workflow/attention/
+        // pending 并由同一入口全量重取；只刷新 config 会留下上个账号数据。
+        if (onLoginSuccess) onLoginSuccess();
+        else onConfigChange();
         message.success(tr("已切换账号"));
       } catch (e) {
         const err = e instanceof Error ? e.message : String(e);
@@ -931,7 +949,7 @@ export function useSettingsTabCore({
         setAccountBusy("");
       }
     },
-    [accountBusy, loadAccounts, onConfigChange, tr],
+    [accountBusy, loadAccounts, onConfigChange, onLoginSuccess, tr],
   );
 
   const doDeleteAccount = React.useCallback(
@@ -1065,8 +1083,10 @@ export function useSettingsTabCore({
     try {
       const tls = await getEntryTls();
       setEntryTlsInfo(tls);
-      if (tls && tls.ip) {
-        setTlsIp((prev) => prev || String(tls.ip));
+      if (tls) {
+        const host = typeof window !== "undefined" ? literalIP(window.location.hostname) : "";
+        const accessIP = host && host !== "::1" && !host.startsWith("127.") ? host : "";
+        setTlsIp((prev) => prev || accessIP || String(tls.ip || ""));
       }
     } catch {
       setEntryTlsInfo({ available: false, reason: "unreachable" });
@@ -1131,6 +1151,54 @@ export function useSettingsTabCore({
     onConfigChange,
     tr,
   ]);
+
+  const doChangeMyPassword = React.useCallback(async () => {
+    setMyPwError("");
+    setMyPwOk("");
+    if (!myPwCur || !myPwNew) {
+      setMyPwError(tr("请填写当前密码和新密码"));
+      return;
+    }
+    if (myPwNew !== myPwNew2) {
+      setMyPwError(tr("两次输入的新密码不一致"));
+      return;
+    }
+    if (myPwNew.length < 8 || myPwNew.length > 128) {
+      setMyPwError(tr("新密码需为 8–128 个字符"));
+      return;
+    }
+    if (myPwNew === myPwCur) {
+      setMyPwError(tr("新密码不能与当前密码相同"));
+      return;
+    }
+    setMyPwBusy(true);
+    try {
+      const res = await changeMyPassword({
+        currentPassword: myPwCur,
+        newPassword: myPwNew,
+      });
+      if (res.ok === false) {
+        setMyPwError(String(res.warning || tr("修改失败")));
+        return;
+      }
+      setMyPwCur("");
+      setMyPwNew("");
+      setMyPwNew2("");
+      const note = res.localCredentialUpdated
+        ? tr("当前入口账号已同步新密码并重新登录")
+        : tr("本地入口账号不是当前账号，未更新本地密码");
+      setMyPwOk(res.warning || tr("密码已修改（{note}）", { note }));
+      message.success(tr("密码已修改"));
+      await refreshControllerAuth();
+      onConfigChange();
+    } catch (e) {
+      const err = e instanceof Error ? e.message : String(e);
+      setMyPwError(err);
+      message.error(err);
+    } finally {
+      setMyPwBusy(false);
+    }
+  }, [myPwCur, myPwNew, myPwNew2, tr, refreshControllerAuth, onConfigChange]);
 
   const doApplyEntryTls = React.useCallback(async () => {
     setTlsError("");
@@ -1206,17 +1274,12 @@ export function useSettingsTabCore({
     }
     setLoggingIn(true);
     try {
-      await requestJson("/agentteams-proxy/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ user: loginUser, password: loginPassword }),
-      });
+      await loginWorkbenchAccount(loginUser, loginPassword);
       message.success(tr("登录成功"));
       // 登录后不能假设 L2：立即用 /controller-auth 探测（新 Controller 的
       // L1 Matrix 账号会直接拿到管理能力）。
       void refreshControllerAuth();
       onConfigChange();
-      notifyMatrixProfileChanged();
       // 切账号 = 数据源切换。后端 /login 已同步清 60s 聚合缓存 +
       // 重置 sync 游标；前端本地旧账号的房间/树/管理数据必须清掉并重取，
       // 否则切完账号屏幕还挂着上一个账号的内容（真机反馈）。
@@ -1303,6 +1366,16 @@ export function useSettingsTabCore({
     adminPwError,
     adminPwOk,
     doChangeAdminPassword,
+    myPwCur,
+    setMyPwCur,
+    myPwNew,
+    setMyPwNew,
+    myPwNew2,
+    setMyPwNew2,
+    myPwBusy,
+    myPwError,
+    myPwOk,
+    doChangeMyPassword,
     entryTlsInfo,
     tlsIp,
     setTlsIp,

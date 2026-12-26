@@ -7,8 +7,8 @@
  *          「未分组」固定置底且同等管理）；
  *          否则 → 团队拓扑（节点 = 名字+头像+状态灯，细节进右栏；
  *          头部 = 团队名+成员数+团队设置齿轮；齿轮下 = 千锻入口卡）。
- * - right: teamView==="worker" → Worker 详情（P2）；
- *          teamView==="settings" → 团队设置内联（P3）；
+ * - right: teamView==="worker" → Worker 详情；
+ * teamView==="settings" → 团队设置内联；
  *          列表态右栏留空（用户明确要求）
  * - full:  团队域不用（集群域专属覆盖栏）
  *
@@ -57,13 +57,14 @@ import { SessionDot } from "../components/WorkerSessionDot";
 import type { WorkerSessionState } from "../workerSessionState";
 import MillforgeModal from "../millforge/MillforgeModal";
 import MillforgeEntryCard from "./MillforgeEntryCard";
-import { computeStandaloneWorkers } from "../crdmanage/standalone";
 import { useCallerLevel } from "../hooks/useCallerLevel";
 import { canControlResources } from "../lib/resourceControl";
 import ManagerDetailPane from "./ManagerDetailPane";
 import WorkerAvatarEditor from "./WorkerAvatarEditor";
 import WorkerDetailPane from "./WorkerDetailPane";
 import TeamSettingsPane from "./TeamSettingsPane";
+import ResourceCreateModal, { type ResourceCreateKind } from "./ResourceCreateModal";
+import DevelopmentSquadLauncher from "../components/DevelopmentSquadLauncher";
 import { countSpawnNodes } from "./spawnModel";
 import { TeamAdminDataBanner } from "./AdminDataGate";
 import type { ManageSectionProps } from "./types";
@@ -180,7 +181,9 @@ function TeamListPane({
   treeSource,
   hasToken,
   onOpen,
-  onGotoCrdCreate,
+  canCreate,
+  onCreateTeam,
+  onCreateWorker,
   activeKey = null,
   standaloneWorkers = [],
   workerSessionByName,
@@ -197,7 +200,10 @@ function TeamListPane({
   treeSource?: string;
   hasToken?: boolean;
   onOpen: (row: TeamRow) => void;
-  onGotoCrdCreate: () => void;
+  /** L1 admin token + resource-control permission. */
+  canCreate?: boolean;
+  onCreateTeam: () => void;
+  onCreateWorker: () => void;
   /** 当前选中团队（四栏 L1 列常驻列表的行高亮）。 */
   activeKey?: string | null;
   /** 未归属任何团队的 Worker 名（列表底部折叠行；空 = 不渲染）。 */
@@ -223,6 +229,16 @@ function TeamListPane({
         style={{ borderRadius: 8 }}
         aria-label={tr("搜索团队 / 成员")}
       />
+      {canCreate ? (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <antd.Button size="small" type="primary" onClick={onCreateTeam}>
+            {tr("创建团队")}
+          </antd.Button>
+          <antd.Button size="small" onClick={onCreateWorker}>
+            {tr("新建 Worker")}
+          </antd.Button>
+        </div>
+      ) : null}
       {treeSource === "room-fallback" ? (
         <antd.Alert
           type="warning"
@@ -311,7 +327,7 @@ function TeamListPane({
                             whiteSpace: "nowrap",
                           }}
                         >
-                          {row.name}
+                          {tr(row.name)}
                         </span>
                         <SessionDot state={leaderState} />
                       </span>
@@ -366,15 +382,15 @@ function TeamListPane({
             description={tr("暂无团队")}
             style={{ margin: "24px 0" }}
           >
-            {hasToken ? (
-              <antd.Button size="small" type="primary" onClick={onGotoCrdCreate}>
-                {tr("去 CRD 管理创建团队")}
+            {canCreate ? (
+              <antd.Button size="small" type="primary" onClick={onCreateTeam}>
+                {tr("创建团队")}
               </antd.Button>
-            ) : (
+            ) : !hasToken ? (
               <span style={{ fontSize: 12, color: t.textSecondary }}>
                 {tr("加入团队房间后这里显示你的团队结构")}
               </span>
-            )}
+            ) : null}
           </antd.Empty>
         ) : (
           <antd.Empty
@@ -395,7 +411,7 @@ function TeamListPane({
   );
 }
 
-/** 列表底部：「未归属团队的 Worker（N）」可折叠行（独立 Worker 可见性；
+/** 列表底部：「未归属团队的 Worker」可折叠行（独立 Worker 可见性；
 点开列名字，点名字进 Worker 详情——复用 nav.openWorker，不做新页面）。 */
 function StandaloneWorkersRow({
   names,
@@ -580,6 +596,9 @@ function TeamTopologyPane({
     React.useState<Record<string, boolean>>({});
   const handleEnsureReady = React.useCallback(
     async (name: string) => {
+      if (team.workers.find((w) => w.worker_name === name)?.containerManaged === false) {
+        return;
+      }
       setEnsuring((m) => ({ ...m, [name]: true }));
       try {
         await ensureWorkerReadyWithFallback(name);
@@ -596,7 +615,7 @@ function TeamTopologyPane({
         setEnsuring((m) => ({ ...m, [name]: false }));
       }
     },
-    [data.onRefreshAdmin, tr],
+    [data.onRefreshAdmin, tr, team.workers],
   );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: 4 }}>
@@ -626,7 +645,7 @@ function TeamTopologyPane({
             minWidth: 0,
           }}
         >
-          {teamName}
+          {tr(teamName)}
         </span>
         <span style={{ fontSize: 12, color: t.textSecondary, flexShrink: 0 }}>
           {tr("成员")} {team.workers.length}
@@ -721,6 +740,7 @@ function TeamTopologyPane({
           const spawnCount = countSpawnNodes(w.spawns);
           const showReady =
             l1 &&
+            w.containerManaged !== false &&
             shouldShowEnsureReady(w.phase) &&
             !ensureUnsupported[w.worker_name];
           return (
@@ -862,6 +882,7 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
   const [query, setQuery] = React.useState("");
   // 千锻注入对话框目标（null = 关闭）。
   const [mfTeam, setMfTeam] = React.useState<TeamInfo | null>(null);
+  const [createKind, setCreateKind] = React.useState<ResourceCreateKind | null>(null);
 
   // 房间成员头像表（mxid → TeamMember）。
   const roomAvatars = React.useMemo(() => {
@@ -916,19 +937,18 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
     [nav.selectedWorker, data.admin],
   );
 
-  // 独立 Worker（未被任何 Team CR 引用）——列表底部折叠行 + 中栏上下文卡。
+  // 独立 Worker（未分组）——从团队树本身派生（team_name=未分组 的
+  // team.workers），不再依赖 data.admin：L2（adminData 走 fetchL2AdminData
+  // 且可能为空）下不再静默丢 worker。
   const standaloneWorkers = React.useMemo(
-    () =>
-      data.admin
-        ? computeStandaloneWorkers(data.admin.teams, data.admin.workers)
-        : [],
-    [data.admin],
+    () => {
+      const ungrouped = data.teams.find(
+        (tm) => (tm.team_name || UNGROUPED) === UNGROUPED,
+      );
+      return ungrouped ? ungrouped.workers.map((w) => w.worker_name) : [];
+    },
+    [data.teams],
   );
-
-  const gotoCrdCreate = React.useCallback(() => {
-    nav.setSection("crd");
-    nav.setCrdView("team");
-  }, [nav]);
 
   // #1536：资源控制（删除 Worker / 删除团队）只对 L1 调用者开放
   // （permissionLevel === 1；未知 → fail closed）。团队设置 pane
@@ -982,6 +1002,18 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
           Manager / 独立 Worker / 团队成员等 admin 侧数据稍后补上；L2 不显
           （L2 无 admin 数据是常态，行为不变）。 */}
       <TeamAdminDataBanner data={data} tr={tr} t={t} />
+      {data.canManage ? (
+        <DevelopmentSquadLauncher
+          managers={data.admin?.managers}
+          rooms={data.rooms}
+          onRequested={(result) => {
+            const manager = (data.admin?.managers ?? []).find(
+              (item) => item.name === result.managerName,
+            );
+            if (manager) data.onDm?.(manager.matrixUserID, manager.roomID);
+          }}
+        />
+      ) : null}
       {managerRows.length > 0 && (
         <div style={{ padding: "4px 8px" }}>
           <div style={{ fontSize: 11, fontWeight: 600, color: t.textSecondary, padding: "2px 4px" }}>
@@ -1069,7 +1101,9 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
       treeSource={data.treeSource}
       hasToken={data.hasToken}
       onOpen={(row) => nav.openTeam(row.key)}
-      onGotoCrdCreate={gotoCrdCreate}
+      canCreate={canControl && !!data.hasToken}
+      onCreateTeam={() => setCreateKind("team")}
+      onCreateWorker={() => setCreateKind("worker")}
       activeKey={variant === "l1" ? nav.selectedTeam : null}
       standaloneWorkers={standaloneWorkers}
       workerSessionByName={data.workerSessionByName}
@@ -1157,7 +1191,7 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
           </div>
         )
       ) : nav.teamView === "settings" ? (
-        // 团队设置内联（P3）：真 Team CR → CrdCfgForm；未分组 → 引导+弹窗。
+        // 团队设置内联：真 Team CR → CrdCfgForm；未分组 → 引导+弹窗。
         <TeamSettingsPane
           teamName={nav.selectedTeam ?? ""}
           data={data}
@@ -1184,6 +1218,12 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
         onRefresh={() => void data.onRefreshAdmin?.(true)}
         onClose={() => setMfTeam(null)}
         t={t}
+      />
+      <ResourceCreateModal
+        open={createKind !== null}
+        kind={createKind}
+        data={data}
+        onClose={() => setCreateKind(null)}
       />
     </>
   );

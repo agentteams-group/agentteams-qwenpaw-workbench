@@ -155,7 +155,7 @@ describe("B. 上传队列带目标基目录 dir", () => {
 });
 
 describe("C. ManagePage：files 2/3 栏不再渲染 right（详情单状态所有者）", () => {
-  it("sectionNoRightFor：files cols>=2 无右栏；cluster/crd 仅 4 栏；其它域不变", () => {
+  it("sectionNoRightFor：files cols>=2 无右栏；cluster 仅 4 栏；其它域不变（CRD 域已删除）", () => {
     expect(manageMod.sectionNoRightFor("files", 1)).toBe(false);
     expect(manageMod.sectionNoRightFor("files", 2)).toBe(true);
     expect(manageMod.sectionNoRightFor("files", 3)).toBe(true);
@@ -166,10 +166,10 @@ describe("C. ManagePage：files 2/3 栏不再渲染 right（详情单状态所�
     expect(manageMod.sectionNoRightFor("people", 3)).toBe(false);
     expect(manageMod.sectionNoRightFor("cluster", 3)).toBe(false);
     expect(manageMod.sectionNoRightFor("cluster", 4)).toBe(true);
-    expect(manageMod.sectionNoRightFor("crd", 4)).toBe(true);
+    // beta9.422 起 CRD 域已删除（资源创建迁到团队/人员管理）；不再有 crd 布局分支。
   });
 
-  it("manageGridTemplate：files 2/3 栏 = rail(仅 3 栏展开) + mid 占满；4 栏不变；非 files 模板逐字不变", () => {
+  it("manageGridTemplate：files 2/3 栏 = rail(仅 3 栏展开) + mid 占满；4 栏不变；非 files 模板逐字不变（CRD 域已删除）", () => {
     // files：3 栏展开 rail 200 + mid；收起 / 2 栏 = mid 占满；4 栏 rail 160/56 + mid。
     expect(manageMod.manageGridTemplate("files", 3, true)).toBe("200px minmax(0, 1fr)");
     expect(manageMod.manageGridTemplate("files", 3, false)).toBe("minmax(0, 1fr)");
@@ -185,7 +185,7 @@ describe("C. ManagePage：files 2/3 栏不再渲染 right（详情单状态所�
     expect(manageMod.manageGridTemplate("team", 4, true)).toBe("160px 280px 340px minmax(400px, 1fr)");
     expect(manageMod.manageGridTemplate("team", 4, false)).toBe("56px 280px 340px minmax(400px, 1fr)");
     expect(manageMod.manageGridTemplate("cluster", 4, true)).toBe("160px 280px minmax(400px, 1fr)");
-    expect(manageMod.manageGridTemplate("crd", 4, false)).toBe("56px 280px minmax(400px, 1fr)");
+    expect(manageMod.manageGridTemplate("cluster", 4, false)).toBe("56px 280px minmax(400px, 1fr)");
   });
 });
 

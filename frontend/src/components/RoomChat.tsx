@@ -34,6 +34,12 @@ import type { AddressedSend } from "../lib/runtimeHitl";
 const host = window.QwenPaw.host;
 const React = host.React;
 
+export interface SendFilesResult {
+  sentFiles: File[];
+}
+
+export type SendFilesReturn = boolean | void | SendFilesResult;
+
 export interface RoomChatProps {
   room: TeamRoom | null;
   messages: RoomMessage[];
@@ -59,8 +65,13 @@ export interface RoomChatProps {
      * com.agentteams.group_control）；与 fileRefs 合并发送。 */
     extraContent?: Record<string, unknown>,
   ) => Promise<void> | void;
-  /** 发送文件/图片（上传 → m.file/m.image 消息）。 */
-  onSendFiles?: (files: File[]) => Promise<void> | void;
+  /** 发送文件/图片（上传 → m.file/m.image 消息）。活动执行可为每个文件生成独立控制。 */
+  onSendFiles?: (
+    files: File[],
+    extraContent?:
+      | Record<string, unknown>
+      | (() => Record<string, unknown> | undefined),
+  ) => Promise<SendFilesReturn> | SendFilesReturn;
   /** 审批命令带 @Worker（sendApprovalCommand）。
  * 群房间无 mention 的命令 Worker 收不到（QwenPaw _require_mention），
  * 审批卡按钮改走此路径而非裸 onSend 文本。 */
@@ -77,6 +88,10 @@ export interface RoomChatProps {
   onSendEdit?: (originalEventId: string, body: string) => Promise<void> | void;
   /** 撤回自己的消息（redaction）。 */
   onRedact?: (eventId: string) => Promise<void> | void;
+  /** OPT-4（.271）：失败乐观副本重发（原 body/回复/线程/文件引用）。 */
+  onRetryFailed?: (msg: RoomMessage) => Promise<void> | void;
+  /** OPT-4（.271）：失败乐观副本移除（屏幕 + 模块级缓存）。 */
+  onRemoveFailed?: (msg: RoomMessage) => Promise<void> | void;
   /** 退出房间（房间详情 Drawer；forget=true 退出并删除/忘记）。 */
   onLeaveRoom?: (forget?: boolean) => Promise<void> | void;
   /** 任务房归档动作成功（房间详情 Drawer；归档/删除后父侧关闭当前房间并
@@ -148,6 +163,8 @@ export interface RoomChatProps {
   sessionState?: WorkerSessionState;
   /** 全部 Worker MXID——团队房间任一 Worker 正在输入则显蓝点。 */
   workerMxids?: Set<string>;
+  /** 当前房间由项目/Controller 权威数据判定为任务房（#374 隐式 steer）。 */
+  taskRoom?: boolean;
  /** （落点：聊天群内）：Worker MXID → 任务状态（头像角落灯；
  * 心跳优先派生，人类发送者无映射 → 不显）。 */
   workerSessionByMxid?: Record<string, WorkerSessionState>;

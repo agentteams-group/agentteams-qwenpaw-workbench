@@ -7,6 +7,7 @@ import {
   recordConsistencyRead,
   requestJsonConditional,
 } from "../shared";
+import { translate } from "../../i18n";
 import {
   cachedFetch,
   cachedRequest,
@@ -60,6 +61,11 @@ export interface WorkerInfo {
    * 取 tag 用 imageTag()；旧 Controller 无字段 = undefined）。 */
   image?: string;
   containerState: string;
+  /** Controller WorkerResponse：false=容器由外部管理（不提供容器生命周期动作）。 */
+  containerManaged?: boolean;
+  /** 控制器正在更新/重试中（生命周期诊断）。 */
+  updating?: boolean;
+  retrying?: boolean;
   matrixUserID: string;
   roomID: string;
   team: string;
@@ -109,6 +115,14 @@ export interface WorkerInfo {
   llmAcquireTimeout?: string;
   llmStreamFirstContentTimeout?: string;
   llmStreamIdleTimeout?: string;
+  /** OpenClaw 模型驱动自主检查（AgentTeams 1.2.8 #252；WorkerResponse 顶层
+   * 平铺透传，*bool omitempty：true=显式开 / false=显式关 / undefined=未设
+   * ——普通 Worker 默认关、Leader 跟随团队心跳周期）。仅 Manager/Admin 可写、
+   * 仅 openclaw runtime（服务端 403/400）；写 = PUT /workers/{name} 合并语义。 */
+  llmHeartbeatEnabled?: boolean | null;
+  /** 技能装载/启用异常（运行时自报，AgentTeams 1.2.8；非阻塞——已装载技能
+   * 不受影响；旧 Controller / 无异常 → undefined）。有值才渲染徽标。 */
+  skillWarnings?: string[];
 }
 
 export interface TeamInfo {
@@ -151,6 +165,7 @@ export interface HumanInfo {
   name: string;
   phase: string;
   displayName: string;
+  systemAdmin?: boolean;
   matrixUserID: string;
   permissionLevel?: number;
   accessibleTeams?: string[];
@@ -162,6 +177,16 @@ export interface HumanInfo {
   email?: string;
   initialPassword?: string;
   rooms?: string[];
+  /** L1-controlled L2 creation grants. */
+  canCreateTeams?: boolean;
+  maxTeams?: number;
+  canCreateWorkers?: boolean;
+  maxWorkers?: number;
+  /** 可重置密码（AgentTeams 1.2.8 #1665；列表+详情行 omitempty：true =
+   * 部署已启用密码重置 且 该账号可重置（非系统管理员 / 非外部身份源 /
+   * Matrix 账号已建 / 未删除）。重置入口渲染门；旧 Controller = undefined
+   * → 不显。权限由服务端独立核（平台 Admin，非 Manager）。 */
+  passwordResetAvailable?: boolean;
 }
 
 /** 员工入职响应——initialPassword 只在创建时返回一次（详情端点同样返回）。 */
@@ -176,6 +201,8 @@ export interface ManagerInfo {
    * Higress APIG Model API 名；空=跟随默认）。多 provider 部署下只改 model
    * 不改 provider = 仍走旧 provider。 */
   modelProvider?: string;
+  /** 子代理模型（ManagerResponse.subagentModel 透传；空/undefined = 未设）。 */
+  subagentModel?: string;
   /* ManagerResponse 已有 runtime/image 字段（omitempty），前端补声明。 */
   runtime?: string;
   image?: string;
@@ -275,6 +302,10 @@ export async function updateHumanAccess(
     permissionLevel: number;
     accessibleTeams: string[];
     accessibleWorkers: string[];
+    canCreateTeams?: boolean;
+    maxTeams?: number;
+    canCreateWorkers?: boolean;
+    maxWorkers?: number;
   },
 ): Promise<unknown> {
   const r = await controllerRequest("PUT", `/humans/${encodeURIComponent(name)}`, spec);
@@ -293,6 +324,40 @@ export async function fetchHumanDetail(name: string): Promise<HumanInfo> {
   )) as unknown as HumanInfo | null;
   return r ?? ({} as HumanInfo);
 }
+
+/** 重置密码前端预检（镜像服务端 human_password_reset.go 规则：
+ * utf8.RuneCountInString 8–128 + 去空白后非空；CJK 按 1 计）。返回错误码，
+ * null = 通过——纯前端减少往返，服务端校验权威（400 兜底）。 */
+export type ResetPasswordIssue = "too_short" | "too_long" | "blank" | null;
+export function validateResetPassword(pw: string): ResetPasswordIssue {
+  if (pw.trim() === "") return "blank";
+  const n = Array.from(pw).length;
+  if (n < 8) return "too_short";
+  if (n > 128) return "too_long";
+  return null;
+}
+
+/** 管理员重置人员密码（POST /api/v1/humans/{name}/reset-password，
+ * AgentTeams 1.2.8 #1665）。权限 = 平台 Admin（服务端 caller.Role 独立核，
+ * 非 Manager——前端 L1 标志只作入口显隐，403 照实呈现）。
+ * newPassword 8–128 字符（validateResetPassword 预检）；
+ * 204 = 成功（无 body；服务端同时清 Matrix 侧 initialPassword 并记审计）；
+ * 400 密码长度非法 / 403 无权限 / 404 用户不存在 / 409 此账号不可重置
+ * （系统管理员/外部身份源/删除中）/ 502 聊天服务确认失败 /
+ * 503 本部署未启用密码重置。 */
+export async function resetHumanPassword(
+  name: string,
+  newPassword: string,
+): Promise<void> {
+  await controllerRequest(
+    "POST",
+    `/humans/${encodeURIComponent(name)}/reset-password`,
+    { newPassword },
+  );
+  invalidateTags(["teams", "admin"]);
+  lruInvalidate("crd:");
+}
+
 /** 创建团队——workerMembers 必须引用已存在的 Worker CR，且 ≥1。 */
 export async function createTeam(body: Record<string, unknown>): Promise<unknown> {
   const r = await controllerRequest("POST", "/teams", body);
@@ -356,6 +421,9 @@ interface GatewayProbeResult {
   latencyMs: number;
   consumer: string;
   kind: "model" | "mcp";
+  /** 旧分支 harness 健康契约（unify health contracts）：探针 202 队列响应
+   * 可携带 status（如 pending）；保留供旧消费方/契约兼容。 */
+  status?: string;
   /** PR #1721 Harness 健康/模型探测队列响应：202 → {status:"pending", queued:true,
    * request_id, expires_at}；随后轮询 GET /workers|managers/{name}/health。 */
   queued?: boolean;
@@ -372,6 +440,88 @@ export const probeWorkerGateway = (
     `/workers/${encodeURIComponent(name)}/gateway-probe`,
     kind === "mcp" && server ? { kind, server } : { kind },
   ) as Promise<GatewayProbeResult>;
+
+/** Harness 健康探测（POST /api/v1/workers/{name}/health/probe，PR #1721）：
+ * 202 入队（queued/request_id/expires_at）；读 GET /workers/{name}/health 直到
+ * request_id 匹配或到期。与 gateway-probe kind=model 同一契约（后者委托）。 */
+export const probeWorkerHealth = (name: string) =>
+  controllerRequest(
+    "POST",
+    `/workers/${encodeURIComponent(name)}/health/probe`,
+    {},
+  ) as Promise<GatewayProbeResult>;
+
+/** Manager Harness 健康报告（GET /api/v1/managers/{name}/health）。 */
+export async function fetchManagerHealth(
+  name: string,
+): Promise<WorkerHealthReport | null> {
+  try {
+    const r = (await controllerRequest(
+      "GET",
+      `managers/${encodeURIComponent(name)}/health`,
+    )) as unknown;
+    if (r && typeof r === "object" && "status" in (r as object)) {
+      return r as WorkerHealthReport;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Manager Harness 健康探测（POST /api/v1/managers/{name}/health/probe；202 入队）。 */
+export const probeManagerHealth = (name: string) =>
+  controllerRequest(
+    "POST",
+    `/managers/${encodeURIComponent(name)}/health/probe`,
+    {},
+  ) as Promise<GatewayProbeResult>;
+
+/** Manager 模型网关身份探测（POST /api/v1/managers/{name}/gateway-probe，
+ * AgentTeams 1.2.8 #1650，Manager/Admin only）。Manager 探测仅支持
+ * kind:"model"（服务端对 mcp 恒 400：manager probes support model only）。
+ * 完成时恒 HTTP 200 + {success, message, latencyMs, consumer:"manager", kind}；
+ * 403 无权限 / 409 未设模型或无可用网关路由或身份凭据不可用 /
+ * 501 该 provider 探测不支持 / 503 gateway 未配置 = 显式错误码
+ * （httpErrorStatus 取）；服务端 20s 超时。 */
+export const probeManagerGateway = (name: string) =>
+  controllerRequest(
+    "POST",
+    `/managers/${encodeURIComponent(name)}/gateway-probe`,
+    { kind: "model" },
+  ) as Promise<GatewayProbeResult>;
+
+/** Manager 模型配置状态（GET /api/v1/managers/{name}/model-status，
+ * AgentTeams 1.2.8 #1650，只读、绝不拨号上游模型）：
+ * 200 → {configured, model}（configured = model 已设 且 存在可用网关路由
+ * 或已声明 provider）；404 manager 不存在 / 502 读网关配置失败 /
+ * 503 gateway 未配置。旧 Controller 无此端点（404/405）→ null，
+ * 调用方按「无状态行」诚实降级。 */
+interface ManagerModelStatus {
+  configured: boolean;
+  model: string;
+}
+export async function fetchManagerModelStatus(
+  name: string,
+): Promise<ManagerModelStatus | null> {
+  try {
+    const r = (await controllerRequest(
+      "GET",
+      `managers/${encodeURIComponent(name)}/model-status`,
+    )) as unknown;
+    if (
+      r &&
+      typeof r === "object" &&
+      typeof (r as ManagerModelStatus).configured === "boolean"
+    ) {
+      return r as ManagerModelStatus;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** 修复网关授权（POST /gateway/consumers/{name}/bind，幂等）——
  * Controller 侧把该 Consumer 授权到配置的 AI 模型 API（Higress）。Worker 的
  * Consumer 名固定为 `worker-<runtimeName>`（member_reconcile.go 同口径），
@@ -553,7 +703,7 @@ export async function listWorkerSummaries(
       fetchControllerJson<unknown>(STATUS_PATH, strongOpts),
     ]);
     if (statusPayload === NOT_MODIFIED) {
-      throw new Error("status 视图返回 304（契约恒 200）——请重新读取");
+      throw new Error(translate("status 视图返回 304（契约恒 200）——请重新读取"));
     }
     const statusRows = normalizeRows(statusPayload);
     // ③ 按 name 合并（status 覆盖同名字段 + membership + 顺序）
@@ -688,8 +838,9 @@ function fetchListSafe(
 
 /** （L2 双模式，调研 P0 + 上游 l2-worker-scoped-write.md
  * / team-skills.md 已合 main）：L2 身份（Matrix token，无 admin token）取数。
- * 与 fetchAdminData 的区别：humans/managers 是 L1 管理面（L2 无权限或无意义）
- * → 失败置空不炸；workers/teams 是 L2 技能中心正源（Controller 按
+ * 与 fetchAdminData 的区别：humans/managers 是 L1 管理面（L2 无权限）→
+ * 不拨端点、直接置空（0.5.2-beta9.99 起，此前为「拨了置空」= 每次加载两条
+ * 必然 403 的控制台噪声）；workers/teams 是 L2 技能中心正源（Controller 按
  * accessibleTeams 自动 scope——standalone worker 隐藏，防探测）。 */
 /** cachedFetch 包裹（admin/l2，TTL 30s + SWR 30s，tags
  * ["admin"]）——L2 身份取数，与 admin/data 同标签（写失效一起清）。 */
@@ -769,34 +920,3 @@ export async function fetchWorkerHealth(
     return null;
   }
 }
-
-export const probeWorkerHealth = (name: string) =>
-  controllerRequest(
-    "POST",
-    `/workers/${encodeURIComponent(name)}/health/probe`,
-    {},
-  ) as Promise<GatewayProbeResult>;
-
-export async function fetchManagerHealth(
-  name: string,
-): Promise<WorkerHealthReport | null> {
-  try {
-    const r = (await controllerRequest(
-      "GET",
-      `managers/${encodeURIComponent(name)}/health`,
-    )) as unknown;
-    if (r && typeof r === "object" && "status" in (r as object)) {
-      return r as WorkerHealthReport;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-export const probeManagerHealth = (name: string) =>
-  controllerRequest(
-    "POST",
-    `/managers/${encodeURIComponent(name)}/health/probe`,
-    {},
-  ) as Promise<GatewayProbeResult>;

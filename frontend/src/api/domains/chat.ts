@@ -2,8 +2,20 @@
 
 import { isRecord } from "../../lib/parse.ts";
 import { requestJson } from "../shared";
+import { translate } from "../../i18n";
 import { cachedRequest, invalidateTags } from "../../requestCache";
+import {
+  ASSISTANT_REMINDER_KEY,
+  parseAssistantReminder,
+  type AssistantReminderMarker,
+} from "../../lib/assistantReminder.ts";
+import {
+  normalizeApprovalEvent,
+  type ApprovalEventSnapshot,
+} from "../../lib/approvalEvent.ts";
 import { FILE_REFS_CONTENT_KEY, parseFileRefs } from "../../lib/file-refs";
+import { hitlAuditForLegacyAnswer } from "../../lib/hitlAudit";
+import { recordHitlAudit } from "./audit";
 import type { FileRef } from "../../lib/file-refs";
 import {
   parseAgentExecution,
@@ -29,11 +41,6 @@ import {
   parseImageAlbum,
   type ImageAlbumItem,
 } from "../../lib/mediaGallery";
-import {
-  ASSISTANT_REMINDER_KEY,
-  parseAssistantReminder,
-  type AssistantReminderMarker,
-} from "../../lib/assistantReminder";
 import { isInternalCoordinationContent } from "../../lib/chatNoise";
 import { fetchOriginal } from "../../lib/mediaClient";
 import { attentionSubmissionIdFromContent } from "../../pending/parse";
@@ -51,6 +58,8 @@ export interface RoomMessage {
   /** m.file/m.image 字节数（content.info.size）——文件卡
  * 尺寸显示 + FilePreview 大小守卫（此前映射漏带 info，尺寸恒空）。 */
   size?: number;
+  /** m.video content.info.thumbnail_url（mxc://）——视频封面。 */
+  thumbnail_url?: string;
   /** 乐观回显标记：本地插入尚未被服务器确认。 */
   pending?: boolean;
   /** 发送失败标记：pending 消息发送失败后置位，可重试。 */
@@ -114,6 +123,9 @@ export interface RoomMessage {
   /** AgentTeams 执行控制信号（content['com.agentteams.execution']，
  * AT 1.3.0 / Dashboard #286 #326）：聊天页据此显示停止/steer 控制。 */
   execution?: AgentExecutionSignal;
+  /** content['org.agentteams.progress_only'] 或有 execution 的纯状态帧：
+ * 供控制/状态消费，不进入聊天正文。 */
+  progressOnly?: boolean;
   /** Matrix 工具审批请求/终态回执（content['org.agentteams.approval']）。 */
   runtimeApproval?: RuntimeApproval;
   /** 自己或他人的结构化答复（content['com.agentteams.answer']）。 */
@@ -145,6 +157,7 @@ export interface RoomMessage {
 export type RunToolStatus = "pending" | "running" | "succeeded" | "failed";
 
 export type RunErrorKind = "cancelled" | "failed" | "quiet";
+export type RunEndKind = "completed" | RunErrorKind;
 
 export interface RunBlockThinking {
   type: "thinking";
@@ -158,6 +171,13 @@ export interface RunBlockText {
   isStreaming?: boolean;
 }
 
+export interface RunSubagentInfo {
+  id?: string;
+  name?: string;
+  task?: string;
+  status?: string;
+}
+
 export interface RunBlockToolCall {
   type: "tool_call";
   tool_name: string;
@@ -167,6 +187,11 @@ export interface RunBlockToolCall {
   started_at?: number;
   finished_at?: number;
   result?: unknown;
+  /** AgentTeams runtime #389：子智能体操作类型与目标。 */
+  subagent_action?: string;
+  subagent_target?: string;
+  /** Dashboard #393：runtime 执行块里的子智能体列表。 */
+  subagents?: RunSubagentInfo[];
 }
 
 export interface RunBlockConfirmation {
@@ -195,12 +220,20 @@ export interface RunBlockError {
   title: string;
 }
 
+export interface RunBlockEnd {
+  type: "end";
+  kind: RunEndKind;
+  title: string;
+}
+
+export type RunEndingBlock = RunBlockError | RunBlockEnd;
+
 export type RunBlock =
   | RunBlockThinking
   | RunBlockText
   | RunBlockToolCall
   | RunBlockConfirmation
-  | RunBlockError;
+  | RunEndingBlock;
 
 /** 运行时块信封的 content 键。 */
 export const RUN_BLOCK_CONTENT_KEY = "org.agentteams.run";
@@ -213,6 +246,7 @@ const RUN_TOOL_STATUSES: RunToolStatus[] = [
 ];
 
 const RUN_ERROR_KINDS: RunErrorKind[] = ["cancelled", "failed", "quiet"];
+const RUN_END_KINDS: RunEndKind[] = ["completed", ...RUN_ERROR_KINDS];
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
@@ -252,6 +286,22 @@ function normalizeConfirmationQuestions(
   return out.length > 0 ? out : undefined;
 }
 
+function normalizeSubagents(raw: unknown): RunSubagentInfo[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: RunSubagentInfo[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const item: RunSubagentInfo = {
+      ...(isNonEmptyString(entry.id) ? { id: entry.id } : {}),
+      ...(isNonEmptyString(entry.name) ? { name: entry.name } : {}),
+      ...(isNonEmptyString(entry.task) ? { task: entry.task } : {}),
+      ...(isNonEmptyString(entry.status) ? { status: entry.status } : {}),
+    };
+    if (Object.keys(item).length > 0) out.push(item);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 /** v1 块归一化：必填字段缺失/非法 → null（跳过，不修复）；可选字段补默认。 */
 function normalizeV1Block(raw: unknown): RunBlock | null {
   if (!isRecord(raw)) return null;
@@ -272,6 +322,7 @@ function normalizeV1Block(raw: unknown): RunBlock | null {
       };
     case "tool_call":
       if (!isNonEmptyString(raw.tool_name)) return null;
+      const subagents = normalizeSubagents(raw.subagents);
       return {
         type: "tool_call",
         tool_name: raw.tool_name,
@@ -289,6 +340,13 @@ function normalizeV1Block(raw: unknown): RunBlock | null {
           ? { finished_at: raw.finished_at }
           : {}),
         ...("result" in raw ? { result: raw.result } : {}),
+        ...(isNonEmptyString(raw.subagent_action)
+          ? { subagent_action: raw.subagent_action }
+          : {}),
+        ...(isNonEmptyString(raw.subagent_target)
+          ? { subagent_target: raw.subagent_target }
+          : {}),
+        ...(subagents ? { subagents } : {}),
       };
     case "confirmation": {
       if (!isNonEmptyString(raw.tool_name) || !isNonEmptyString(raw.confirmation_id)) {
@@ -339,14 +397,20 @@ function normalizeV1Block(raw: unknown): RunBlock | null {
           : {}),
       };
     }
-    case "error":
-      if (!RUN_ERROR_KINDS.includes(raw.kind as RunErrorKind)) return null;
-      if (!isNonEmptyString(raw.title)) return null;
-      return {
-        type: "error",
-        kind: raw.kind as RunErrorKind,
-        title: raw.title,
-      };
+    case "end":
+    case "error": {
+      const type = raw.type;
+      const nested = isRecord(raw.payload) ? raw.payload : undefined;
+      const kind = raw.kind ?? nested?.kind;
+      const title = raw.title ?? raw.message ?? nested?.title;
+      if (!isNonEmptyString(title)) return null;
+      if (type === "end") {
+        if (!RUN_END_KINDS.includes(kind as RunEndKind)) return null;
+        return { type, kind: kind as RunEndKind, title };
+      }
+      if (!RUN_ERROR_KINDS.includes(kind as RunErrorKind)) return null;
+      return { type, kind: kind as RunErrorKind, title };
+    }
     default:
       return null;
   }
@@ -554,10 +618,10 @@ export async function downloadViaHost(
     try {
       const isElectron = /electron/i.test(navigator.userAgent || "");
       const where = isElectron
-        ? "操作系统「下载」文件夹（桌面版不提供下载列表，如 Windows C:\\Users\\<用户名>\\Downloads）"
-        : "浏览器默认下载目录";
+        ? translate("操作系统「下载」文件夹（桌面版不提供下载列表，如 Windows C:\\Users\\<用户名>\\Downloads）")
+        : translate("浏览器默认下载目录");
       window.QwenPaw?.host?.antd?.message?.success?.(
-        `已下载到${where}：${filename}`,
+        translate("已下载到{w}：{f}", { w: where, f: filename }),
       );
     } catch {
       /* 宿主 antd 不可用时静默——下载本身已成功 */
@@ -681,6 +745,22 @@ export async function fetchEventContext(
   };
 }
 
+/** Fetch one Matrix event for the pending approval action panel. Returns the
+ * root request id (m.replace carriers normalize to their target) and the
+ * effective content. Callers keep the result transient and never persist
+ * approval parameters. */
+export async function fetchRoomEventSnapshot(
+  roomId: string,
+  eventId: string,
+): Promise<ApprovalEventSnapshot> {
+  const raw = await requestJson(
+    `/agentteams-proxy/matrix/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(eventId)}`,
+  );
+  const snapshot = normalizeApprovalEvent(raw, eventId);
+  if (!snapshot) throw new Error("invalid Matrix event response");
+  return snapshot;
+}
+
 interface MarkReadResult {
   ok: boolean;
   marked: number;
@@ -718,6 +798,35 @@ export async function markAllRoomsRead(
   }
 }
 
+/** 事件驱动的增量追平：从最新一页向更早翻，直到命中已知 event 或达到
+ * page 上限。修复 poll 只拉 10 条导致「断连期间 >10 条新消息永久丢失」。
+ * 返回按 ts+event_id 升序去重后的并集；known 为空时只取第一页（不深翻）。 */
+export async function fetchRoomMessagesCatchup(
+  roomId: string,
+  known: ReadonlySet<string>,
+  opts: { pageSize?: number; maxPages?: number } = {},
+): Promise<RoomMessage[]> {
+  const pageSize = Math.max(1, Math.min(100, Math.trunc(opts.pageSize ?? 50)));
+  const maxPages = Math.max(1, Math.min(20, Math.trunc(opts.maxPages ?? 10)));
+  const byId = new Map<string, RoomMessage>();
+  let from: string | undefined;
+  for (let pageNo = 0; pageNo < maxPages; pageNo += 1) {
+    const page = await fetchRoomMessages(roomId, pageSize, from);
+    if (page.error) break;
+    let hitKnown = false;
+    for (const m of page.messages) {
+      byId.set(m.event_id, m);
+      if (known.has(m.event_id)) hitKnown = true;
+    }
+    if (hitKnown || page.messages.length === 0 || !page.end) break;
+    if (known.size === 0) break; // 首开/无窗口：不向深历史追
+    from = page.end;
+  }
+  const out = Array.from(byId.values());
+  out.sort((a, b) => a.origin_server_ts - b.origin_server_ts || (a.event_id < b.event_id ? -1 : a.event_id > b.event_id ? 1 : 0));
+  return out;
+}
+
 export async function fetchRoomMessages(
   roomId: string,
   limit = 50,
@@ -725,11 +834,16 @@ export async function fetchRoomMessages(
 ): Promise<RoomMessagesPage> {
   const params = new URLSearchParams({ dir: "b", limit: String(limit) });
   if (from) params.set("from", from);
-  let payload: { chunk?: unknown[]; end?: string; start?: string };
+  let payload: {
+    chunk?: unknown[];
+    messages?: unknown[];
+    end?: string;
+    start?: string;
+  };
   try {
     payload = (await requestJson(
       `/agentteams-proxy/matrix/rooms/${encodeURIComponent(roomId)}/messages?${params.toString()}`,
-    )) as { chunk?: unknown[]; end?: string; start?: string };
+    )) as { chunk?: unknown[]; messages?: unknown[]; end?: string; start?: string };
   } catch (e) {
     // 404 = 房间数据已被清理（升级后僵尸房间）——返回空页 + 标记，不报错阻塞。
     if (e instanceof Error && e.message.includes("HTTP 404")) {
@@ -737,6 +851,27 @@ export async function fetchRoomMessages(
     }
     throw e;
   }
+  // 两代后端契约：workbench 需要 raw Matrix chunk（content/formatted/
+  // relates_to/end token），DSH 会话只返回裁剪后的 messages。缺失 chunk 时
+  // 把 messages 归一成最小 m.room.message，避免聊天页静默空白。
+  const rawChunk: unknown[] = Array.isArray(payload.chunk)
+    ? payload.chunk
+    : Array.isArray(payload.messages)
+      ? payload.messages.map((m) => {
+          const mm = (m || {}) as Record<string, unknown>;
+          return {
+            type: "m.room.message",
+            event_id: String(mm.event_id || ""),
+            sender: String(mm.sender || ""),
+            origin_server_ts: Number(mm.origin_server_ts || 0),
+            content: {
+              msgtype: String(mm.msgtype || "m.text"),
+              body: String(mm.body || ""),
+            },
+          };
+        })
+      : [];
+
   // m.replace 编辑事件聚合（Element 同款——替换事件不独立
   // 显示，m.new_content 写回原消息 + edited 标记）。预扫一轮建映射。
   // ts/eventId = 编辑事件自身的 origin_server_ts / event_id（读模型
@@ -744,7 +879,15 @@ export async function fetchRoomMessages(
   // revision collapse 同语义）。
   const replaceMap = new Map<
     string,
-    { body: string; msgtype: string; ts: number; eventId: string; formatted?: string }
+    {
+      body: string;
+      msgtype: string;
+      ts: number;
+      eventId: string;
+      formatted?: string;
+      /** 完整 m.new_content——content 派生字段（运行块/进度标记/执行信号）按它取。 */
+      newContent: Record<string, unknown>;
+    }
   >();
   const isReplaceEvent = (ev: Record<string, unknown>): boolean => {
     const c = (ev.content as Record<string, unknown>) || {};
@@ -753,7 +896,7 @@ export async function fetchRoomMessages(
       | undefined;
     return !!(rel && rel.rel_type === "m.replace" && rel.event_id);
   };
-  for (const raw of payload.chunk || []) {
+  for (const raw of rawChunk) {
     if (typeof raw !== "object" || raw === null) continue;
     const ev = raw as Record<string, unknown>;
     if (ev.type !== "m.room.message" || !isReplaceEvent(ev)) continue;
@@ -776,9 +919,10 @@ export async function fetchRoomMessages(
         nc.format === "org.matrix.custom.html"
           ? (nc.formatted as string | undefined)
           : undefined,
+      newContent: nc,
     });
   }
-  const messages: RoomMessage[] = (payload.chunk || [])
+  const messages: RoomMessage[] = rawChunk
     .filter(
       (ev): ev is Record<string, unknown> =>
         typeof ev === "object" && ev !== null,
@@ -794,12 +938,22 @@ export async function fetchRoomMessages(
     )
     .map((ev) => {
       const content = (ev.content as Record<string, unknown>) || {};
-      const info = (content.info as Record<string, unknown>) || {};
       const eventId0 = String(ev.event_id || "");
       // 撤回（redaction）：unsigned.redacted_because 存在 = 事件被红条。
       const unsigned = (ev.unsigned as Record<string, unknown>) || {};
       const redacted = Boolean(unsigned.redacted_because);
       const editedBy = redacted ? undefined : replaceMap.get(eventId0);
+      // 编辑（m.replace）：协议约定 m.new_content 是替换后的完整内容
+      // （qwenpaw channel.py `_edit_matrix_event`：最终编辑显式清
+      // progress_only；native 进度协议 `progress.py`：tool_call 的
+      // running→succeeded/failed 状态更新写进 m.new_content）。
+      // body/msgtype/formatted 之外，运行块/进度标记/执行信号等 content
+      // 派生字段也以 new_content 为准（缺键回退原事件 content）；线程/
+      // 引用关系仍取原事件的 m.relates_to（编辑事件自身是 m.replace）。
+      const effContent: Record<string, unknown> = editedBy?.newContent
+        ? { ...content, ...editedBy.newContent }
+        : content;
+      const info = (effContent.info as Record<string, unknown>) || {};
       // 引用/线程回复解析：m.in_reply_to（用户引用回复）+ m.thread（Agent 线程协议，
       // agentteams-matrix-channel L3618 实锤：rel_type "m.thread" + event_id=thread root）。
       // 两协议分离（§4.1 读模型）：m.in_reply_to → reply（引用横幅）；
@@ -847,7 +1001,7 @@ export async function fetchRoomMessages(
       // P0 人工介入闭环：@我 结构化提及 + 答复关联证据。
       // in_reply_to 只认标准回复；reference 只认 m.reference；
       // m.thread 不进这两个字段（任务书 §5 禁令）。
-      const mentionsRaw = (content["m.mentions"] as
+      const mentionsRaw = (effContent["m.mentions"] as
         | { user_ids?: unknown }
         | undefined)?.user_ids;
       const mentions = Array.isArray(mentionsRaw)
@@ -871,10 +1025,19 @@ export async function fetchRoomMessages(
         }
       }
       // workflow 卡片载荷透传（规则 1：content 键存在且为对象）。
-      const rawWorkflow = content["agentteams.workflow"];
+      const rawWorkflow = effContent["agentteams.workflow"];
       // 结构化运行时块（org.agentteams.run）——无块/畸形 → undefined（回退 body）。
-      const runBlocks = redacted ? undefined : parseRunBlocks(content);
-      const execution = redacted ? undefined : parseAgentExecution(content);
+      const runBlocks = redacted ? undefined : parseRunBlocks(effContent);
+      const execution = redacted ? undefined : parseAgentExecution(effContent);
+      const rawBody = String(effContent.body || "");
+      const rawMsgtype = String(effContent.msgtype || "m.text");
+      const isExecutionStatusFrame =
+        !!execution &&
+        rawMsgtype === "m.notice" &&
+        /^(running|failed|completed|stopped|stopping|unavailable)$/i.test(rawBody.trim());
+      const progressOnly = !redacted && (
+        effContent["org.agentteams.progress_only"] === true || isExecutionStatusFrame
+      );
       const runtimeApproval = redacted
         ? undefined
         : parseRuntimeApproval(content[RUNTIME_APPROVAL_KEY]);
@@ -914,7 +1077,7 @@ export async function fetchRoomMessages(
       const secureInputReceiptRaw = content[SECURE_INPUT_RECEIPT_KEY];
       const transactionIdRaw = unsigned.transaction_id;
       // 团队共享文件引用（#87）——容错解析（信封/裸数组/畸形丢弃）。
-      const refs = parseFileRefs(content[FILE_REFS_CONTENT_KEY]);
+      const refs = parseFileRefs(effContent[FILE_REFS_CONTENT_KEY]);
       return {
         event_id: eventId0,
         sender: String(ev.sender || ""),
@@ -938,6 +1101,10 @@ export async function fetchRoomMessages(
         // 守卫（此前映射漏带，聊天文件卡尺寸恒空）。
         size:
           redacted || typeof info.size !== "number" ? undefined : info.size,
+        thumbnail_url:
+          redacted || typeof info.thumbnail_url !== "string"
+            ? undefined
+            : info.thumbnail_url,
         reply: redacted ? undefined : reply,
         workflow: redacted ? null : (isWorkflowPayload(rawWorkflow) ? rawWorkflow : null),
         file_refs: redacted || refs.length === 0 ? undefined : refs,
@@ -952,7 +1119,9 @@ export async function fetchRoomMessages(
           : {}),
         ...(runBlocks ? { runBlocks } : {}),
         ...(execution ? { execution } : {}),
+        ...(progressOnly ? { progressOnly: true } : {}),
         ...(runtimeApproval ? { runtimeApproval } : {}),
+        ...(assistantReminder ? { assistantReminder } : {}),
         ...(answerContent ? { answerContent } : {}),
         ...(taskArtifact ? { taskArtifact } : {}),
         ...(album ? { album } : {}),
@@ -975,29 +1144,12 @@ export async function fetchRoomMessages(
         ...(redacted ? { redacted: true } : {}),
       };
     });
-  // m.reaction 聚合（Element 同款交互，独立实现）：m.annotation rel_type
-  // 的独立事件，按 event_id 聚合 emoji → 计数附加到对应消息。
-  const reactionsMap = new Map<string, Record<string, number>>();
-  for (const ev of payload.chunk || []) {
-    if (typeof ev !== "object" || ev === null) continue;
-    const e = ev as Record<string, unknown>;
-    if (e.type !== "m.reaction") continue;
-    const content = (e.content as Record<string, unknown>) || {};
-    const relates = content["m.relates_to"] as
-      | Record<string, unknown>
-      | undefined;
-    if (!relates || relates.rel_type !== "m.annotation") continue;
-    const targetId = String(relates.event_id || "");
-    const key = String(relates.key || "");
-    if (!targetId || !key) continue;
-    if (!reactionsMap.has(targetId)) reactionsMap.set(targetId, {});
-    const counts = reactionsMap.get(targetId)!;
-    counts[key] = (counts[key] || 0) + 1;
-  }
-  for (const m of messages) {
-    const r = reactionsMap.get(m.event_id);
-    if (r && Object.keys(r).length > 0) m.reactions = r;
-  }
+  // GAP-23（0.5.2-beta9.214 用户拍板「删死代码」，beta9.216 收口执行）：
+  // 旧版此处有 m.reaction 聚合（按 event_id 聚合 emoji → 计数）——但 proxy
+  // 对房间 /messages 默认注入 filter={types:[m.room.message]}，m.reaction
+  // 事件永远到不了前端 = 死代码，已删。Message.reactions 类型字段 +
+  // ReactionChips 显示组件保留（无数据时渲染空）；快捷表情发送面 = 独立
+  // 产品面（sendReaction），不动。
   // 显式按时间升序——此前顺序完全依赖 Matrix /messages chunk 的
   // 原始返回序，话题面板（replies 是 visibleMessages 子集）出现"从上到下
   // 不是从旧到新"（反馈）。JS sort 稳定：同 ts 保持 chunk 相对序。
@@ -1036,7 +1188,7 @@ export async function uploadMedia(
   });
   const data = (await resp.json()) as { content_uri?: string; detail?: string };
   if (!resp.ok || !data.content_uri) {
-    throw new Error(data.detail || `上传失败 HTTP ${resp.status}`);
+    throw new Error(data.detail || translate("上传失败 HTTP {s}", { s: resp.status }));
   }
   return data.content_uri;
 }
@@ -1096,9 +1248,11 @@ export async function sendRoomFile(
     msgtype: "m.file" | "m.image";
     mimetype?: string;
     size?: number;
+    extraContent?: Record<string, unknown>;
   },
 ): Promise<{ event_id: string }> {
   const content: Record<string, unknown> = {
+    ...(opts.extraContent || {}),
     msgtype: opts.msgtype,
     body: opts.filename,
     url: opts.mxcUri,
@@ -1240,7 +1394,13 @@ export async function sendApprovalCommand(
       },
     };
   }
-  return sendMatrixMessage(roomId, content, { txnPrefix: "wb-apr" });
+  const result = await sendMatrixMessage(roomId, content, { txnPrefix: "wb-apr" });
+  if (replyTo?.event_id) {
+    void recordHitlAudit(
+      hitlAuditForLegacyAnswer(roomId, replyTo.event_id, targetMxid, cmd),
+    );
+  }
+  return result;
 }
 
 /** 编辑自己的消息（Element 同款标注编辑，CS-API m.replace）：
@@ -1324,12 +1484,15 @@ export async function renameRoom(
 }
 
 /** 房间权限诊断（改名 403 根因展示）。
- * 实测：Controller/Manager 创建的房间 m.room.power_levels 状态
- * 内容为 null（上游 power_level_content_override 在 Tuwunel 落库异常）→
- * Tuwunel 按默认严格表（m.room.name 需 50）→ L2/普通成员恒 403，
- * Element 同名输入框也是灰色（非 Element 问题）。 */
+ * 2026-12-09 live 复验（d41 房间）推翻旧「平台侧已知问题」判断：
+ * CS-API state-event 端点按 Matrix 规范直接返回 power-level 内容
+ * （顶层平铺 users/events/... 键，非 {type,state_key,origin_server_ts,
+ * content} 事件信封）——旧版按信封读 raw.content 恒得 null，误判为
+ * 「Tuwunel 落库异常」，并因此在实际允许改名的房间永久禁用改名
+ * 保存按钮（RoomChatSidebar okButtonProps.disabled）+ 误导性告警。
+ * 现双形态兼容（平铺 canonical + 信封回退）。 */
 export interface RoomPowerInfo {
-  /** null = 权限表内容缺失（平台侧已知问题） */
+  /** null = 状态事件缺席或形态不可识别 */
   content: Record<string, unknown> | null;
   myLevel: number;
   nameRequired: number;
@@ -1345,7 +1508,16 @@ export async function fetchRoomPowerInfo(
       roomId,
     )}/state/m.room.power_levels`,
   )) as Record<string, unknown>;
-  const c = (raw.content ?? null) as Record<string, unknown> | null;
+  // canonical CS-API 响应 = 顶层平铺（users/users_default/events_default
+  // 键）；个别代理可能包一层 {content:{...}}。双形态兼容。
+  const c =
+    "content" in raw &&
+    raw.content !== null &&
+    typeof raw.content === "object"
+      ? (raw.content as Record<string, unknown>)
+      : "users" in raw || "users_default" in raw || "events_default" in raw
+        ? raw
+        : null;
   if (!c) {
     return { content: null, myLevel: 0, nameRequired: 50, canRename: false };
   }

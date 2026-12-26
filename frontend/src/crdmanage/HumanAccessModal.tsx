@@ -18,6 +18,7 @@ import {
 import type { ThemeColors } from "../theme";
 import { copyText } from "../util";
 import type { TrFn } from "./types";
+import { translate } from "../i18n";
 import LevelHelp from "./LevelHelp";
 
 const host = window.QwenPaw.host;
@@ -34,6 +35,10 @@ interface AccessDraft {
   permissionLevel: number;
   accessibleTeams: string[];
   accessibleWorkers: string[];
+  canCreateTeams: boolean;
+  maxTeams: number;
+  canCreateWorkers: boolean;
+  maxWorkers: number;
 }
 
 function toDraft(h: HumanInfo | null): AccessDraft {
@@ -41,6 +46,10 @@ function toDraft(h: HumanInfo | null): AccessDraft {
     permissionLevel: h?.permissionLevel ?? 2,
     accessibleTeams: h?.accessibleTeams ?? [],
     accessibleWorkers: h?.accessibleWorkers ?? [],
+    canCreateTeams: h?.canCreateTeams ?? false,
+    maxTeams: h?.maxTeams ?? 0,
+    canCreateWorkers: h?.canCreateWorkers ?? false,
+    maxWorkers: h?.maxWorkers ?? 0,
   };
 }
 
@@ -53,11 +62,15 @@ function buildMergePatchCmd(name: string, d: AccessDraft): string {
       permissionLevel: d.permissionLevel,
       accessibleTeams: d.accessibleTeams,
       accessibleWorkers: d.accessibleWorkers,
+      canCreateTeams: d.canCreateTeams,
+      maxTeams: d.maxTeams,
+      canCreateWorkers: d.canCreateWorkers,
+      maxWorkers: d.maxWorkers,
     },
   });
   return [
-    "# 在运行 agentteams-controller 的宿主机执行",
-    "# 生效：reconcile 周期（约 5 分钟）内把此人拉入/移出团队房间",
+    translate("# 在运行 agentteams-controller 的宿主机执行"),
+    translate("# 生效：reconcile 周期（约 5 分钟）内把此人拉入/移出团队房间"),
     "docker exec agentteams-controller sh -c '",
     "TOKEN=$(cut -d, -f1 /data/agentteams-controller/pki/token.csv)",
     `curl -sk -X PATCH "https://127.0.0.1:6443/apis/agentteams.io/v1beta1/namespaces/default/humans/${name}" \\`,
@@ -178,6 +191,10 @@ export default function HumanAccessModal({
         permissionLevel: draft.permissionLevel,
         accessibleTeams: draft.accessibleTeams,
         accessibleWorkers: draft.accessibleWorkers,
+        canCreateTeams: draft.canCreateTeams,
+        maxTeams: draft.maxTeams,
+        canCreateWorkers: draft.canCreateWorkers,
+        maxWorkers: draft.maxWorkers,
       });
       setSaveMsg({ kind: "ok", text: tr("已保存") });
       onSaved?.();
@@ -243,6 +260,7 @@ export default function HumanAccessModal({
       }
     >
       <div style={{ display: "grid", gap: 12 }}>
+        <style>{".wb-l2-limit { height: 30px !important; } .wb-l2-limit input { text-align: center !important; height: 30px !important; line-height: 30px !important; padding-top: 0 !important; padding-bottom: 0 !important; box-sizing: border-box; }"}</style>
         <div style={{ fontSize: 11, color: t.textSecondary }}>
           {tr(
             "级别 / 可访问团队 / 可访问 Worker 一次保存；旧版 Controller（无 PUT /humans）自动回落「生成命令」。",
@@ -315,6 +333,38 @@ export default function HumanAccessModal({
           }
           t={t}
         />
+
+        {draft.permissionLevel === 2 ? (
+          <div style={{ marginTop: 10, padding: 10, border: `1px solid ${t.border}`, borderRadius: 6 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>{tr("L2 创建权限（L1 控制）")}</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+              <antd.Checkbox
+                checked={draft.canCreateTeams}
+                onChange={(e: { target: { checked: boolean } }) => setDraft((d) => ({ ...d, canCreateTeams: e.target.checked }))}
+              >{tr("可新建团队")}</antd.Checkbox>
+              <antd.InputNumber
+                size="small" min={0} style={{ flex: 1, minWidth: 80 }}
+                className="wb-l2-limit"
+                value={draft.maxTeams}
+                onChange={(v: number | string | null) => setDraft((d) => ({ ...d, maxTeams: Number(v) || 0 }))}
+                placeholder={tr("上限（0=不限）")}
+              />
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <antd.Checkbox
+                checked={draft.canCreateWorkers}
+                onChange={(e: { target: { checked: boolean } }) => setDraft((d) => ({ ...d, canCreateWorkers: e.target.checked }))}
+              >{tr("可新建 Worker")}</antd.Checkbox>
+              <antd.InputNumber
+                size="small" min={0} style={{ flex: 1, minWidth: 80 }}
+                className="wb-l2-limit"
+                value={draft.maxWorkers}
+                onChange={(v: number | string | null) => setDraft((d) => ({ ...d, maxWorkers: Number(v) || 0 }))}
+                placeholder={tr("上限（0=不限）")}
+              />
+            </div>
+          </div>
+        ) : null}
 
         {saveMsg ? (
           <div

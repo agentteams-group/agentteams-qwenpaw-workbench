@@ -2,7 +2,7 @@
 /**
  * test-all.mjs — 前端全量测试聚合入口（vitest shim 门 + node:test）。
  *
- * 背景（审计 P1-1）：vitest-gate 只跑 DEFAULT_FILES 的 27 个文件，其余
+ * 背景（审计 P1-1）：vitest-gate 只跑 DEFAULT_FILES 的默认集，其余
  * *.vitest.test.ts 与全部 node:test 文件不在任何聚合入口内，“全绿”声明
  * 不可复现。本脚本自动发现（不硬编码）：
  *   1) tests/**\/*.vitest.test.ts —— 全部经 scripts/vitest-gate.mjs 跑
@@ -70,6 +70,14 @@ const EXCLUDED_VITEST = [
     file: "tests/manage-checkpoint-card.vitest.test.ts",
     reason:
       "使用 vi.mock(\"../src/api/domains/checkpoints\", factory) mock 域层 fetchWorkerCheckpointStatus/fetchWorkerCheckpointGraph；本地 shim 不支持模块 mock",
+    stillApplies: /vi\.mock\s*\(/,
+  },
+  {
+    // beta9 线（rebase 前旧分支）新增；beta2 的 test-all 排除清单里没有它
+    // （该文件在 beta2 树不存在），rebase 合并后需按同一根因补登记。
+    file: "tests/runtime-handoff.vitest.test.ts",
+    reason:
+      "使用 vi.mock(\"../src/api/shared\", factory) + vi.hoisted 替换 requestJsonFull；本地 shim 不支持模块 mock（vi.mock 直接抛 UNSUPPORTED）",
     stillApplies: /vi\.mock\s*\(/,
   },
 ];

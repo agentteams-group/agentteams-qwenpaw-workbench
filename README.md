@@ -1,7 +1,7 @@
 # AgentTeams Workbench（AT工作台）
 
-**版本 Version**：0.5.2-beta2 ｜ **作者 Author**：LUOSENGWA
-**依赖要求 Requirements**：QwenPaw 2.0–2.3（`qwenpaw_version: >=2.0.0, <3.0.0`，2.1+ 解锁宿主技能详情/知识图谱/重索引；2.0 下对应功能自动降级）+ AgentTeams Controller 1.3.1（HiClaw 集群）
+**版本 Version**：0.5.2-beta9.585 ｜ **作者 Author**：LUOSENGWA
+**依赖要求 Requirements**：QwenPaw 2.0–2.3（`qwenpaw_version: >=2.0.0, <3.0.0`，2.1+ 解锁宿主技能详情/知识图谱/重索引；2.0 下对应功能自动降级）+ AgentTeams Controller 1.3.2 目标线（含 1.3.1 对齐能力；1.3.1 正式交付见 v0.5.2-beta2；HiClaw 集群）
 
 > 英文版: [README-en.md](README-en.md) ｜ 更新日志: [CHANGELOG.md](CHANGELOG.md)（[en](CHANGELOG-en.md)）
 
@@ -12,6 +12,8 @@
 A team workbench for AgentTeams (HiClaw) clusters through QwenPaw: manage teams, workflows, projects, deliverables, workers and a 3D knowledge graph. Works both as an in-console page and a desktop app window (PawApp) — no host code changes.
 
 ## 功能 Features
+
+顶栏 4 个 tab：首页 / 项目 / 管理 / 通知（beta9.19 起；beta9.17 曾为 5 tab 含「看板」，任务看板移出顶层 = 首页快捷操作行「任务看板」按钮打开的**独立页**（beta9.20；beta9.19 的「卡片顶格替换 + 覆盖层」偏离文档口径已废弃）——工作流与任务看板是两个东西（beta9.21：项目页右栏「工作流」内的「打开全局看板」按钮移除 = 看板与工作流彻底分离，右栏零看板入口，唯一入口 = 首页按钮）；移动端底部快捷条同构四项）。
 
 | Tab | 能力 |
 | --- | --- |
@@ -34,35 +36,33 @@ A team workbench for AgentTeams (HiClaw) clusters through QwenPaw: manage teams,
 
 ## 安装 Installation
 
-> 与 QwenPaw 官方插件文档一致（QwenPaw 官方文档「插件系统」章）：插件操作只能在 QwenPaw **离线**时执行。
-> Same as the official QwenPaw plugin docs: plugin operations can only be performed while QwenPaw is **offline**.
+> QwenPaw 2.x 支持**运行中热装**（CLI/控制台会自动走热装 API，无需停服；装完重启插件/强刷页面即可）。离线安装方式同样保留。
+> QwenPaw 2.x supports **hot install while running** (CLI/console automatically use the hot-install API — no shutdown needed; reload the plugin / hard-refresh afterwards). Offline install remains supported.
 
 **方式一：控制台界面（推荐）** / **Option 1: Console UI (recommended)**
 
 1. 打开 QwenPaw 控制台 → **设置 → 插件管理**（Settings → Plugin Manager）
-2. 点击 **安装**（Install），选择本 ZIP 文件（`agentteams-qwenpaw-workbench-v0.5.2-beta2.zip`）
+2. 点击 **安装**（Install），选择本 ZIP 文件（`agentteams-qwenpaw-workbench-v0.5.2-beta9.585.zip`）
 3. 安装完成后刷新控制台，侧边栏出现 **AgentTeams**（AgentTeams logo 图标）
 
 **方式二：CLI** / **Option 2: CLI**
 
 ```bash
 # 从本地安装（先停 QwenPaw）/ install from local path (stop QwenPaw first)
-qwenpaw plugin install /path/to/agentteams-qwenpaw-workbench-v0.5.2-beta2.zip
+qwenpaw plugin install /path/to/agentteams-qwenpaw-workbench-v0.5.2-beta9.585.zip
 
 # 从 URL 安装（支持 ZIP）/ install from URL (ZIP supported)
-qwenpaw plugin install https://example.com/agentteams-qwenpaw-workbench-v0.5.2-beta2.zip
+qwenpaw plugin install https://example.com/agentteams-qwenpaw-workbench-v0.5.2-beta9.585.zip
 
 # 强制重新安装（覆盖升级）/ force reinstall (upgrade in place)
-qwenpaw plugin install /path/to/agentteams-qwenpaw-workbench-v0.5.2-beta2.zip --force
+qwenpaw plugin install /path/to/agentteams-qwenpaw-workbench-v0.5.2-beta9.585.zip --force
 ```
 
-**方式三：GitHub Release URL** / **Option 3: GitHub Release URL**
+**方式三：GitHub Release 资产** / **Option 3: GitHub Release asset**
 
-```bash
-qwenpaw plugin install https://github.com/agentteams-group/agentteams-qwenpaw-workbench/releases/download/v0.5.2-beta2/agentteams-qwenpaw-workbench-v0.5.2-beta2.zip
-```
+在 [Releases](https://github.com/agentteams-group/agentteams-qwenpaw-workbench/releases) 下载对应版本的 ZIP，再按方式一/二安装。`0.5.2-beta9.585` 面向 AgentTeams 1.3.2，随 1.3.2 发布；当前已发布的是 `v0.5.2-beta2`（1.3.1 交付线）。控制台「安装」弹窗同样支持粘贴 URL 安装。
 
-（控制台「安装」弹窗同样支持粘贴 URL 安装。/ The Console install dialog also accepts a URL.）
+Download the matching ZIP from [Releases](https://github.com/agentteams-group/agentteams-qwenpaw-workbench/releases) and install it via Option 1/2. `0.5.2-beta9.585` targets AgentTeams 1.3.2 and ships with the 1.3.2 release; the latest published release is `v0.5.2-beta2` (the 1.3.1 delivery line). The Console install dialog also accepts a URL.
 
 **升级提示 Upgrade**：
 - 控制台：先在「已安装」列表**删除旧版**，再安装新版 ZIP（宿主对已安装插件的直接重复上传返回 409「Uninstall it first before reinstalling」，不支持 UI 原位覆盖）
@@ -85,7 +85,7 @@ This plugin does not guarantee a Release for every version; if you want the late
 **快速（推荐）** / **Quick (recommended)**：
 
 ```bash
-git clone https://github.com/LUOSENGWA/agentteams-qwenpaw-workbench.git
+git clone https://github.com/agentteams-group/agentteams-qwenpaw-workbench.git
 cd agentteams-qwenpaw-workbench
 bash tools/build-from-source.sh
 ```
@@ -135,7 +135,9 @@ AgentTeams 已收敛为单一入口（Higress 统一暴露一个地址：`/api` 
 
 旧版多地址配置（Matrix/Controller 内外网双地址、Controller token、Higress Console、SGLang、地址模式、Matrix 手工登录）原样保留，收进 **高级 / 兼容配置** 折叠区（默认收起），字段可继续编辑保存——回退/老版本插件仍能读取。旧配置迁移到单入口：填入入口地址 + 管理员账号密码后保存即可（旧字段不硬删；清空入口地址保存 = 回退旧多地址形态）。
 
-4. 点 **保存并自检**—— 自检 tab 会逐项验证 L0-L3（本地环境/连通性/认证与 API/房间实测）
+**注意**：旧版 Controller 1.2.6 没有 `/api/v1/me`，单入口下管理面需要高级区里的 Controller token（新版 Controller 的 L1 Matrix 账号不需要）。
+
+配置保存后，再到 **自检 tab** 逐项验证 L0-L3（本地环境/连通性/认证与 API/房间实测）。完整字段说明见 [配置参考](docs/12-config.md)。
 
 ## 卸载 Uninstall
 
@@ -151,7 +153,7 @@ qwenpaw plugin uninstall agentteams-qwenpaw-workbench
 | 现象 | 处理 |
 | --- | --- |
 | 控制台重复上传 ZIP 报 409 | 先在「已安装」删除旧版再装（或 CLI `--force` 覆盖） |
-| 自检 L1 失败（Controller 不可达） | 核对 Controller 地址与网络；多节点部署填全部地址 |
+| 自检 L1 失败（入口不可达） | 单入口：核对入口地址与网络；旧多地址部署：核对 Controller/Matrix 地址，多节点填全部地址 |
 | L2 提示「无权限」 | 正常——L2 只能访问自己团队的数据；Worker 配置修改等管理操作需 L1 |
 | 3D 图谱不可用 | 浏览器不支持 WebGL 时自动回退 2D 图谱 |
 | 房间看不到/进不去 | 需先被邀请（团队 scope 房间由平台自动邀请；被邀请后在「邀请」区接受） |
@@ -173,4 +175,4 @@ This plugin is open-sourced under the **Apache License 2.0** (see `LICENSE` in t
 
 ---
 
-> **仓库 Repo**：[LUOSENGWA/agentteams-qwenpaw-workbench](https://github.com/LUOSENGWA/agentteams-qwenpaw-workbench)（源码 + Release 安装包；插件注册 ID 为 `agentteams-qwenpaw-workbench`）
+> **仓库 Repo**：[agentteams-group/agentteams-qwenpaw-workbench](https://github.com/agentteams-group/agentteams-qwenpaw-workbench)（源码 + Release 安装包；插件注册 ID 为 `agentteams-qwenpaw-workbench`）

@@ -539,6 +539,9 @@ def invalidate_data_caches(reason: str = "") -> None:
             c["ts"] = 0.0
             if "ttl" in c:
                 c["ttl"] = _ROOMS_CACHE_TTL
+    # 房间名缓存也属于"按账号返回的数据"（无 TTL），账号切换后一并清空。
+    _room_name_cache.clear()
+    _room_name_neg.clear()
     logger.info("data caches invalidated (%s)", reason or "no reason")
 
 
@@ -590,10 +593,13 @@ from .routers import (  # noqa: E402
     coding_cli_latest_api,
     config_api,
     gateway_api,
+    join_api,
     kb_api,
+    knowledge_hierarchy_api,
     live_api,
     matrix_api,
     node_version_api,
+    projects_api,
     room_usage_api,
     status_api,
     storage_api,
@@ -603,7 +609,10 @@ from .routers import (  # noqa: E402
     teams_api,
     upgrade_api,
     wechat_qr_api,
+    worker_dsh_plugins_api,
     worker_mcp_api,
+    worker_packages_api,
+    worker_sessions_api,
     worker_plugins_api,
 )
 # attention 决策域（包根模块，函数内惰性导入 router——无模块级反向依赖，
@@ -638,10 +647,17 @@ def build_router() -> APIRouter:
     # 固定路径须在 catch-all 之前）。
     router.include_router(admin_api.build_admin_router())
     router.include_router(matrix_api.build_matrix_router())
+    router.include_router(projects_api.build_projects_router())
     _kb_router, _kb_shared = kb_api.build_kb_router(
         _kb_ws_cache, _kb_docker_ok_cache, _kb_inflight
     )
     router.include_router(_kb_router)
+    # Controller #1910 knowledge navigation hierarchy (read-only; BFF cache
+    # + available:false so the frontend can fall back to the flat selector).
+    # Must be registered before the controller catch-all.
+    router.include_router(
+        knowledge_hierarchy_api.build_knowledge_hierarchy_router()
+    )
     # #87 团队共享文件（列取/单文件读）——可变状态由装配方创建
     # 显式传入（build_router 每建一次全新，测试隔离随之成立）。
     _tf_state: Dict[str, Any] = {"probe": {}, "shared": {},
@@ -665,11 +681,28 @@ def build_router() -> APIRouter:
     # 15.27 Worker 运行时环境（PID 1 env 预填充正源，只读 L1）。
     from .routers import runtime_env_api
     router.include_router(runtime_env_api.build_runtime_env_router())
+    # DSH 角色技能域（适配器投影技能根，只读 L1；须在 catch-all 之前）。
+    from .routers import worker_dsh_skills_api
+    router.include_router(
+        worker_dsh_skills_api.build_worker_dsh_skills_router()
+    )
     # attention 决策域（读聚合 + 人类身份答回；固定路径，须在 catch-all 前）。
     router.include_router(attention_api.build_attention_router())
     # 安全输入域（Controller secure-input；固定路径，须在 catch-all 前）。
     from .routers import secure_input_api
     router.include_router(secure_input_api.build_secure_input_router())
+    # 宿主收件箱批量清理（服务端扫描 cutoff；固定路径，须在 catch-all 前）。
+    from .routers import inbox_cleanup_api
+    router.include_router(inbox_cleanup_api.build_inbox_cleanup_router())
+    # 宿主收件箱增量读取（since 游标；固定路径，须在 catch-all 前）。
+    from .routers import inbox_events_api
+    router.include_router(inbox_events_api.build_inbox_events_router())
+    # 官方小队清单（服务端抓取 agentteams.cloud；固定路径，须在 catch-all 前）。
+    from .routers import development_squad_api
+    router.include_router(development_squad_api.build_development_squad_router())
+    # 本地 HITL audit（connector JSONL；固定路径，须在 catch-all 前）。
+    from .routers import hitl_audit_api
+    router.include_router(hitl_audit_api.build_hitl_audit_router())
     # 千锻模板导入域（git clone templates → 本地 pack 浏览/预览/删除；
     # 固定路径，须在 catch-all 前）。
     router.include_router(templates_api.build_templates_router())
@@ -679,6 +712,10 @@ def build_router() -> APIRouter:
     # 微信 QR 状态直连（iLink 长轮询 ~31s；Controller 频道代理 5s、通用代理
     # 6s 都会掐断）——固定路径 /wechat-qr/status 必须在 catch-all 之前注册。
     router.include_router(wechat_qr_api.build_wechat_qr_router())
+    # 外部纳管 Agent 接入码域（#1681 Phase 1 插件侧契约：/join/exchange
+    # 透传 C-4 + 本地绑定凭证 600 落盘 / /join/status / /join/revoke；
+    # 固定路径，须在 catch-all 之前注册）。
+    router.include_router(join_api.build_join_router())
     # Worker MCP（CRD 声明 + worker 自注册合并读，只读；Controller 端点
     # 404 → 诚实降级 available=false。须在 catch-all 之前，固定路径优先）。
     router.include_router(worker_mcp_api.build_worker_mcp_router())
@@ -686,6 +723,18 @@ def build_router() -> APIRouter:
     # Controller 端点 404 → 诚实降级 available=false。须在 catch-all
     # 之前，固定路径优先）。
     router.include_router(worker_plugins_api.build_worker_plugins_router())
+    # Worker 包（Pi 运行时声明式扩展包栈：读栈 + install/remove/update；
+    # Controller 端点 404 → 读诚实降级 available=false，写 502 版本提示。
+    # 须在 catch-all 之前，固定路径优先）。
+    router.include_router(worker_packages_api.build_worker_packages_router())
+    # Worker DSH 插件（deepseek-harness 运行时 profile 插件通道：读库存 +
+    # 异步 install/remove 操作 + 任务状态轮询；Controller 经容器 exec
+    # 执行 dsh plugin CLI。须在 catch-all 之前，固定路径优先）。
+    router.include_router(
+        worker_dsh_plugins_api.build_worker_dsh_plugins_router())
+
+    # Worker 会话清单（headless 运行时 DSH/Pi：每 Matrix 房间一个会话；只读库存，含子代理深度）。
+    router.include_router(worker_sessions_api.build_worker_sessions_router())
     # 工作区文件镜像同步域（/sync/state 只读 + /sync/run 手动触发；
     # 引擎为同步函数，handler 内经 asyncio.to_thread 跑工作线程。
     # 须在 catch-all 之前，固定路径优先）。

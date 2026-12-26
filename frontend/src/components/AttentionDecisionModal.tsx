@@ -10,6 +10,7 @@ import type * as ReactNS from "react";
 
 import {
   answerAttention,
+  resolveAttention,
   resolveAttentionRoom,
   type AttentionItem,
 } from "../api";
@@ -193,6 +194,33 @@ export function AttentionDecisionModal({
     setSending(true);
     setError("");
     try {
+      // ① task-scope resolve（1.2.9+ 结构化留痕；审计 resolved_via=dashboard）。
+      // 旧分支增量：main 仅有 Matrix DECISION 回退；task-scope 端点可用时优先
+      // 走结构化 resolve（含 evidence/basis），不可用再回落 main 的 Matrix 帖。
+      if (item.task_id) {
+        const r = await resolveAttention(item.task_id, {
+          resolution: answer,
+          ...(basis.trim() ? { comment: basis.trim() } : {}),
+          // 自由文本须声明 freeform（否则 400 resolution_not_an_option）；
+          // 选项 = 已知 option id，无需声明。
+          ...(!hasOptions ? { evidence: { freeform: true } } : {}),
+        });
+        if (r.ok || r.status === 409) {
+          // 200 = 已落答案；409 = 已答/无待答（去重口径，置已答不重试）。
+          answeredKeys.add(itemKey(item));
+          onAnswered();
+          onClose();
+          return;
+        }
+        if (r.status !== 404 && r.status !== 403) {
+          // 400/5xx = 真错误（不静默、不伪造房间帖）。
+          setError(r.message ? tr("回答失败：{e}", { e: r.message }) : tr("回答失败（端点拒绝）"));
+          return;
+        }
+        // 404 = 旧 controller（1.2.8 系列）无 task-scope 端点；
+        // 403 = legacy 模式显式 admin token（service 拒 system actor）/ 无任务 ACL → ②。
+      }
+      // ② main 原通道：Matrix DECISION（房间帖）。
       await answerAttention({
         room_id: item.room_id || resolveAttentionRoom(item),
         task_id: item.task_id,

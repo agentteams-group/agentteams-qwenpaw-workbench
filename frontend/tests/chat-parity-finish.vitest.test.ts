@@ -25,10 +25,10 @@ describe("chat-parity-finish", () => {
 
   it("R1 connector：room_message 载荷 body 不截断 + formatted 仅 html 时携带", () => {
     const py = read("../agentteams_connector/sync_watcher.py");
-    const i = py.indexOf('"type": "room_message"');
-    assert.ok(i >= 0, "未找到 room_message 事件段");
-    const j = py.indexOf("# ① 任务状态变化", i);
-    assert.ok(j > i, "未找到 room_message 事件段边界");
+    const i = py.indexOf("def room_message_event_payload(");
+    assert.ok(i >= 0, "未找到 room_message_event_payload");
+    const j = py.indexOf("def _approval_command_body(", i);
+    assert.ok(j > i, "未找到 room_message_event_payload 边界");
     const section = py.slice(i, j);
     assert.ok(
       section.includes('"body": str(content.get("body") or ""),'),
@@ -53,13 +53,40 @@ describe("chat-parity-finish", () => {
 
   it("R1 接线：主气泡/ATTENTION 分支/secure-input 前文/线程面板均传 formatted_body 给 MdText", () => {
     const b = read("src/components/RoomChatBubbles.tsx");
-    // beta2 P2-7 新增第三条接线：secure-input 分支只把 marker 之前的正文
-    // （secure.before）交给 MdText 渲染，SecureInputCard 本体不渲染消息正文。
-    // 因此 3 处 = ATTENTION 分支 + 主气泡 + secure.before 前文，均属合法接线。
+    // main 口径 3 处直接接线：beta2 P2-7 secure-input 的 secure.before 前文
+    // （SecureInputCard 本体不渲染消息正文）+ P0 人工介入 ATTENTION_* 分支
+    // + 主气泡（其它 m.text）。
     assert.equal(
       (b.match(/formattedBody=\{msg\.formatted_body\}/g) ?? []).length,
       3,
-      "RoomChatBubbles 应 3 处（ATTENTION 分支 + 主气泡 + secure-input 的 secure.before 前文）",
+      "RoomChatBubbles 应 3 处直接接线（secure.before 前文 + ATTENTION 分支 + 主气泡）",
+    );
+    // 旧 beta9 的独立提醒气泡 / 内联 caption 已并入 main 的
+    // AssistantReminderCard / MediaCaption：富文本不丢，经组件 prop 继续传递
+    // （5 处 = 4 个媒体分支 caption + 1 个助理提醒卡），组件内再交给 MdText。
+    assert.equal(
+      (b.match(/formatted=\{msg\.formatted_body\}/g) ?? []).length,
+      5,
+      "RoomChatBubbles 应 5 处 formatted 透传（4 媒体 caption + 助理提醒卡）",
+    );
+    assert.equal(
+      (b.match(/<MediaCaption/g) ?? []).length,
+      4,
+      "相册/图片/音视频/文件 4 个媒体分支都应经 MediaCaption 传 formatted",
+    );
+    assert.ok(
+      b.includes("formattedBody={formatted}"),
+      "MediaCaption 未把 formatted 交给 MdText",
+    );
+    assert.match(
+      b,
+      /<AssistantReminderCard[\s\S]{0,400}formatted=\{msg\.formatted_body\}/,
+      "助理提醒卡缺 formatted_body 接线",
+    );
+    const card = read("src/components/AssistantReminderCard.tsx");
+    assert.ok(
+      card.includes("formattedBody={formatted}"),
+      "AssistantReminderCard 未把 formatted 交给 MdText",
     );
     const th = read("src/components/RoomChatThread.tsx");
     assert.ok(
@@ -141,7 +168,7 @@ describe("chat-parity-finish", () => {
     const c = read("src/components/RoomChatTyping.tsx");
     assert.ok(c.includes('tr("{n} 正在输入"'), "缺 1 人档文案");
     assert.ok(c.includes('tr("{a} 和 {b} 正在输入"'), "缺 2 人档文案");
-    assert.ok(c.includes('tr("{a} 等 {n} 人正在输入"'), "缺 >2 人档文案");
+    assert.ok(c.includes('tr("{a} 和其他 {x} 人正在输入"'), "缺 >2 人档文案（dashboard 移植后口径：和其他 {x} 人）");
     assert.ok(c.includes('role="status"'), "缺 role=status");
     assert.ok(c.includes('aria-live="polite"'), "缺 aria-live=polite");
     assert.ok(c.includes("rcTypingDot 1.2s infinite"), "缺 3 点 CSS 动画引用");
@@ -155,7 +182,7 @@ describe("chat-parity-finish", () => {
     assert.ok(i18n.includes('"{n} 正在输入": { en: "{n} is typing" }'), "i18n 缺 1 人档键");
     assert.ok(i18n.includes('"{a} 和 {b} 正在输入": { en: "{a} and {b} are typing" }'), "i18n 缺 2 人档键");
     assert.ok(
-      i18n.includes('"{a} 等 {n} 人正在输入": { en: "{a} and {x} others are typing" }'),
+      i18n.includes('"{a} 和其他 {x} 人正在输入": { en: "{a} and {x} others are typing" }'),
       "i18n 缺 >2 人档键",
     );
   });

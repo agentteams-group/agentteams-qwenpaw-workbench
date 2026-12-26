@@ -56,6 +56,14 @@ const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;
 const antd = host.antd;
 
+const activateOnKey = (e: ReactNS.KeyboardEvent<HTMLElement>) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.click();
+  }
+};
+
 /** 键名规则——镜像服务端 workerEnvName（worker_env.go:14）。 */
 const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** 系统保留键——镜像服务端 validateWorkerEnvRequest 拒绝列表
@@ -158,7 +166,7 @@ function WorkerEnvPanel({
   const [saving, setSaving] = React.useState(false);
   const [msg, setMsg] = React.useState<{ ok: boolean; text: string } | null>(null);
   // 网关探测（model / mcp 两路各自独立状态）。
-  const [probeBusy, setProbeBusy] = React.useState<"" | "model" | "mcp">("");
+  const [probeBusy, setProbeBusy] = React.useState<"" | "model" | "mcp" | "health">("");
   const [probeMcpSel, setProbeMcpSel] = React.useState<string>(
     () => worker.mcpServers?.[0]?.name ?? "",
   );
@@ -169,6 +177,12 @@ function WorkerEnvPanel({
     ok: boolean;
     text: string;
     sub?: string;
+    /** PR #1721 queued 协议相位（kind=model harness 路径）：waiting =
+     * 请求文件已写、等 harness 回报；expired = 请求窗口已过期、无回报
+     * （镜像可能早于健康契约 = 诚实终态，不再显「— · — ms」）。 */
+    phase?: "waiting" | "expired";
+    requestId?: string;
+    expiresAt?: string;
   } | null>(null);
   // Harness 健康报告（GET /workers/{name}/health；旧 Controller 404 → null）。
   const [healthReport, setHealthReport] = React.useState<WorkerHealthReport | null>(null);
@@ -184,6 +198,30 @@ function WorkerEnvPanel({
       live = false;
     };
   }, [worker.name]);
+
+  // 自主检查（OpenClaw LLM 心跳，1.2.8 #252）：写 = PUT /workers/{name}
+  // {llmHeartbeatEnabled: bool} 字段级合并（只发该字段，其余 spec 不动）。
+  // 服务端：403 = 非 Manager/Admin；400 = 非 openclaw（渲染已按 runtime 门控，
+  // 到不了这里）；404/405 = 旧 Controller 无字段。读 = WorkerResponse 顶层
+  // *bool omitempty（undefined=未设：普通 Worker 默认关、Leader 跟随团队周期）。
+  const [hbBusy, setHbBusy] = React.useState(false);
+  const [hbErr, setHbErr] = React.useState("");
+  const setHb = React.useCallback(
+    async (v: boolean) => {
+      setHbBusy(true);
+      setHbErr("");
+      try {
+        await updateWorker(worker.name, { llmHeartbeatEnabled: v });
+        antd.message.success(tr(v ? "已开启自主检查" : "已关闭自主检查"));
+        onChanged?.();
+      } catch (e) {
+        setHbErr(httpErrorDetail(e) || String(e));
+      } finally {
+        setHbBusy(false);
+      }
+    },
+    [worker.name, tr, onChanged],
+  );
 
   // 运行时环境（容器 PID 1 实际生效 env，只读；15.27「QwenPaw 运行时
   // 环境变量预填充」正源——Controller detail GET 不回显 spec.env，此处
@@ -279,7 +317,7 @@ function WorkerEnvPanel({
         ok: false,
         text:
           detailState === "error"
-            ? `${tr("读取 Worker 配置失败")}（${detailErr}）——请先重试`
+            ? `${tr("读取 Worker 配置失败")}${tr("（{e}）——请先重试", { e: detailErr })}`
             : tr("正在读取 Worker 配置…"),
       });
       return;
@@ -357,16 +395,95 @@ function WorkerEnvPanel({
     }
   };
 
+  // ── PR #1721 harness 健康契约：kind=model 探测 = AgentFS 请求文件队列 ──
+  // Controller 写 health-request.json（expires_at=+2min）；harness 每 30s
+  // 轮询并回写 health.json。客户端契约（docs/design/harness-health.md）=
+  // 读 GET /workers/{name}/health 直到有结果确认该 request_id 或请求过期；
+  // Controller 绝不回退为直接拨号模型。pre-#1721 镜像 = 无 harness-health
+  // 适配器 = 请求窗口内无回报 = 诚实到期终态（D4 修复）。
+  const pollGen = React.useRef(0);
+  const stopHealthPoll = React.useCallback(() => {
+    pollGen.current += 1;
+  }, []);
+  // 卸载 = 停止一切进行中轮询（防卸载后 setState）。
+  React.useEffect(() => () => stopHealthPoll(), [stopHealthPoll]);
+
+  const startHealthPoll = (requestId: string, expiresAt: string) => {
+    if (!requestId || !expiresAt) return;
+    const deadline = new Date(expiresAt).getTime();
+    if (!Number.isFinite(deadline)) return;
+    const gen = ++pollGen.current;
+    const tick = async () => {
+      if (gen !== pollGen.current) return; // 已被取代（新探测/卸载/用户关闭）
+      let rep: WorkerHealthReport | null = null;
+      try {
+        rep = await fetchWorkerHealth(worker.name);
+      } catch {
+        rep = null;
+      }
+      if (gen !== pollGen.current) return;
+      if (rep && rep.request_id === requestId) {
+        // 结果确认本次探测请求 = 终态（ok / failed / unknown 带原因）
+        setProbeRes({
+          kind: "model",
+          ok: rep.status === "ok",
+          text: rep.status === "ok" ? tr("探测成功") : tr("探测失败"),
+          sub: rep.reason ? tr("原因：{r}", { r: rep.reason }) : undefined,
+        });
+        return;
+      }
+      if (Date.now() >= deadline) {
+        // 请求窗口到期、harness 未回报 = 诚实终态（不再「— · — ms」）
+        setProbeRes({
+          kind: "model",
+          ok: true,
+          phase: "expired",
+          requestId,
+          text: tr("请求窗口已到期，Worker 镜像未回报健康报告（request {id}）", {
+            id: requestId.slice(0, 8),
+          }),
+          sub: tr("该镜像可能早于 harness 健康契约（上游 PR #1721）——Controller 不会回退为直接拨号模型"),
+        });
+        return;
+      }
+      window.setTimeout(tick, 5000);
+    };
+    window.setTimeout(tick, 5000);
+  };
+
+
   const probe = async (kind: "model" | "mcp") => {
     const server = kind === "mcp" ? probeMcpSel : undefined;
     if (kind === "mcp" && !server) {
       setProbeRes({ kind, ok: false, text: tr("请先选择要探测的 MCP 端点") });
       return;
     }
+    stopHealthPoll();
     setProbeBusy(kind);
     setProbeRes(null);
     try {
       const r = await probeWorkerGateway(worker.name, kind, server);
+      if (r.queued === true) {
+        // PR #1721：harness runtime 的 model 探测 = 202 队列响应
+        // {status:"pending", queued, request_id, expires_at, message}
+        setProbeRes({
+          kind: "model",
+          ok: true,
+          phase: "waiting",
+          requestId: r.request_id ?? "",
+          expiresAt: r.expires_at ?? "",
+          text: tr("模型检查已入队（request {id}），等待 Worker 镜像回报…", {
+            id: (r.request_id ?? "").slice(0, 8),
+          }),
+          sub: r.expires_at
+            ? tr("请求窗口至 {t}（harness 轮询周期 ≤30s）", {
+                t: r.expires_at.replace("T", " ").replace("Z", " UTC"),
+              })
+            : undefined,
+        });
+        startHealthPoll(r.request_id ?? "", r.expires_at ?? "");
+        return;
+      }
       setProbeRes({
         kind: r.kind as "model" | "mcp",
         ok: r.success === true,
@@ -537,7 +654,7 @@ function WorkerEnvPanel({
                 {tr("当前无自定义环境变量")}
                 <div style={{ fontSize: 11 }}>
                   {tr(
-                    "注意：Controller 当前不回显已保存的自定义变量（保存=整块替换写 CRD）——已保存值以下方「运行时环境」为准（容器重建后生效）。",
+                    "注意：保存=整块替换写 CRD（删行=删键）；已保存值由 Worker 详情回显，容器重建后生效——下方「运行时环境」为容器实际生效值。",
                   )}
                 </div>
               </>
@@ -595,6 +712,7 @@ function WorkerEnvPanel({
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           <antd.Input
             size="small"
+            aria-label={tr("键名（如 MY_VAR）")}
             style={{ width: 190, fontFamily: "monospace" }}
             placeholder={tr("键名（如 MY_VAR）")}
             value={newKey}
@@ -606,6 +724,7 @@ function WorkerEnvPanel({
           />
           <antd.Input
             size="small"
+            aria-label={tr("值（可空）")}
             style={{ flex: 1, minWidth: 120, fontFamily: "monospace" }}
             placeholder={tr("值（可空）")}
             value={newValue}
@@ -637,6 +756,8 @@ function WorkerEnvPanel({
         <StreamTimeoutQuickEdit name={worker.name} l1={l1} onChanged={onChanged} />
       ) : null}
       <div
+        role="button"
+        tabIndex={0}
         style={{
           display: "flex",
           alignItems: "center",
@@ -645,6 +766,7 @@ function WorkerEnvPanel({
           cursor: "pointer",
         }}
         onClick={() => setRteOpen((v) => !v)}
+        onKeyDown={activateOnKey}
       >
         <span style={{ width: 12, fontSize: 10, color: "#888" }}>
           {rteOpen ? "▾" : "▸"}
@@ -674,6 +796,7 @@ function WorkerEnvPanel({
           >
             <antd.Input
               size="small"
+              aria-label={tr("过滤键名…")}
               style={{ width: 190, fontFamily: "monospace" }}
               placeholder={tr("过滤键名…")}
               value={rteQuery}
@@ -683,6 +806,7 @@ function WorkerEnvPanel({
             />
             <antd.Select
               size="small"
+              aria-label={tr("环境变量分组")}
               style={{ width: 130 }}
               value={rteGroup}
               onChange={(v: "all" | "qwenpaw" | "platform" | "other") =>
@@ -792,6 +916,37 @@ function WorkerEnvPanel({
         </div>
       ) : null}
 
+      {/* 自主检查（OpenClaw LLM 心跳，1.2.8 #252）：runtime=openclaw + L1
+          才渲染（非 openclaw 写会被服务端 400，不显入口=零噪音）；开关态
+          正源 = worker.llmHeartbeatEnabled（undefined=未设，按关渲染 + 注记）。 */}
+      {worker.runtime === "openclaw" && l1 ? (
+        <React.Fragment>
+          <antd.Divider style={{ margin: "4px 0" }}>
+            {tr("自主检查")}
+          </antd.Divider>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <antd.Switch
+              size="small"
+              aria-label={tr("模型驱动自主检查（LLM 心跳）")}
+              checked={worker.llmHeartbeatEnabled === true}
+              loading={hbBusy}
+              onChange={(v: boolean) => void setHb(v)}
+            />
+            <span style={{ fontSize: 12, color: t.text }}>
+              {tr("模型驱动自主检查（LLM 心跳）")}
+            </span>
+          </div>
+          <div style={{ fontSize: 11, color: t.textSecondary, lineHeight: 1.6 }}>
+            {tr(
+              "未设 = 普通 Worker 默认关、Leader 跟随团队心跳周期。仅 Manager/Admin 可改；保存后写入 CRD，容器重建后生效。",
+            )}
+          </div>
+          {hbErr ? (
+            <div style={{ fontSize: 11, color: t.fail }}>{hbErr}</div>
+          ) : null}
+        </React.Fragment>
+      ) : null}
+
       {/* 网关探测 */}
       <antd.Divider style={{ margin: "4px 0" }}>{tr("网关探测")}</antd.Divider>
       <div style={{ fontSize: 11, color: t.textSecondary }}>
@@ -846,6 +1001,7 @@ function WorkerEnvPanel({
           <React.Fragment>
             <antd.Select
               size="small"
+              aria-label={tr("选择 MCP 端点")}
               style={{ width: 180 }}
               value={probeMcpSel || undefined}
               placeholder={tr("选择 MCP 端点")}
@@ -872,12 +1028,23 @@ function WorkerEnvPanel({
       </div>
       {probeRes ? (
         <antd.Alert
-          type={probeRes.ok ? "success" : "error"}
+          type={
+            probeRes.phase === "waiting"
+              ? "info"
+              : probeRes.phase === "expired"
+                ? "warning"
+                : probeRes.ok
+                  ? "success"
+                  : "error"
+          }
           showIcon
           message={probeRes.text}
           description={probeRes.sub}
           closable
-          onClose={() => setProbeRes(null)}
+          onClose={() => {
+            stopHealthPoll();
+            setProbeRes(null);
+          }}
         />
       ) : null}
     </WorkerCollapseCard>

@@ -12,12 +12,14 @@
  * - 消息携带的 toolCalls（工具帧）吸收进 turn.toolCalls（过程条数据源），
  *   同时保留在 turn.messages 原序（渲染层决定工具帧是否独立成行）。
  */
-import { isToolMessage } from "../components/RoomChatShared";
+import { AGENT_PLACEHOLDER_RE, isToolMessage } from "../components/RoomChatShared";
+import { resolveSubagentDisplay } from "./subagentTools";
 import type {
   RunBlock,
   RunBlockConfirmation,
-  RunBlockError,
+  RunEndingBlock,
   RunBlockToolCall,
+  RunSubagentInfo,
 } from "../api";
 
 /** 单次工具调用（一条工具帧 = 一个 ToolCall）。 */
@@ -33,6 +35,11 @@ export interface ToolCall {
   status: "call" | "ok" | "fail";
   /** 帧 origin_server_ts（毫秒）。 */
   ts?: number;
+  /** Dashboard #389：子智能体操作的可读标签键/目标。 */
+  subagentLabelKey?: string;
+  subagentTarget?: string;
+  /** Dashboard #393：此工具调用关联的子智能体。 */
+  subagents?: RunSubagentInfo[];
 }
 
 /** 聊天消息 IR（渲染数据源与 RoomMessage 解耦的最小面）。 */
@@ -47,6 +54,8 @@ export interface ChatMessage {
   toolCalls?: ToolCall[];
   /** 结构化运行时块（org.agentteams.run）；非空时优先于 body 启发式。 */
   runBlocks?: RunBlock[];
+  /** org.agentteams.progress_only / execution 状态帧：数据面保留、正文不渲染。 */
+  progressOnly?: boolean;
   /** 乐观回显未确认（流式/发送中）。 */
   pending?: boolean;
   /** 任务产物通知（org.agentteams.task_artifact）：交给下载卡渲染，不当
@@ -237,8 +246,27 @@ export interface SplitTurn {
   answers: ChatMessage[];
   /** confirmation 块（只读审批卡片，不折进过程条；按 Matrix 回复审批）。 */
   confirmations: RunBlockConfirmation[];
-  /** error 块（run 结束哨兵，一行状态条）。 */
-  errors: RunBlockError[];
+  /** error / end 块（run 结束哨兵，一行状态条）。 */
+  errors: RunEndingBlock[];
+}
+
+function resultSubagents(result: unknown): RunSubagentInfo[] | undefined {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return undefined;
+  const agents = (result as Record<string, unknown>).agents;
+  if (!Array.isArray(agents)) return undefined;
+  const out: RunSubagentInfo[] = [];
+  for (const raw of agents) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const value = raw as Record<string, unknown>;
+    const item: RunSubagentInfo = {
+      ...(typeof value.id === "string" && value.id ? { id: value.id } : {}),
+      ...(typeof value.name === "string" && value.name ? { name: value.name } : {}),
+      ...(typeof value.task === "string" && value.task ? { task: value.task } : {}),
+      ...(typeof value.status === "string" && value.status ? { status: value.status } : {}),
+    };
+    if (Object.keys(item).length > 0) out.push(item);
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 /** 块内参数/结果 → JSON 文本（字符串原样；不可序列化退 String）。 */
@@ -261,6 +289,15 @@ function toolCallFromRunBlock(
   const argsJson = jsonText(block.arguments);
   const resultJson = block.result === undefined ? "" : jsonText(block.result);
   const detail = [argsJson, resultJson].filter((s) => s.length > 0).join("\n");
+  const subagent = resolveSubagentDisplay(
+    block.tool_name,
+    block.subagent_action,
+    block.subagent_target,
+    block.arguments,
+  );
+  const subagents = block.subagents?.length
+    ? block.subagents
+    : resultSubagents(block.result);
   return {
     id: block.tool_call_id || msg.id,
     name: block.tool_name,
@@ -273,6 +310,13 @@ function toolCallFromRunBlock(
           ? "fail"
           : "call",
     ts: block.started_at ?? msg.ts,
+    ...(subagent
+      ? {
+          subagentLabelKey: subagent.labelKey,
+          ...(subagent.target ? { subagentTarget: subagent.target } : {}),
+        }
+      : {}),
+    ...(subagents ? { subagents } : {}),
   };
 }
 
@@ -313,10 +357,25 @@ export function splitTurn(
   const answers: ChatMessage[] = [];
   const calls: ToolCall[] = [];
   const confirmations: RunBlockConfirmation[] = [];
-  const errors: RunBlockError[] = [];
+  const errors: RunEndingBlock[] = [];
+  const isMineOf = (m: ChatMessage) => (isMine ? isMine(m) : false);
+  const processTurn =
+    turn.toolCalls.length > 0 ||
+    turn.messages.some(
+      (m) =>
+        !m.progressOnly &&
+        (m.runBlocks?.some(
+          (b) => b.type === "thinking" || b.type === "tool_call",
+        ) ||
+          isThinkingNotice(m, isMineOf(m), workerMxids)),
+    );
   for (const msg of turn.messages) {
     const blocks = msg.runBlocks;
     if (blocks && blocks.length > 0) {
+      // progress_only 帧（矩阵进度协议：思考 / 工具调用 / 结束哨兵都带
+      // org.agentteams.progress_only）仍以结构化块贡献过程条数据；
+      // progress_only 只表示「不作为聊天气泡正文」，所以 text 块不产出
+      // answers（最终正文由显式清标记的最终编辑承载）。
       const texts: string[] = [];
       for (let i = 0; i < blocks.length; i += 1) {
         const block = blocks[i];
@@ -336,9 +395,14 @@ export function splitTurn(
           confirmations.push(block);
         } else if (block.type === "error") {
           errors.push(block);
+        } else if (
+          block.type === "end" &&
+          (block.kind === "failed" || block.kind === "cancelled")
+        ) {
+          errors.push(block);
         }
       }
-      if (texts.length > 0) {
+      if (texts.length > 0 && !msg.progressOnly) {
         answers.push({
           id: msg.id,
           sender: msg.sender,
@@ -349,8 +413,15 @@ export function splitTurn(
       }
       continue;
     }
+    if (msg.progressOnly) {
+      // 无结构化块的 progress_only 帧：worker 占位根（「处理中...」）仍进
+      // answers——话题面板据此渲染紧凑「运行过程」状态行；其余状态帧
+      // （本轮处理已完成 / 正在处理…）不渲染正文。
+      if (AGENT_PLACEHOLDER_RE.test(msg.body ?? "")) answers.push(msg);
+      continue;
+    }
     if (msg.toolCalls && msg.toolCalls.length > 0) calls.push(...msg.toolCalls);
-    if (isThinkingNotice(msg, isMine ? isMine(msg) : false, workerMxids)) {
+    if (isThinkingNotice(msg, isMineOf(msg), workerMxids, processTurn)) {
       thoughts.push(msg);
       continue;
     }
@@ -372,6 +443,9 @@ export interface AggregatedCall {
   endTs?: number;
   /** 耗时（秒）；未闭合 = undefined（进行中）。 */
   durationSec?: number;
+  subagentLabelKey?: string;
+  subagentTarget?: string;
+  subagents?: RunSubagentInfo[];
 }
 
 /**
@@ -390,6 +464,9 @@ export function aggregateToolCalls(calls: ToolCall[]): AggregatedCall[] {
         argsSummary: c.argsSummary,
         detail: c.detail,
         startTs: c.ts,
+        ...(c.subagentLabelKey ? { subagentLabelKey: c.subagentLabelKey } : {}),
+        ...(c.subagentTarget ? { subagentTarget: c.subagentTarget } : {}),
+        ...(c.subagents?.length ? { subagents: c.subagents } : {}),
       });
     } else {
       let slot: AggregatedCall | null = null;
@@ -404,6 +481,13 @@ export function aggregateToolCalls(calls: ToolCall[]): AggregatedCall[] {
         slot.endTs = c.ts;
         if (c.detail) slot.detail = c.detail;
         if (c.argsSummary && !slot.argsSummary) slot.argsSummary = c.argsSummary;
+        if (!slot.subagentLabelKey && c.subagentLabelKey) {
+          slot.subagentLabelKey = c.subagentLabelKey;
+        }
+        if (!slot.subagentTarget && c.subagentTarget) {
+          slot.subagentTarget = c.subagentTarget;
+        }
+        if (c.subagents?.length) slot.subagents = c.subagents;
       } else {
         // 仅结果帧（无对应 call 帧）：独立槽，自始自终。
         out.push({
@@ -414,6 +498,9 @@ export function aggregateToolCalls(calls: ToolCall[]): AggregatedCall[] {
           detail: c.detail,
           startTs: c.ts,
           endTs: c.ts,
+          ...(c.subagentLabelKey ? { subagentLabelKey: c.subagentLabelKey } : {}),
+          ...(c.subagentTarget ? { subagentTarget: c.subagentTarget } : {}),
+          ...(c.subagents?.length ? { subagents: c.subagents } : {}),
         });
       }
     }
@@ -449,6 +536,8 @@ export interface ThinkingNoticeLike {
   type?: string;
   /** 任务产物通知（org.agentteams.task_artifact）：绝不吸收进过程条。 */
   taskArtifact?: unknown;
+  /** progress-only 帧（旧 53ee90d7）：只更新过程状态，不生成正文气泡。 */
+  progressOnly?: boolean;
 }
 
 /**
@@ -463,20 +552,27 @@ export function isThinkingNotice(
   msg: ThinkingNoticeLike,
   mine: boolean,
   workerMxids: Record<string, unknown>,
+  inProcessTurn = false,
 ): boolean {
-  if (mine) return false;
+  if (mine || msg.progressOnly) return false;
   const msgtype = msg.msgtype ?? msg.type ?? "";
   if (msgtype !== "m.notice") return false;
   // 任务产物通知（m.notice + org.agentteams.task_artifact）必须渲染为下载卡，
   // 即便文件名很长（body ≥ 阈值）也不得被当作思考过程吸收掉。
   if (msg.taskArtifact) return false;
   const body = msg.body ?? "";
+  // The worker placeholder is a run shell, not reasoning. Thread panels render
+  // it as thecompact "运行过程" status; keep it out of thoughts.
+  if (AGENT_PLACEHOLDER_RE.test(body)) return false;
   if (THINKING_PREFIX_RE.test(body)) return true;
   const sender = msg.sender ?? "";
   if (!sender || !Object.prototype.hasOwnProperty.call(workerMxids, sender)) {
     return false;
   }
-  return body.length >= THINKING_NOTICE_MIN_LENGTH;
+  // QwenPaw/Hermes emit short reasoning notices too ("Let's try ..."). In a
+  // turn that already has tool/thinking process they are process narration,
+  // not standalone chat bubbles; text-only turns keep short notices visible.
+  return body.length >= THINKING_NOTICE_MIN_LENGTH || inProcessTurn;
 }
 
 /** 去掉 thinking 前缀及其后的空行（trim 收口），返回折叠条展示文本。 */

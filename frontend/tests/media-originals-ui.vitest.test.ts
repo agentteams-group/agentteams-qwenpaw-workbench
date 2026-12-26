@@ -310,7 +310,14 @@ describe("#407 预览复用完整原文件", () => {
       mimetype: "video/mp4",
     });
     expect(vidHtml).toContain("<video");
-    expect(vidHtml).toContain(`src="${vidUrl}"`);
+    // beta9.421 聊天视频播放器在缓存 objectURL 上追加 `#t=0.001` 以显示首帧
+    // （同一 objectURL + 媒体片段，不触发额外 fetch）；仍断言 src 基于同一
+    // 缓存 objectURL，允许该首帧片段。
+    const videoTag = /<video[^>]*>/.exec(vidHtml)?.[0] ?? "";
+    expect(videoTag).toContain(`src="${vidUrl}`);
+    expect(videoTag).toMatch(
+      new RegExp(`src="${vidUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:#t=0\\.001)?"`),
+    );
 
     // 下载（downloadViaHost → fetchFile → 同 key 命中）：不重拉 host.fetch。
     const before = fetchLog.length;

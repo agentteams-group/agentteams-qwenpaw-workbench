@@ -4,18 +4,30 @@
 
 import {
   appendCachedMessage,
+  fetchRoomInfo,
   type RoomMessage,
   type TeamRoom,
 } from "./api";
-import { mergeForward } from "./roomHistory";
+import { mergeRefresh } from "./roomHistory";
+import {
+  mergeRoomMembers,
+  roomIdsWithMemberCountChange,
+} from "./lib/roomMembership";
 import {
   CHAT_CACHE_DEFAULT_ACCOUNT,
   putMessages as putCachedMessages,
 } from "./lib/chatCache";
+import { parseRuntimeApproval } from "./lib/runtimeHitl";
 import { createPoller, type Poller } from "./usePoller";
 import { usePendingStore } from "./pending/store";
 import { attentionPendingKind, parseAttentionMessage } from "./pending/parse";
 import { notifyPending } from "./pending/notify";
+import { applyRuntimeApprovalEvent } from "./pending/runtimeApproval";
+import {
+  RUNTIME_APPROVAL_ID_PREFIX,
+  legacyApprovalPendingId,
+} from "./pending/approvalIds";
+import { legacyApprovalPendingItem } from "./pending/legacyApproval";
 import type { PendingItem } from "./pending/types";
 
 const host = window.QwenPaw.host;
@@ -27,8 +39,10 @@ export interface WorkbenchPageEventsCtx {
   pollMessages: () => Promise<void>;
   markCurrentRead: (roomId: string, latestEventId?: string) => Promise<void>;
   refreshRooms: (silent?: boolean, force?: boolean) => Promise<void>;
-  refreshWorkflow: (silent?: boolean) => Promise<void>;
+  refreshWorkflow: (silent?: boolean, force?: boolean) => Promise<void>;
   setRooms: React.Dispatch<React.SetStateAction<TeamRoom[]>>;
+  setActiveRoom: React.Dispatch<React.SetStateAction<TeamRoom | null>>;
+  rooms: TeamRoom[];
   messagesRef: React.MutableRefObject<RoomMessage[]>;
   setMessages: React.Dispatch<React.SetStateAction<RoomMessage[]>>;
   /** 当前 Matrix 账号（config.matrix.user_id）——本地消息缓存的账号键。 */
@@ -36,11 +50,92 @@ export interface WorkbenchPageEventsCtx {
 }
 
 export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
-  const { tab, activeRoom, pollMessages, markCurrentRead, refreshRooms, refreshWorkflow, setRooms, messagesRef, setMessages, matrixUserId } = ctx;
+  const { tab, activeRoom, pollMessages, markCurrentRead, refreshRooms, refreshWorkflow, setRooms, setActiveRoom, rooms, messagesRef, setMessages, matrixUserId } = ctx;
   const cacheAccount = matrixUserId || CHAT_CACHE_DEFAULT_ACCOUNT;
   // SSE effect deps=[] 一次连接 → 账号走 ref（登录/切账号后即取最新）。
   const cacheAccountRef = React.useRef(cacheAccount);
   cacheAccountRef.current = cacheAccount;
+
+  // SSE 消息落盘批处理：高活跃房每条 m.text 一次 PUT 会把 SQLite/HTTP
+  // 打成碎片；250ms 窗口按房间合并成一批（服务端仍按 event_id upsert），
+  // 离线缓存语义不变，写入次数降一个数量级。
+  const persistRef = React.useRef<{
+    byRoom: Map<string, RoomMessage[]>;
+    timer?: number;
+  }>({ byRoom: new Map() });
+  const flushPersist = React.useCallback(() => {
+    const st = persistRef.current;
+    if (st.timer) {
+      window.clearTimeout(st.timer);
+      st.timer = undefined;
+    }
+    if (st.byRoom.size === 0) return;
+    const batches = Array.from(st.byRoom.entries());
+    st.byRoom.clear();
+    for (const [rid, msgs] of batches) {
+      if (msgs.length) void putCachedMessages(cacheAccountRef.current, rid, msgs);
+    }
+  }, []);
+  const queuePersist = React.useCallback(
+    (roomId: string, msgs: RoomMessage[]) => {
+      if (!roomId || msgs.length === 0) return;
+      const st = persistRef.current;
+      const prev = st.byRoom.get(roomId);
+      st.byRoom.set(roomId, prev ? [...prev, ...msgs] : msgs);
+      if (st.timer) return;
+      st.timer = window.setTimeout(() => {
+        st.timer = undefined;
+        flushPersist();
+      }, 250);
+    },
+    [flushPersist],
+  );
+  React.useEffect(() => () => flushPersist(), [flushPersist]);
+
+  // 活跃房简单消息的渲染批处理：SSE 帧逐条 setMessages 会在消息风暴时
+  // 每条触发一次整棵聊天树 render；80ms 窗口合并为一次 mergeForward。
+  // 房间已切换时丢弃 UI 批（持久缓存已由 queuePersist 独立写入，切回
+  // 房间会从缓存首帧恢复）。
+  const renderRef = React.useRef<{
+    roomId: string;
+    msgs: RoomMessage[];
+    timer?: number;
+  }>({ roomId: "", msgs: [] });
+  const flushRender = React.useCallback(() => {
+    const st = renderRef.current;
+    if (st.timer) {
+      window.clearTimeout(st.timer);
+      st.timer = undefined;
+    }
+    if (!st.msgs.length) return;
+    const batch = st.msgs;
+    const rid = st.roomId;
+    st.msgs = [];
+    if (rid && rid === activeRoomRef.current?.room_id) {
+      // 批内可能同时含既有消息的更新（编辑/进度）→ 同 id 以新解析为准。
+      setMessages((prev) => mergeRefresh(prev, batch));
+    }
+  }, [setMessages]);
+  const queueRender = React.useCallback(
+    (roomId: string, msg: RoomMessage) => {
+      const st = renderRef.current;
+      if (st.roomId && st.roomId !== roomId) {
+        // 切换房间：旧批不再上屏（缓存已落盘），只保留新房。
+        if (st.timer) window.clearTimeout(st.timer);
+        st.timer = undefined;
+        st.msgs = [];
+      }
+      st.roomId = roomId;
+      st.msgs.push(msg);
+      if (st.timer) return;
+      st.timer = window.setTimeout(() => {
+        st.timer = undefined;
+        flushRender();
+      }, 80);
+    },
+    [flushRender],
+  );
+  React.useEffect(() => () => flushRender(), [flushRender]);
 
   // P0 人工介入闭环：SSE room_message（任意房间）→ pending store。
   // SSE effect deps=[] 一次连接——闭包走 ref 取最新 store。
@@ -54,6 +149,16 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
   React.useEffect(() => {
     activeRoomRef.current = activeRoom;
   }, [activeRoom]);
+  const roomsRef = React.useRef<TeamRoom[]>([]);
+  React.useEffect(() => {
+    roomsRef.current = rooms;
+  }, [rooms]);
+  const setActiveRoomRef = React.useRef(setActiveRoom);
+  React.useEffect(() => {
+    setActiveRoomRef.current = setActiveRoom;
+  }, [setActiveRoom]);
+  // 房间级序号：同一房间连续成员变化时，较晚的请求结果才允许落盘。
+  const roomMembershipSeqRef = React.useRef(new Map<string, number>());
   const pollMessagesRef = React.useRef<() => Promise<void>>(async () => {});
   React.useEffect(() => {
     pollMessagesRef.current = pollMessages;
@@ -121,7 +226,7 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
   // SSE 帧回调闭包里的抽屉开合镜像（75 房集群下 room_message 高频到达，
   // 抽屉没开时递增 tick=纯浪费；抽屉自带 4s poller 会补齐期间增量）。
   const chatsDrawerOpenRef = React.useRef(false);
-  chatsDrawerOpenRef.current = tab === "chat" && chatsWorker !== null;
+  chatsDrawerOpenRef.current = tab === "projects" && chatsWorker !== null;
   const handleOpenWorkerChats = React.useCallback(
     (w: string) => setChatsWorker(w),
     [],
@@ -137,6 +242,37 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
     let retryDelay = 1000;
     let lastDownSince = 0; // (S1-1)：最近一次断连开始时刻（0=当前连着）
 
+    // Worker 加入/离开房间后，SSE 房间元数据只会带新的 member_count。
+    // 需要时再取一次房间信息，把成员表同步到列表与当前房间（@提及/上下文
+    // 用量依赖 members），同时按房间序号丢弃过期响应。
+    const refreshRoomMembers = (roomIds: string[]) => {
+      for (const roomId of roomIds) {
+        const seq = (roomMembershipSeqRef.current.get(roomId) ?? 0) + 1;
+        roomMembershipSeqRef.current.set(roomId, seq);
+        void fetchRoomInfo(roomId, true)
+          .then((info) => {
+            if (closed || roomMembershipSeqRef.current.get(roomId) !== seq) {
+              return;
+            }
+            setRooms((prev) =>
+              prev.map((room) =>
+                room.room_id === roomId
+                  ? mergeRoomMembers(room, info)
+                  : room,
+              ),
+            );
+            setActiveRoomRef.current((current) =>
+              current && current.room_id === roomId
+                ? mergeRoomMembers(current, info)
+                : current,
+            );
+          })
+          .catch(() => {
+            /* 成员刷新失败不阻塞房间列表；后续同步/重连会再补齐 */
+          });
+      }
+    };
+
     const bootFallback = () => {
       if (!fallback) {
         fallback = createPoller({
@@ -149,7 +285,7 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
             // 不存在（steady-state 零轮询，全事件驱动）。
             void refreshRooms();
             void pollMessagesRef.current();
-            void refreshWorkflow();
+            void refreshWorkflow(true, true);
             setNotifyTick((t) => t + 1);
           },
           intervalMs: 60000,
@@ -270,23 +406,70 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
               const data = JSON.parse(line.slice(6)) as {
                 type?: string;
               };
-              if (data.type === "mention") {
+              if (data.type === "mention" || data.type === "assistant_reminder") {
                 // 房间列表元数据由
                 // room_list_update 增量覆盖（未读/预览/排序），不再全量重拉。
                 setNotifyTick((t) => t + 1);
               } else if (data.type === "task_status") {
                 // 任务状态变化 → 刷新工作流三视图 + 通知中心。
-                void refreshWorkflow();
+                void refreshWorkflow(true, true);
                 setNotifyTick((t) => t + 1);
-              } else if (
-                // 新邀请 / 审批请求 / 审批解决 → 通知中心立即
-                // 更新（IM 式）。邀请=members 变化仍走全量（邀请区数据源=
-                // /teams/sync）；审批不产房间元数据变化（13.21 起不再全量）。
-                data.type === "invite" ||
-                data.type === "approval_request" ||
-                data.type === "approval_resolved"
-              ) {
-                if (data.type === "invite") void refreshRooms();
+              } else if (data.type === "approval_request") {
+                const ap = data as {
+                  room_id?: string;
+                  event_id?: string;
+                  sender?: string;
+                  body?: string;
+                  ts?: number;
+                };
+                const item = legacyApprovalPendingItem({
+                  room_id: ap.room_id,
+                  event_id: ap.event_id,
+                  sender: ap.sender,
+                  body: ap.body,
+                  ts: ap.ts,
+                });
+                if (item) {
+                  const store = pendingRef.current;
+                  const runtimeDup = store.items.some(
+                    (it) =>
+                      it.kind === "approval" &&
+                      it.id.startsWith(RUNTIME_APPROVAL_ID_PREFIX) &&
+                      it.roomId === item.roomId &&
+                      it.eventId === item.eventId,
+                  );
+                  if (!runtimeDup) {
+                    const existed = store.items.some((it) => it.id === item.id);
+                    store.upsert(item);
+                    if (!existed) notifyPending(item);
+                  }
+                }
+                setNotifyTick((t) => t + 1);
+              } else if (data.type === "approval_resolved") {
+                const ap = data as { room_id?: string; event_id?: string };
+                const rid = String(ap.room_id || "");
+                const eid = String(ap.event_id || "");
+                if (rid && eid) {
+                  const store = pendingRef.current;
+                  const ids = new Set(
+                    store.items
+                      .filter(
+                        (it) =>
+                          it.kind === "approval" &&
+                          it.roomId === rid &&
+                          it.eventId === eid,
+                      )
+                      .map((it) => it.id),
+                  );
+                  ids.add(legacyApprovalPendingId(rid, eid));
+                  for (const id of ids) {
+                    store.resolve(id, { status: "answered", actor: "room" });
+                  }
+                }
+                setNotifyTick((t) => t + 1);
+              } else if (data.type === "invite") {
+                // 邀请=members 变化仍走全量（邀请区数据源=/teams/sync）。
+                void refreshRooms();
                 setNotifyTick((t) => t + 1);
               } else if (data.type === "room_list_update") {
                 // watcher 每轮 /sync
@@ -297,6 +480,10 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
                   Partial<TeamRoom> & { room_id: string; new?: boolean }
                 >;
                 const left: string[] = (data as { left?: string[] }).left || [];
+                const memberChanged = roomIdsWithMemberCountChange(
+                  roomsRef.current,
+                  upd,
+                ).filter((roomId) => !left.includes(roomId));
                 setRooms((prev) => {
                   let next = left.length
                     ? prev.filter((r) => !left.includes(r.room_id))
@@ -351,6 +538,9 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
                   }
                   return next;
                 });
+                if (memberChanged.length > 0) {
+                  refreshRoomMembers(memberChanged);
+                }
               } else if (data.type === "room_message") {
                 // P6：/sync 事件驱动消息刷新（IM 式主路；RoomChat 12s 轮询
                 // 降为断连兜底）。当前房间 → 立即拉新（内容源=拉取，附件/
@@ -369,6 +559,8 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
                     msgtype?: string;
                     relates_to?: unknown;
                     formatted?: string | null;
+                    /** Matrix 工具审批请求/终态回执（content['org.agentteams.approval']）。 */
+                    approval?: unknown;
                     /** 带自定义 marker（提醒卡/相册/工作流/产物/协调投影等）：
                      * 最小载荷不含 marker，直合会丢 payload → 回拉全量解析。 */
                     custom?: boolean;
@@ -380,6 +572,21 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
                   };
                 }).event;
                 const evId = String(evp?.event_id || "");
+                // 结构化运行时工具审批：非活动房间靠这段摘要进全局待办；
+                // 终态/过期回执精确移除同一 id。parameters 不进 SSE。
+                const approval = parseRuntimeApproval(evp?.approval);
+                if (rid && evp && evId && approval) {
+                  applyRuntimeApprovalEvent(
+                    pendingRef.current,
+                    rid,
+                    evId,
+                    String(evp.sender || ""),
+                    Number(evp.ts || 0),
+                    approval,
+                    Date.now(),
+                    notifyPending,
+                  );
+                }
                 // P0 人工介入闭环：ATTENTION 请求（任意房间）→ pending。
                 // 极简载荷只有 body（无 m.mentions）——@我 判定与自解决
                 // 走活动房间全量路径（RoomChatCore）；同一请求也可能由
@@ -450,9 +657,9 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
                           ? { submissionId: evp.submission_id }
                           : {}),
                       };
-                      setMessages((prev) => mergeForward(prev, [incoming]));
+                      queueRender(rid, incoming);
                       // 本地持久缓存：增量落盘（切回房间首帧即含该条）。
-                      void putCachedMessages(cacheAccountRef.current, rid, [incoming]);
+                      queuePersist(rid, [incoming]);
                     }
                     // 正在看的房间来了新消息 → 回执（与 pollMessages 同款）。
                     void markCurrentRead(rid, evId);
@@ -489,8 +696,8 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
                         : {}),
                     };
                     appendCachedMessage(rid, incoming);
-                    // 本地持久缓存：非活动房间也增量落盘（离线可读）。
-                    void putCachedMessages(cacheAccountRef.current, rid, [incoming]);
+                    // 本地持久缓存：非活动房间也增量落盘（250ms 批量）。
+                    queuePersist(rid, [incoming]);
                   }
                 }
  // 任意房间来消息 → 递增 chatsTick → 打开的头像会话窗立即刷新

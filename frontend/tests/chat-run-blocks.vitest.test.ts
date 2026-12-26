@@ -10,7 +10,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { parseRunBlocks } from "../src/api/domains/chat";
-import type { RunBlock } from "../src/api";
+import type { RunBlock, RunBlockToolCall } from "../src/api";
 import {
   buildTurns,
   mapTurnRanges,
@@ -104,6 +104,73 @@ describe("parseRunBlocks v1（严格归一化）", () => {
         arguments: {},
         status: "running",
       },
+    ]);
+  });
+
+  it("tool_call 保留 Dashboard #389 子智能体字段", () => {
+    const blocks = parseRunBlocks(
+      envelope([
+        {
+          type: "tool_call",
+          tool_name: "delegate_task",
+          status: "running",
+          subagent_action: "spawn_agent",
+          subagent_target: "检查测试",
+        },
+      ], "1"),
+    );
+    expect(blocks?.[0]).toMatchObject({
+      type: "tool_call",
+      tool_name: "delegate_task",
+      subagent_action: "spawn_agent",
+      subagent_target: "检查测试",
+    });
+  });
+
+  it("tool_call 保留 Dashboard #393 subagents[]", () => {
+    const blocks = parseRunBlocks(
+      envelope([
+        {
+          type: "tool_call",
+          tool_name: "spawn_agent",
+          status: "succeeded",
+          subagents: [
+            { id: "child-1", name: "Hubble", task: "核对湖畔厅", status: "running" },
+            { name: "Bacon", status: "completed", extra: "ignored" },
+          ],
+        },
+      ], "1"),
+    );
+    expect(blocks?.[0]).toEqual({
+      type: "tool_call",
+      tool_name: "spawn_agent",
+      arguments: {},
+      status: "succeeded",
+      subagents: [
+        { id: "child-1", name: "Hubble", task: "核对湖畔厅", status: "running" },
+        { name: "Bacon", status: "completed" },
+      ],
+    });
+  });
+
+  it("两类结束块：end 接受四类 kind，error 保持旧三类", () => {
+    const kinds = ["completed", "quiet", "failed", "cancelled"];
+    const blocks = parseRunBlocks(
+      envelope(
+        [
+          ...kinds.map((kind) => ({ type: "end", kind, title: kind })),
+          { type: "end", payload: { kind: "completed", title: "嵌套完成" } },
+          { type: "end", kind: "unknown", title: "非法结束" },
+          { type: "error", kind: "completed", title: "旧 error 不接受 completed" },
+          { type: "error", kind: "failed", message: "旧 message 标题" },
+        ],
+        "1",
+      ),
+    );
+    expect(blocks).toEqual([
+      ...kinds.map((kind) => ({ type: "end", kind, title: kind })),
+      { type: "end", kind: "completed", title: "嵌套完成" },
+      { type: "error", kind: "failed", title: "旧 message 标题" },
     ]);
   });
 
@@ -247,6 +314,85 @@ describe("splitTurn 消费结构化块", () => {
   it("有 text 块时不再用原 body（不重复）", () => {
     const split = splitTurn(turnOf([msg]));
     expect(split.answers.every((m) => !m.body.includes("审计用正文"))).toBe(true);
+  });
+
+  it("end completed/quiet 不产生答案或状态条；failed/cancelled 进状态条", () => {
+    const ending = (kind: string, text?: string): ChatMessage => ({
+      id: `end-${kind}`,
+      sender: WORKER,
+      ts: T0,
+      body: "不应回退的正文",
+      runBlocks: [
+        ...(text ? [{ type: "text" as const, text }] : []),
+        { type: "end", kind, title: `${kind} title` },
+      ] as RunBlock[],
+    });
+    for (const kind of ["completed", "quiet"]) {
+      const split = splitTurn(turnOf([ending(kind)]));
+      expect(split.answers).toEqual([]);
+      expect(split.errors).toEqual([]);
+    }
+    for (const kind of ["failed", "cancelled"]) {
+      const split = splitTurn(turnOf([ending(kind)]));
+      expect(split.answers).toEqual([]);
+      expect(split.errors.map((e) => e.kind)).toEqual([kind]);
+    }
+    const withReply = splitTurn(turnOf([ending("completed", "块里的答复")]));
+    expect(withReply.answers.map((m) => m.body)).toEqual(["块里的答复"]);
+  });
+
+  it("子智能体工具从 tool_name/arguments 或 subagent_action 解析显示标题", () => {
+    const call = (id: string, block: RunBlockToolCall): ChatMessage => ({
+      id,
+      sender: WORKER,
+      ts: T0,
+      body: "",
+      runBlocks: [block],
+    });
+    const split = splitTurn(turnOf([
+      call("sub-1", {
+        type: "tool_call",
+        tool_name: "spawn_agent",
+        arguments: { target: "Laplace · 扫描目录" },
+        status: "succeeded",
+      }),
+      call("sub-2", {
+        type: "tool_call",
+        tool_name: "delegate_task",
+        subagent_action: "spawn_agent",
+        subagent_target: "检查测试",
+        arguments: {},
+        status: "running",
+      }),
+    ]));
+    expect(split.calls.map((c) => [c.name, c.subagentLabelKey, c.subagentTarget])).toEqual([
+      ["spawn_agent", "创建子智能体", "Laplace · 扫描目录"],
+      ["delegate_task", "创建子智能体", "检查测试"],
+    ]);
+    const withChildren = splitTurn(turnOf([
+      call("sub-3", {
+        type: "tool_call",
+        tool_name: "spawn_agent",
+        arguments: {},
+        status: "running",
+        subagents: [{ id: "c1", name: "Hubble", task: "核对", status: "running" }],
+      }),
+    ]));
+    expect(withChildren.calls[0].subagents).toEqual([
+      { id: "c1", name: "Hubble", task: "核对", status: "running" },
+    ]);
+    const fromResult = splitTurn(turnOf([
+      call("sub-4", {
+        type: "tool_call",
+        tool_name: "wait_agent",
+        arguments: {},
+        status: "succeeded",
+        result: { agents: [{ id: "c2", name: "Bacon", task: "准备", status: "completed" }] },
+      }),
+    ]));
+    expect(fromResult.calls[0].subagents).toEqual([
+      { id: "c2", name: "Bacon", task: "准备", status: "completed" },
+    ]);
   });
 
   it("tool_call 状态映射：pending/running → call，failed → fail", () => {
@@ -486,6 +632,59 @@ function count(html: string, needle: string): number {
 }
 
 describe("结构化块渲染", () => {
+  it("end completed/quiet 不回落正文，也不渲染结束条", () => {
+    for (const kind of ["completed", "quiet"]) {
+      const html = render([
+        roomMsg(`e-${kind}`, WORKER, T0, "不应重复的正文", {
+          runBlocks: [{ type: "end", kind, title: "结束标题" }],
+        }),
+      ]);
+      expect(html).not.toContain("不应重复的正文");
+      expect(html).not.toContain("结束标题");
+    }
+  });
+
+  it("end failed/cancelled 走现有结束条", () => {
+    for (const kind of ["failed", "cancelled"]) {
+      const html = render([
+        roomMsg(`e-${kind}`, WORKER, T0, "答案", {
+          runBlocks: [
+            { type: "text", text: "答案" },
+            { type: "end", kind, title: "结束标题" },
+          ],
+        }),
+      ]);
+      expect(html).toContain(kind === "failed" ? "运行失败" : "已取消");
+      expect(html).toContain("结束标题");
+    }
+  });
+
+  it("子智能体工具调用在过程条显示动作 + 目标", () => {
+    const html = render([
+      roomMsg("subagent-1", WORKER, T0, "", {
+        runBlocks: [
+          {
+            type: "tool_call",
+            tool_name: "spawn_agent",
+            arguments: { target: "Laplace · 扫描目录" },
+            status: "succeeded",
+          },
+          {
+            type: "tool_call",
+            tool_name: "delegate_task",
+            subagent_action: "spawn_agent",
+            subagent_target: "检查测试",
+            status: "running",
+          },
+        ],
+      }),
+    ]);
+    expect(html).toContain("Laplace");
+    expect(html).toContain("扫描目录");
+    expect(html).toContain("检查测试");
+    expect(html).toContain("2 个子智能体");
+  });
+
   it("text 块替代 body：块文本渲染、原正文不渲染", () => {
     const html = render([
       roomMsg("b1", WORKER, T0, "审计用正文", {
