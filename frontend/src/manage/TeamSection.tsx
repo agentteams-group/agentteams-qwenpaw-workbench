@@ -1002,6 +1002,18 @@ export default function TeamSection({ nav, cols, data, variant }: ManageSectionP
           Manager / 独立 Worker / 团队成员等 admin 侧数据稍后补上；L2 不显
           （L2 无 admin 数据是常态，行为不变）。 */}
       <TeamAdminDataBanner data={data} tr={tr} t={t} />
+      {data.canManage ? (
+        <DevelopmentSquadLauncher
+          managers={data.admin?.managers}
+          rooms={data.rooms}
+          onRequested={(result) => {
+            const manager = (data.admin?.managers ?? []).find(
+              (item) => item.name === result.managerName,
+            );
+            if (manager) data.onDm?.(manager.matrixUserID, manager.roomID);
+          }}
+        />
+      ) : null}
       {managerRows.length > 0 && (
         <div style={{ padding: "4px 8px" }}>
           <div style={{ fontSize: 11, fontWeight: 600, color: t.textSecondary, padding: "2px 4px" }}>

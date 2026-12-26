@@ -40,17 +40,18 @@ export const chatDict: Record<string, { en: string }> = {
   "已复制": { en: "Copied" },
   "提及": { en: "Mention" },
   "发送文件/图片": { en: "Send file/image" },
+  "执行中": { en: "Running" },
+  "停止执行": { en: "Stop execution" },
+  "正在停止执行": { en: "Stopping execution" },
+  "停止 {name}": { en: "Stop {name}" },
+  "停止当前执行": { en: "Stop current execution" },
+  "终止本轮执行": { en: "Terminate this round" },
   "添加文件/图片": { en: "Add file/image" },
   "待发送附件": { en: "Attachments to send" },
   "预览附件": { en: "Preview attachment" },
   "移除附件": { en: "Remove attachment" },
   "文件操作": { en: "File actions" },
   "播放视频": { en: "Play video" },
-  "停止执行": { en: "Stop execution" },
-  "正在停止执行": { en: "Stopping execution" },
-  "停止 {name}": { en: "Stop {name}" },
-  "停止当前执行": { en: "Stop current execution" },
-  "终止本轮执行": { en: "Terminate this round" },
   "取消回复": { en: "Cancel reply" },
   "点击展开工具调用详情": { en: "Click to expand tool-call details" },
   "展开全文（{kb} KB）↓": { en: "Show full text ({kb} KB) ↓" },
@@ -65,7 +66,9 @@ export const chatDict: Record<string, { en: string }> = {
   "暂未发现团队房间——加入团队房间后这里显示你的团队结构": {
     en: "No team rooms found — join a team room to see your team structure here",
   },
+
   // ── cancelled 独立态 + 房间排序 + 事件流空态 ──
+  "已取消": { en: "Cancelled" },
   "尚未配置 Matrix 地址——先去「配置」tab 填写并保存，再跑自检。": { en: "Matrix address not configured — fill in and save in the Settings tab first, then run the check." },
   "时间 ↓": { en: "Recent ↓" },
   "提及（{n}）": { en: "Mentions ({n})" },
@@ -114,6 +117,7 @@ export const chatDict: Record<string, { en: string }> = {
   "一键全部已读（m.read + m.fully_read 双写，清 Element 侧未读）": {
     en: "Mark all rooms read (dual write m.read + m.fully_read, clears Element unread)",
   },
+  "全部已读（{n}）": { en: "Mark all read ({n})" },
   // ── 12.14：聊天分栏（强制开关 + 自检诊断）──
   "聊天页面强制左右分栏": { en: "Force side-by-side chat layout" },
   "聊天布局诊断（客户端）": { en: "Chat layout diagnostics (client-side)" },
@@ -606,4 +610,108 @@ export const chatDict: Record<string, { en: string }> = {
   "待验收": { en: "Awaiting review" },
   "待开始": { en: "Not started" },
   "最近任务": { en: "Recent task" },
+  "{a} 和其他 {x} 人正在输入": { en: "{a} and {x} others are typing" },
+  // ── i18n 审计（2026-11-19）：文件预览 / 发起任务草稿 / 下载上传 ──
+  "正在加载消息…": { en: "Loading messages…" },
+  "代理抓取 HTTP {s}": { en: "Proxy fetch HTTP {s}" },
+  "代理抓取 {e}": { en: "Proxy fetch {e}" },
+  "直连 HTTP {s}": { en: "Direct fetch HTTP {s}" },
+  "直连 {e}": { en: "Direct fetch {e}" },
+  "无可用请求路径（mxc 需媒体代理，直链需 http）": {
+    en: "No usable request path (mxc URLs need the media proxy; direct links need http)",
+  },
+  "图片超过 8MB，请直接下载": { en: "Image exceeds 8MB — please download it instead" },
+  "Excel 文件超过 4MB，请直接下载": { en: "Excel file exceeds 4MB — please download it instead" },
+  "文本超过 2MB，请直接下载": { en: "Text exceeds 2MB — please download it instead" },
+  "内容是网页而非 markdown（附件地址指向页面兜底，或文件本身是 HTML），请让发送方重新上传": {
+    en: "Content is a web page, not markdown (the attachment URL points to a fallback page, or the file itself is HTML) — ask the sender to re-upload",
+  },
+  "文件超过 2MB，请直接下载": { en: "File exceeds 2MB — please download it instead" },
+  "二进制文件，请直接下载": { en: "Binary file — please download it instead" },
+  "该附件没有可用的文件地址": { en: "This attachment has no usable file URL" },
+  "原始值：": { en: "Raw value:" },
+  "发送方可能用了非 Matrix 的直链且已失效。请在聊天里点「下载」按钮，或让 Worker 重新上传文件。": {
+    en: "The sender may have used a non-Matrix direct link that has since expired. Click “Download” in chat, or ask the worker to re-upload.",
+  },
+  "文件内容拉取失败": { en: "Failed to fetch file content" },
+  "原始地址：{u}": { en: "Original URL: {u}" },
+  "新窗口打开原链接": { en: "Open original link in a new window" },
+  "列{n}": { en: "Column {n}" },
+  "@{name} 你好，我想发起一个新任务：\n\n【任务目标】\n（在这里描述你要做什么，例如：调研竞品 X 的定价策略并输出报告）\n\n【期望产出】\n（例如：一份 Markdown 报告，周五前）\n\n请先确认需求，有不清楚的直接问我。": {
+    en: "@{name} Hi, I'd like to start a new task:\n\n[Goal]\n(Describe what you want done, e.g. research competitor X's pricing and produce a report)\n\n[Expected output]\n(e.g. a Markdown report by Friday)\n\nPlease confirm the requirements first — ask me directly if anything is unclear.",
+  },
+  "操作系统「下载」文件夹（桌面版不提供下载列表，如 Windows C:\\Users\\<用户名>\\Downloads）": {
+    en: "The OS “Downloads” folder (the desktop app has no download list, e.g. Windows C:\\Users\\<user>\\Downloads)",
+  },
+  "浏览器默认下载目录": { en: "The browser's default download folder" },
+  "已下载到{w}：{f}": { en: "Saved to {w}: {f}" },
+  "上传失败 HTTP {s}": { en: "Upload failed HTTP {s}" },
+  "表格为空": { en: "Table is empty" },
+  "仅显示前 {a} 行（共 {b} 行），完整内容请下载": {
+    en: "Showing first {a} rows ({b} total) — download for the full content",
+  },
+  "不是有效的 xlsx 文件：{e}": { en: "Not a valid xlsx file: {e}" },
+  "xlsx 内未找到工作表数据": { en: "No worksheet data found in the xlsx" },
+  "工作表为空": { en: "Worksheet is empty" },
+  // ── OPT-4（.271）失败消息出口 ──
+  "重发": { en: "Resend" },
+  "重发失败消息": { en: "Resend failed message" },
+  "移除失败消息": { en: "Remove failed message" },
+  // ── 网关 Provider/Route 表单字段与只读详情、模型目录提示 ──
+  "1-40 位小写字母/数字/连字符，首尾为字母或数字": {
+    en: "1-40 lowercase letters, digits or hyphens; must start and end with a letter or digit",
+  },
+  "Provider 名称只能使用 1-40 位小写字母/数字/连字符，且首尾必须是字母或数字": {
+    en: "Provider name must be 1-40 lowercase letters, digits or hyphens, starting and ending with a letter or digit",
+  },
+  "高级 rawConfigs 必须是 JSON 对象": { en: "Advanced rawConfigs must be a JSON object" },
+  "高级 rawConfigs（JSON，可选；仅未结构化字段）": {
+    en: "Advanced rawConfigs (JSON, optional; unstructured fields only)",
+  },
+  "保留并编辑未列出的 Higress rawConfigs 字段（如 customSettings、类型专属字段、providerBasePath）；openaiCustomUrl/modelMapping 由上方控件管理。": {
+    en: "Preserve and edit Higress rawConfigs fields not listed above (e.g. customSettings, type-specific fields, providerBasePath); openaiCustomUrl/modelMapping are managed by the controls above.",
+  },
+  "{t}（当前网关不可用）": { en: "{t} (unavailable in this gateway)" },
+  "仅 OpenAI 类型使用 Base URL；其他类型的专属字段（含 providerBasePath）请写在下方的 rawConfigs JSON。": {
+    en: "Base URL applies to OpenAI providers only; put type-specific fields (including providerBasePath) in the rawConfigs JSON below.",
+  },
+  "最少连续失败次数（令牌不可用阈值）": { en: "Min consecutive failures to mark a token down" },
+  "最少连续成功次数（令牌恢复阈值）": { en: "Min consecutive successes to mark a token up" },
+  "健康检测间隔（毫秒）": { en: "Health-check interval (ms)" },
+  "健康检测超时（毫秒）": { en: "Health-check timeout (ms)" },
+  "启用令牌故障转移时需填写完整阈值与超时": {
+    en: "Fill in all thresholds and timeouts when token failover is enabled",
+  },
+  "已配置 {n} 个凭据": { en: "{n} credentials configured" },
+  "上游权重总和必须为 100": { en: "Upstream weights must sum to 100" },
+  "授权 Consumer（可选，可多选/输入）": { en: "Allowed consumers (optional; select or type)" },
+  "选择或输入 Consumer 名称": { en: "Select or type a consumer name" },
+  "Controller 未开放降级配置写入（AGENTTEAMS_HIGRESS_FALLBACK_CONFIG_WRITE_ENABLED）；编辑并保存路由会移除现有 fallbackConfig。": {
+    en: "Controller has not enabled fallback config writes (AGENTTEAMS_HIGRESS_FALLBACK_CONFIG_WRITE_ENABLED); saving a route removes its existing fallbackConfig.",
+  },
+  "Controller 未开放降级配置写入；保存路由将移除现有 fallbackConfig，且本表单不编辑降级策略。": {
+    en: "Controller has not enabled fallback config writes; saving the route removes its existing fallbackConfig, and this form does not edit fallback strategy.",
+  },
+  "现有降级配置将保留（本表单不编辑降级策略）。": {
+    en: "The existing fallback config will be preserved (this form does not edit it).",
+  },
+  "端点": { en: "Endpoint" },
+  "模型匹配": { en: "Model predicates" },
+  "降级策略": { en: "Fallback strategy" },
+  "Controller 网关管理 API（读写）": { en: "Controller gateway API (read/write)" },
+  "网关管理（读写）": { en: "Gateway management (read/write)" },
+  "添加/编辑/删除经网关管理面透传到 Higress（Controller 网关管理 API 优先，旧版回退 Higress Console 会话）": {
+    en: "Add/edit/delete are passed through the gateway management surface to Higress (Controller gateway API first, falling back to a legacy Higress Console session)",
+  },
+  "当前数据来自 Controller 只读路由目录；编辑/删除需要可用的 Controller 网关管理权限或 Higress Console 会话": {
+    en: "This data comes from the Controller read-only route catalog; editing/deleting needs Controller gateway management access or a Higress Console session",
+  },
+  "模型网关数据不可用——网关管理凭据未配置且 Controller 版本过旧（需含 #1242 路由目录端点）": {
+    en: "Model gateway data unavailable — no gateway management credentials, and the Controller is too old (needs the #1242 route-catalog endpoint)",
+  },
+  "模型目录暂不可用：无法校验或新增 Provider/模型，仅可保留或移除现有授权": {
+    en: "Model catalog unavailable: cannot validate or add providers/models; existing grants can only be kept or removed",
+  },
+  "降级配置可写": { en: "Fallback config writable" },
+  "降级配置只读": { en: "Fallback config read-only" },
 };

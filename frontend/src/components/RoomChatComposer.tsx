@@ -2,10 +2,10 @@ import type * as ReactNS from "react";
 import AgentActivityTrack from "./AgentActivityTrack";
 import RoomContextUsage from "./RoomContextUsage";
 import RoomUsage from "./RoomUsage";
+import { RoomChatDraftAttachments } from "./RoomChatDraftAttachments";
 import {
   CloseIcon,
   EditIcon,
-  SendIcon,
 } from "./icons";
 import { WbTooltip } from "./WbTooltip";
 import {
@@ -130,7 +130,6 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
     setEditing,
     mentionQuery,
     mentionIndex,
-    setMentionQuery,
     setMentionIndex,
     replyTo,
     setReplyTo,
@@ -142,6 +141,8 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
     t,
     tr,
     handleSend,
+    mentionTargets,
+    insertMention,
     mentionCandidates,
     confirmMention,
     handleDraftChange,
@@ -160,7 +161,6 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
   const [speechSupported] = React.useState(() => isSpeechSupported(window));
   const [speechStatus, setSpeechStatus] = React.useState<SpeechStatus>("idle");
   const [speechInterim, setSpeechInterim] = React.useState("");
-  const [composerFocused, setComposerFocused] = React.useState(false);
   const speechCtrlRef = React.useRef<SpeechController | null>(null);
   // 识别回调闭包要读最新草稿：直接读 state 会捕获旧值，用 ref 同步。
   const speechDraftRef = React.useRef(draft);
@@ -385,7 +385,7 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
   }
   const composerAttachBtn = onSendFiles && !editing ? (
     <>
-      <WbTooltip title={tr("添加文件/图片")}>
+      <WbTooltip title={tr("发送文件/图片")}>
         <antd.Button
           type="text"
           size="small"
@@ -411,86 +411,26 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
   // disabled（不发），不再随 draft 有无消失（旧写法 draft.trim()?…:null
   // 让空态整块消失，移动端误以为「没有发送键」）。
   // #87：有已选引用时（即使文本空）发送键可用。
-  const canComposerSend = !!(draft.trim() || fileRefs.length > 0 || draftAttachments.length > 0);
+  const canComposerSend = !!(
+    draft.trim() ||
+    fileRefs.length > 0 ||
+    draftAttachments.length > 0
+  );
   const composerSendBtn = (
     <antd.Button
-      type="primary"
-      shape="circle"
-      size={narrow ? "small" : "middle"}
+      size={narrow ? "small" : undefined}
       loading={sending}
       disabled={!canComposerSend}
-      aria-label={tr("发送")}
-      title={tr("发送")}
-      icon={<SendIcon size={narrow ? 14 : 15} />}
       onClick={() => void handleSend()}
       style={{
         backgroundColor: canComposerSend ? PRIMARY : undefined,
         borderColor: canComposerSend ? PRIMARY : undefined,
-        width: narrow ? 34 : 36,
-        height: narrow ? 34 : 36,
-        minWidth: narrow ? 34 : 36,
-        padding: 0,
-        flexShrink: 0,
+        color: canComposerSend ? "#fff" : undefined,
       }}
-    />
+    >
+      {tr("发送")}
+    </antd.Button>
   );
-  const beginMention = () => {
-    setDraft((d) => {
-      const base = d;
-      return base && !/\s$/.test(base) ? base + " @" : base + "@";
-    });
-    setMentionQuery("");
-    window.requestAnimationFrame(() => composerRef.current?.focus());
-  };
-  const composerMentionBtn = (
-    <WbTooltip title={tr("提及")}>
-      <antd.Button
-        type="text"
-        size="small"
-        aria-label={tr("提及")}
-        title={tr("提及")}
-        onClick={beginMention}
-        style={{ minWidth: 30, paddingInline: 4, fontSize: 17, fontWeight: 600, lineHeight: "20px" }}
-      >
-        @
-      </antd.Button>
-    </WbTooltip>
-  );
-  const composerSpeechBtn = speechSupported ? (
-    <>
-      {speechStatus === "listening" ? (
-        <span style={{ fontSize: 12, color: PRIMARY, whiteSpace: "nowrap" }} aria-live="polite">
-          {tr("正在听…")}
-        </span>
-      ) : null}
-      <WbTooltip title={speechStatus === "listening" ? tr("停止语音输入") : tr("语音输入")}>
-        <antd.Button
-          type="text"
-          className={speechStatus === "listening" ? "wb-mic-btn listening" : "wb-mic-btn"}
-          aria-label={tr("语音输入")}
-          aria-pressed={speechStatus === "listening"}
-          onClick={toggleSpeech}
-          icon={<MicIcon size={16} />}
-          style={{
-            minWidth: narrow ? 36 : 44,
-            minHeight: narrow ? 36 : 44,
-            color: speechStatus === "listening" ? "#ff4d4f" : undefined,
-          }}
-        />
-      </WbTooltip>
-    </>
-  ) : null;
-  const composerLinkBtn = teamName ? (
-    <WbTooltip title={tr("引用工作区文件")}>
-      <antd.Button
-        type="text"
-        size="small"
-        icon={<LinkOutlined />}
-        aria-label={tr("引用工作区文件")}
-        onClick={() => setRefPickerOpen(true)}
-      />
-    </WbTooltip>
-  ) : null;
 
   return (
       <div
@@ -579,7 +519,7 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
               // 15.14 命名约定：正文短名（display_name 优先），完整 MXID 走悬停。
               title={replyTo.sender}
             >
-              {tr("回复")} <b>{senderShortName(replyTo.sender, room)}</b>
+              回复 <b>{senderShortName(replyTo.sender, room)}</b>
               {replyTo.body ? <>：{replyTo.body.slice(0, 80)}</> : null}
             </span>
             <antd.Button
@@ -634,22 +574,67 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
             </antd.Button>
           </div>
         ) : null}
+        {mentionTargets.length > 0 ? (
+          <div
+            style={
+              narrow
+                ? {
+                    display: "flex",
+                    gap: 6,
+                    flexWrap: "nowrap",
+                    overflowX: "auto",
+                    overflowY: "hidden",
+                    alignItems: "center",
+                    paddingBottom: 2,
+                  }
+                : { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }
+            }
+          >
+            {mentionTargets.map(([mxid, member]) => (
+              <antd.Tag
+                key={mxid}
+                className="wb-mention-tag"
+                style={{ margin: 0, cursor: "pointer", flexShrink: 0 }}
+                onClick={() => insertMention(mxid)}
+              >
+                @
+                {member?.display_name?.trim() ||
+                  (mxid.split(":")[0] || mxid).replace(/^@/, "")}
+              </antd.Tag>
+            ))}
+            {/* 提示「点击成员插入 @点名」已删——窄屏它把成员 @tag 栏纵向拉长
+（成员 tag 才是功能主体，点击即插入 @ 点名，无需再提示）。 */}
+          </div>
+        ) : null}
         {canSend ? (
+          // 输入框 + 操作行收进
+          // 同一圆角容器——旧版输入框裸挂、按钮行游离下方，观感散。
+          // 外层不写 overflow:hidden（@mention 弹层 absolute 向上溢出，
+          // 裁掉就废了）；圆角由容器边框 + 内层各块自然贴合。
+          <div
+            style={{
+              border: `1px solid ${t.border}`,
+              borderRadius: 10,
+              background: t.cardBg,
+            }}
+          >
           <div style={{ position: "relative" }}>
-            {/* Mention picker: anchored above the whole composer, not a permanent chip row. */}
+            {/* @mention 弹层：输入框正上方，Element 同款（圆角只圆上两角）。 */}
             {mentionQuery !== null && mentionCandidates.length > 0 ? (
               <div
                 style={{
                   position: "absolute",
-                  bottom: "calc(100% + 4px)",
+                  bottom: "100%",
                   left: 0,
                   right: 0,
-                  zIndex: 20,
+                  zIndex: 10,
                   background: t.popoverBg,
                   border: `1px solid ${t.border}`,
-                  borderRadius: 10,
-                  boxShadow: "0 8px 24px rgba(0,0,0,0.14)",
-                  maxHeight: narrow ? 160 : 300,
+                  borderRadius: "8px 8px 0 0",
+                  boxShadow: "0 -4px 12px rgba(0,0,0,0.1)",
+                  // 竖屏 @mention 弹层随收窄被"纵向拉长"（窄宽+260px 高=又高又窄）：
+                  // narrow 限高 150px，少显几条、别盖住半屏（竖屏优化）。
+                  maxHeight: narrow ? 150 : 260,
                   overflowY: "auto",
                   padding: 4,
                 }}
@@ -677,9 +662,7 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
                         borderRadius: 6,
                         cursor: "pointer",
                         background:
-                          i === mentionIndex
-                            ? "color-mix(in srgb, var(--app-accent, #FF7F16) 10%, transparent)"
-                            : "transparent",
+                          i === mentionIndex ? "color-mix(in srgb, var(--app-accent, #FF7F16) 10%, transparent)" : "transparent",
                       }}
                     >
                       <MentionAvatar
@@ -698,6 +681,7 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
                 })}
               </div>
             ) : null}
+            {/* 旧分支草稿附件：发送前先暂存（可移除），不直接上传/发送。 */}
             {!editing && draftAttachments.length > 0 ? (
               <RoomChatDraftAttachments
                 attachments={draftAttachments}
@@ -750,68 +734,55 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
               {narrow ? (
                 <div style={{ flexShrink: 0, paddingBottom: 2 }}>{composerAttachBtn}</div>
               ) : null}
-              {fileRefs.length > 0 ? (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 4, padding: "6px 6px 0" }}>
-                  {fileRefs.map((r) => (
-                    <antd.Tag
-                      key={r.key}
-                      color="blue"
-                      closable
-                      style={{
-                        marginInlineEnd: 0,
-                        fontSize: 12,
-                        maxWidth: 240,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                      onClose={(e: { preventDefault: () => void }) => {
-                        e.preventDefault();
-                        setFileRefs((prev) => prev.filter((x) => x.key !== r.key));
-                      }}
-                    >
-                      {r.name}
-                    </antd.Tag>
-                  ))}
-                </div>
-              ) : null}
-              <div ref={composerBoxRef}>
+              <div ref={composerBoxRef} style={{ flex: "1 1 auto", minWidth: 0, width: "100%" }}>
                 <antd.Input.TextArea
                   ref={composerRef}
-                  value={speechInterim ? appendTranscript(draft, speechInterim) : draft}
+                  // 识别中的临时文本只「贴」在草稿末尾显示，不进 draft
+                  // （不提交）；final 结果由 onFinal 追加进草稿。
+                  value={
+                    speechInterim
+                      ? appendTranscript(draft, speechInterim)
+                      : draft
+                  }
                   autoSize={{ minRows: 1, maxRows: 5 }}
-                  variant="borderless"
-                  aria-label={tr("输入消息")}
-                  style={{
-                    resize: "none",
-                    border: "none",
-                    boxShadow: "none",
-                    background: "transparent",
-                    padding: "9px 12px 2px",
-                    fontSize: narrow ? 14 : 14.5,
-                    lineHeight: "20px",
-                  }}
+                  style={{ resize: "none" }}
                   placeholder={
                     editing
                       ? tr("编辑消息…（Enter 保存，Shift+Enter 换行，Esc 取消编辑）")
                       : replyTo
                         ? tr("发送回复…（Enter 发送，Shift+Enter 换行，Esc 取消回复）")
-                        : tr("输入消息，@名字 可提及成员")
+                        : tr("输入消息，@名字 可以点名成员（Enter 发送，Shift+Enter 换行）")
                   }
                   onChange={handleComposerInputChange}
                   onKeyDown={handleKeyDown}
-                  onFocus={() => setComposerFocused(true)}
-                  onBlur={() => setComposerFocused(false)}
                 />
               </div>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 2,
-                  padding: "0 6px 4px",
-                  minHeight: 34,
-                }}
+              {narrow ? (
+                <div style={{ flexShrink: 0, paddingBottom: 2 }}>{composerSendBtn}</div>
+              ) : null}
+            </div>
+          </div>
+          {/* 操作行移进圆角容器（Element：与输入框同
+ 块）——loop 状态 chip 居左（QwenPaw LoopModeSelector 同位），
+ 表情/附件/发送居右。chip 仅 1:1 Worker 房间且 Worker 有激活
+ loop 时出现（轮询 10s；404 旧 runtime 恒不显）。 */}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "flex-end",
+              alignItems: "center",
+              gap: 4,
+              // 窄屏：按钮已内联输入框行，此操作行仅放 loop chip（罕见）→padding 收紧不留空。
+              padding: narrow ? "0 10px" : "2px 8px 8px 10px",
+            }}
+          >
+            {roomLoop ? (
+              <WbTooltip
+                title={
+                  roomLoop.mode?.description ||
+                  roomLoop.mode?.name ||
+                  tr("Worker 正在执行激活 loop")
+                }
               >
                 <span
                   style={{
@@ -965,54 +936,11 @@ export function RoomChatComposer(props: { p: RoomChatProps; c: RoomChatCoreState
             {/* 附件/发送：宽屏在此操作行；窄屏已内联到输入框行（上）。表情按钮已删。 */}
             {!narrow ? (
               <>
-                {composerSpeechBtn}
-                {composerLinkBtn}
                 {composerAttachBtn}
-                {composerMentionBtn}
-                {composerLinkBtn}
-                {roomLoop ? (
-                  <WbTooltip
-                    title={
-                      roomLoop.mode?.description ||
-                      roomLoop.mode?.name ||
-                      tr("Worker 正在执行激活 loop")
-                    }
-                  >
-                    <span
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 5,
-                        marginLeft: 2,
-                        padding: "0 8px",
-                        borderRadius: 10,
-                        fontSize: 11,
-                        lineHeight: "20px",
-                        whiteSpace: "nowrap",
-                        color: roomLoop.state === "awaiting_user" ? "#d46b08" : "#0958d9",
-                        background: roomLoop.state === "awaiting_user" ? "rgba(250,173,20,0.12)" : "rgba(24,144,255,0.10)",
-                        border: `1px solid ${roomLoop.state === "awaiting_user" ? "rgba(250,173,20,0.40)" : "rgba(24,144,255,0.35)"}`,
-                      }}
-                    >
-                      <span
-                        className={roomLoop.state === "running" ? "wb-loop-dot running" : "wb-loop-dot"}
-                        style={{
-                          width: 6,
-                          height: 6,
-                          borderRadius: "50%",
-                          flexShrink: 0,
-                          background: roomLoop.state === "awaiting_user" ? "#faad14" : "#1890ff",
-                        }}
-                      />
-                      {tr("loop: {m}", { m: roomLoop.mode?.name || roomLoop.mode?.id || "…" })}
-                    </span>
-                  </WbTooltip>
-                ) : null}
-                <div style={{ flex: 1, minWidth: 4 }} />
-                {composerSpeechBtn}
                 {composerSendBtn}
-              </div>
-            </div>
+              </>
+            ) : null}
+          </div>
           </div>
         ) : (
           <div

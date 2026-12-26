@@ -1286,6 +1286,35 @@ export async function replanProject(
   return r;
 }
 
+/** 创建项目（P0-B item3 向导）。请求体为双契约 body（见
+ * lib/newTaskWizard.ts buildProjectBody）：controller 时代字段
+ * （title/source/requester/team_id）+ service 数据面字段
+ * （name/owner_scope/owner_team_id）并存，两代栈各取所需：
+ *   POST /api/v1/projects
+ *   - 旧栈（本地 CreateProject）：读 title/team_id，201 →
+ *     {project_id, title, status:"active", team_id, plan_type:"dag"}
+ *   - cutover 栈（gateway 透传 service /internal/v1/projects）：读
+ *     name/owner_team_id/project_key，201 → {project_uid, project_key,
+ *     owner_scope, owner_team_id, name, status, version, ...}
+ *   400 = 校验（两代字段名不同，缺对应代必填字段即 400）；
+ *   409 = 已存在；404 = 团队不可访问。
+ * source_room_id = 两代契约共有的新群↔项目唯一 create 阶段强关联字段
+ * （room_id 由 taskflow 任务分配后写，前端不预填、不猜；service 侧落
+ * projects.origin_room_id，provenance-only）。向导不消费 201 响应体。
+ * 错误原样抛出——调用方按 httpErrorStatus 分类展示
+ * （classifyProjectCreateError）。 */
+export async function createProject(
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const r = (await requestJson("/agentteams-proxy/controller/api/v1/projects", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  })) as Record<string, unknown>;
+  invalidateTags(["workflow", "projects"]);
+  return r;
+}
+
 /** 任务文件清单（GET /api/v1/tasks/{id}/files；Controller 1.2.9+）。
  * 失败/旧 Controller → null（调用方显示「暂无任务文件」）。 */
 export interface TaskFileEntry {
@@ -1614,177 +1643,6 @@ export async function deleteProjectNode(
     `/agentteams-proxy/controller/api/v1/projects/${encodeURIComponent(projectId)}/nodes/${encodeURIComponent(nodeId)}${q}`,
     { method: "DELETE" },
   );
-}
-
-/** 任务文件清单（GET /api/v1/tasks/{id}/files；Controller 1.2.9+）。
- * 失败/旧 Controller → null（调用方显示「暂无任务文件」）。 */
-export interface TaskFileEntry {
-  name: string;
-  kind?: string;
-  version?: string;
-  size?: number;
-  sha256?: string;
-  sensitive?: boolean;
-  artifactId?: string;
-}
-
-export async function fetchTaskFiles(
-  runId: string,
-): Promise<TaskFileEntry[] | null> {
-  // ?team= 是团队 CR 名（如 deepteam），不是工作流事件里的 team_id（ULID）；
-  // 传错会 404 task not found。任务 id 唯一时省略即可（跨团队重名才会 409）。
-  try {
-    const r = (await requestJson(
-      `/agentteams-proxy/controller/api/v1/tasks/${encodeURIComponent(runId)}/files`,
-    )) as { files?: TaskFileEntry[] };
-    return Array.isArray(r?.files) ? r.files : [];
-  } catch {
-    return null;
-  }
-}
-
-/** 任务链路 Trace 摘要（GET /api/v1/tasks/{id}/traces；主任务才有）。
- * 不可用（503 未配置 Langfuse / 400 非主任务 / 旧 Controller）→ null。 */
-export interface TaskTracesSummary {
-  taskId: string;
-  teamId?: string;
-  complete?: boolean;
-  traces: number;
-  evidence: number;
-  links: number;
-  gaps: string[];
-}
-
-export async function fetchTaskTraces(
-  runId: string,
-): Promise<TaskTracesSummary | null> {
-  try {
-    const r = (await requestJson(
-      `/agentteams-proxy/controller/api/v1/tasks/${encodeURIComponent(runId)}/traces`,
-    )) as {
-      task_id?: string;
-      team_id?: string;
-      retrieval_complete?: boolean;
-      traces?: unknown[];
-      evidence?: unknown[];
-      causal_links?: unknown[];
-      gaps?: unknown[];
-    };
-    return {
-      taskId: String(r?.task_id || runId),
-      teamId: r?.team_id,
-      complete: Boolean(r?.retrieval_complete),
-      traces: Array.isArray(r?.traces) ? r.traces.length : 0,
-      evidence: Array.isArray(r?.evidence) ? r.evidence.length : 0,
-      links: Array.isArray(r?.causal_links) ? r.causal_links.length : 0,
-      gaps: Array.isArray(r?.gaps) ? r.gaps.map((g) => String(g)) : [],
-    };
-  } catch {
-    return null;
-  }
-}
-
-/** Minimal task-resource view needed by the human review/accept card. */
-export interface TaskReviewContext {
-  taskId: string;
-  status: string;
-  submissionId: string;
-  humanApproval?: "pending" | "approved" | "rejected";
-  candidateSummary?: string;
-  resultStatus?: string;
-  review?: {
-    id?: string;
-    accepted?: boolean;
-    status?: string;
-    note?: string;
-    actor?: string;
-  };
-}
-
-function taskResourcePath(taskId: string, teamId?: string): string {
-  const team = teamId ? `?team=${encodeURIComponent(teamId)}` : "";
-  return `/agentteams-proxy/controller/api/v1/tasks/${encodeURIComponent(taskId)}${team}`;
-}
-
-/** Fetch the exact submission identity for a submitted task; the review card
- * must never guess submissionId from a list row. */
-export async function fetchTaskReviewContext(
-  taskId: string,
-  teamId?: string,
-): Promise<TaskReviewContext | null> {
-  const payload = (await requestJson(taskResourcePath(taskId, teamId))) as
-    | Record<string, unknown>
-    | null;
-  const raw = (payload?.task ?? payload) as Record<string, unknown> | null;
-  if (!raw) return null;
-  const status = typeof raw.status === "string" ? raw.status : "";
-  const submissionId =
-    typeof raw.submissionId === "string" ? raw.submissionId : "";
-  if (!submissionId) return null;
-  const reviewRaw = raw.review;
-  const review =
-    reviewRaw && typeof reviewRaw === "object" && !Array.isArray(reviewRaw)
-      ? (reviewRaw as Record<string, unknown>)
-      : null;
-  const candidate =
-    raw.candidate && typeof raw.candidate === "object"
-      ? (raw.candidate as Record<string, unknown>)
-      : null;
-  const humanApproval =
-    raw.humanApproval === "pending" ||
-    raw.humanApproval === "approved" ||
-    raw.humanApproval === "rejected"
-      ? raw.humanApproval
-      : undefined;
-  return {
-    taskId,
-    status,
-    submissionId,
-    humanApproval,
-    candidateSummary:
-      typeof candidate?.summary === "string" ? candidate.summary : undefined,
-    resultStatus:
-      typeof raw.resultStatus === "string" ? raw.resultStatus : undefined,
-    review: review
-      ? {
-          id: typeof review.id === "string" ? review.id : undefined,
-          accepted:
-            typeof review.accepted === "boolean" ? review.accepted : undefined,
-          status: typeof review.status === "string" ? review.status : undefined,
-          note: typeof review.note === "string" ? review.note : undefined,
-          actor: typeof review.actor === "string" ? review.actor : undefined,
-        }
-      : undefined,
-  };
-}
-
-/** Human decision on the task-room approval card. Bound to the exact Matrix
- * card event and submission; never sent as a Matrix text command. */
-export interface TaskReviewDecisionBody {
-  submissionId: string;
-  requestId: string;
-  eventId: string;
-  decision: "approved" | "rejected";
-}
-
-export async function submitTaskReviewDecision(
-  taskId: string,
-  body: TaskReviewDecisionBody,
-): Promise<void> {
-  await requestJson(
-    `/agentteams-proxy/controller/api/v1/tasks/${encodeURIComponent(taskId)}/review-decision`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        submissionId: body.submissionId,
-        requestId: body.requestId,
-        eventId: body.eventId,
-        decision: body.decision,
-      }),
-    },
-  );
-  invalidateTags(["workflow", "projects", "attention"]);
 }
 
 /** Accept or request revision against an immutable submission identity. */

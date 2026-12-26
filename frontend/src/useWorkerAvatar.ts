@@ -13,8 +13,6 @@ import { useAvatarUrl } from "./useAvatar";
 
 export type SharedAvatarKind = "worker" | "team" | "manager";
 
-export type SharedAvatarKind = "worker" | "team" | "manager";
-
 const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;
 

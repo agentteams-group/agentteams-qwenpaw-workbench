@@ -209,6 +209,8 @@ export const credsDict: Record<string, { en: string; zh?: string }> = {
   "配置": { en: "Settings" },
   "登录": { en: "Sign in" },
   "刷新": { en: "Refresh" },
+
+  "加载中…": { en: "Loading…" },
   "模型网关路由": { en: "Model gateway routes" },
   "授权 consumer": { en: "Authorized consumers" },
   "频道接入 API 不可用（Controller 版本较低）": {
@@ -269,6 +271,8 @@ export const credsDict: Record<string, { en: string; zh?: string }> = {
   "模型（留空=不改；新建跟随集群默认；下拉=在服∪在用∪Higress alias）": { en: "Model (empty = unchanged; new = cluster default; dropdown = serving ∪ in-use ∪ Higress alias)" },
   "多运行时": { en: "Runtimes" },
   "Workers": { en: "Workers" },
+
+  "运行时": { en: "Runtime" },
   "说明": { en: "Description" },
   // ── ──
   // token 文件路径删除（保留命令形式）——
@@ -293,9 +297,11 @@ export const credsDict: Record<string, { en: string; zh?: string }> = {
   // Higress 双地址（旧单值键已删——代码引用清零）。
   "Higress 地址·内网（Console 管理面；宿主端口部署时自选，默认 18001）": { en: "Higress URL · LAN (Console admin plane; host port chosen at deploy time, default 18001)" },
   "Higress 地址·外网（公网入口，可留空；内网不可达时自动降级）": { en: "Higress URL · WAN (public entry, optional; auto-fails over when LAN is unreachable)" },
+
   /* L669 此前无 en 条目（en 界面显示中文）——补条目，
  并修「模型网关都依赖它」= Controller/Higress 混淆（模型网关=Higress
  数据面，与 Controller 地址无关）。 */
+  "Controller 地址（L1/CRD 管理/Worker/Team 状态依赖；不填仅房间侧功能）": { en: "Controller URL (L1 / CRD management / Worker & Team status depend on it; without it only room-side features)" },
   "Controller 地址（L1 管理 / Worker / Team 状态依赖；不填仅房间侧功能）": {
     en: "Controller URL (L1 management / Worker / Team status depend on it; without it only room-side features)",
   },
@@ -429,6 +435,9 @@ export const credsDict: Record<string, { en: string; zh?: string }> = {
   },
   "Matrix 身份未被 Controller 接受；可输入 Controller 管理员 token 继续。": {
     en: "The Matrix identity was not accepted by the Controller; enter a Controller admin token to continue.",
+  },
+  "当前 Matrix 账号没有 Controller 管理员权限；可输入 Controller 管理员 token 继续。": {
+    en: "This Matrix account has no Controller admin permission; enter a Controller admin token to continue.",
   },
   "管理功能需要 Controller 管理员 token": {
     en: "Admin features need a Controller admin token",

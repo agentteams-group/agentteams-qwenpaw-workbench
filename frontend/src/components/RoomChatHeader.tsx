@@ -85,16 +85,10 @@ export function RoomChatHeader(props: { p: RoomChatProps; c: RoomChatCoreState }
         >
           {room.name}
         </antd.Typography.Title>
-        {/* R15：团队/房间切换（复用父级 rooms/teams 列表与 openRoom 路由）。 */}
-        {rooms && teams && onSwitchRoom ? (
-          <ChatSwitcher
-            rooms={rooms}
-            teams={teams}
-            activeRoom={room}
-            onSwitchRoom={onSwitchRoom}
-            canEditTeamAvatars={p.canEditTeamAvatars}
-          />
-        ) : null}
+        {/* 头部不再放团队/房间切换：项目/聊天视图的导航由侧栏承担
+            （beta9.103：移除头部 ChatSwitcher，避免与侧栏筛选重复）。
+            main beta2 的 ChatSwitcher 入口在此不复活（顶层信息架构已
+            由 ProjectSidebar / ChatTeamNav 承载）。 */}
         {/* 助手 1:1（Manager/团队 Leader）：独立会话目录入口（#421）。目录
             不可用/非助手房间时父级传 false → 不显示，不影响普通聊天。 */}
         {p.assistantTopicsAvailable && p.onOpenAssistantTopics ? (

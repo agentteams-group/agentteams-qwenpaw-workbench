@@ -1,6 +1,7 @@
 import type * as ReactNS from "react";
 
 import type { SpawnNode, WorkerSpawnGroup } from "../api";
+import { translate } from "../i18n";
 
 const host = window.QwenPaw.host;
 const icons = (host.antdIcons || {}) as Record<string, ReactNS.ComponentType>;

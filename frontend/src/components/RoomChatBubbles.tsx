@@ -36,7 +36,11 @@ import {
   MessageIcon,
   WarnIcon,
 } from "./icons";
-import { mediaKindOf, type MediaKind } from "../lib/mediaGallery";
+import {
+  formatMediaDuration,
+  mediaKindOf,
+  type MediaKind,
+} from "../lib/mediaGallery";
 import { mediaCaption } from "../lib/mediaCaption";
 import WorkerSessionDot from "./WorkerSessionDot";
 import { type WorkerSessionState } from "../workerSessionState";
@@ -65,8 +69,6 @@ import {
 } from "./RoomChatShared";
 import { parseAttentionMessage } from "../pending/parse";
 import { AttentionDecisionCard } from "./AttentionDecisionCard";
-import { AssistantReminderCard } from "./AssistantReminderCard";
-import { isAssistantReminderForUser } from "../lib/assistantReminder";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -335,7 +337,7 @@ function SenderAvatar({
   const visual = (
     <span style={{ position: "relative", display: "inline-flex" }} title={interactive ? undefined : name}>
       <MxcAvatar
-        url={sharedWorker || sharedManager || member?.avatar_url}
+        url={avatarSrc}
         size={28}
         style={{
           backgroundColor: isMe ? PRIMARY : senderToneColor(mxid),
@@ -760,25 +762,6 @@ function DeliverableBar({
       <antd.Button size="small" onClick={() => setRevising(true)}>
         <DocIcon size={12} style={{ verticalAlign: "-1px" }} /> {tr("修改意见")}
       </antd.Button>
-    </div>
-  );
-}
-
-/** Matrix 媒体事件的 body 通常就是文件名；只有同时带独立 filename 且
- * body 不是它时，才把 body 当回复 caption 显示在附件前。 */
-function mediaCaptionText(msg: RoomMessage): string {
-  const filename = (msg.filename || "").trim();
-  const body = msg.body || "";
-  if (!filename || !body.trim() || body.trim() === filename) return "";
-  return body;
-}
-
-function MessageMediaCaption({ msg }: { msg: RoomMessage }) {
-  const caption = mediaCaptionText(msg);
-  if (!caption) return null;
-  return (
-    <div style={{ minWidth: 0, maxWidth: "100%", lineHeight: 1.55 }}>
-      <MdText text={caption} formattedBody={msg.formatted_body} />
     </div>
   );
 }
@@ -1572,37 +1555,6 @@ function MessageBody({
       </div>
     );
   }
-  // 助理提醒（org.agentteams.assistant_reminder）：正文照渲，选项作为对
-  // 提醒原事件的回复发送；仅 recipient 匹配当前用户时可交互。
-  if (
-    !mine &&
-    msg.msgtype === "m.text" &&
-    !msg.pending &&
-    isAssistantReminderForUser(msg.assistantReminder, myUserId)
-  ) {
-    return (
-      <div style={{ display: "grid", gap: 6, width: "100%", maxWidth: 520, minWidth: 0 }}>
-        <div
-          style={{
-            fontSize: 14,
-            minWidth: 0,
-            padding: "8px 12px",
-            borderRadius: "3px 10px 10px 10px",
-            background: t.bubbleOther,
-            border: `1px solid ${t.border}`,
-          }}
-        >
-          <MdText text={msg.body || ""} formattedBody={msg.formatted_body} />
-        </div>
-        <AssistantReminderCard
-          body={msg.body || ""}
-          sender={msg.sender}
-          eventId={msg.event_id}
-          onSendAddressed={onSendAddressed}
-        />
-      </div>
-    );
-  }
   // P0 人工介入闭环：ATTENTION_* 请求（他人消息）→ 正文照渲（MdText），
   // 其下内联决策卡（question/options/截止/sender + 作答操作；已答→
   // 「已由 我 于 HH:mm 回答」只读态）。审批卡优先级更高（工具审批
@@ -1692,22 +1644,56 @@ function MessageBody({
             mine={mine}
           />
         ) : null}
-        <img
-          src={fileSrc}
-          alt={name}
-          loading="lazy"
-          style={{
-            maxWidth: 320,
-            maxHeight: 240,
-            borderRadius: 8,
-            objectFit: "cover",
-            cursor: onOpenMedia ? "zoom-in" : "default",
-            border: mine
-              ? "1px solid color-mix(in srgb, var(--app-accent, #FF7F16) 25%, transparent)"
-              : `1px solid ${t.border}`,
-          }}
-          onClick={() => onOpenMedia?.(msg.event_id)}
-        />
+        {onOpenMedia ? (
+          <button
+            type="button"
+            aria-label={`${tr("图片预览")}: ${name}`}
+            title={tr("点击预览")}
+            onClick={() => onOpenMedia(msg.event_id)}
+            style={{
+              display: "block",
+              maxWidth: "100%",
+              width: "fit-content",
+              padding: 0,
+              border: "none",
+              borderRadius: 8,
+              background: "transparent",
+              cursor: "zoom-in",
+            }}
+          >
+            <img
+              src={fileSrc}
+              alt={name}
+              loading="lazy"
+              style={{
+                display: "block",
+                maxWidth: 320,
+                maxHeight: 240,
+                borderRadius: 8,
+                objectFit: "cover",
+                border: mine
+                  ? "1px solid color-mix(in srgb, var(--app-accent, #FF7F16) 25%, transparent)"
+                  : `1px solid ${t.border}`,
+              }}
+            />
+          </button>
+        ) : (
+          <img
+            src={fileSrc}
+            alt={name}
+            loading="lazy"
+            style={{
+              display: "block",
+              maxWidth: 320,
+              maxHeight: 240,
+              borderRadius: 8,
+              objectFit: "cover",
+              border: mine
+                ? "1px solid color-mix(in srgb, var(--app-accent, #FF7F16) 25%, transparent)"
+                : `1px solid ${t.border}`,
+            }}
+          />
+        )}
         <div
           style={{
             display: "flex",

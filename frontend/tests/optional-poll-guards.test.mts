@@ -23,10 +23,27 @@ test("首页快捷卡/全局页头：openManageSection 走 requestManageSection 
 test("HomePage：成功清零失败计数 + 迟到失败门 + 切回重武装", () => {
   const hp = src("components/HomePage.tsx");
   assert.match(hp, /成功即清零失败计数[\s\S]{0,80}sgFailRef\.current = 0;/);
+  // 迟到的失败门：关闭/卸载后不再写状态；main 的 usePoller 需要布尔返回值，
+  // 旧分支的裸 `return;` 已统一成 `return true;`（成功同口径），功能保留。
   assert.match(
     hp,
-    /if \(!sglangEnabledRef\.current \|\| !sglangAliveRef\.current\) return;[\s\S]{0,80}404/
+    /if \(!sglangEnabledRef\.current \|\| !sglangAliveRef\.current\) return(?: true)?;/
   );
+  // 404 = 可选模块未部署：首次即停车；其余失败连续 3 次也停车（不再白轮询）。
+  assert.match(hp, /msg\.includes\("HTTP 404"\) \|\| sgFailRef\.current >= 3/);
+  assert.match(hp, /sgStoppedRef\.current = true;[\s\S]{0,80}setSglangStopped\(true\);/);
+  // 迟到失败门（catch 内）在 404 停车判断之前：先挡关闭/卸载后的迟到错误，
+  // 再按 404 / 连续 3 次失败停车（不会把迟到错误计入失败计数）。
+  const pullStart = hp.indexOf("const pullSglang");
+  const catchIdx = hp.indexOf("catch (e) {", pullStart);
+  const lateGateIdx = hp.indexOf(
+    "if (!sglangEnabledRef.current || !sglangAliveRef.current) return",
+    catchIdx
+  );
+  const stopIdx = hp.indexOf('msg.includes("HTTP 404")', catchIdx);
+  assert.ok(pullStart > 0 && catchIdx > pullStart, "pullSglang catch 不存在");
+  assert.ok(lateGateIdx > catchIdx, "catch 内缺迟到失败门");
+  assert.ok(stopIdx > lateGateIdx, "404 停车判断应在迟到失败门之后");
   assert.match(hp, /homeActivePrevRef[\s\S]{0,500}setSglangStopped\(false\)/);
 });
 

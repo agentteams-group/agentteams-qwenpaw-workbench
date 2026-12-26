@@ -31,8 +31,6 @@ import { SecureReceipts } from "./SecureInputCard";
 
 import type { AddressedSend } from "../lib/runtimeHitl";
 
-import type { AddressedSend } from "../lib/runtimeHitl";
-
 const host = window.QwenPaw.host;
 const React = host.React;
 

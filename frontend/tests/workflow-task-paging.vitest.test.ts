@@ -45,9 +45,11 @@ describe("task list pagination", () => {
     ];
     const rows = await fetchProjectServiceTasks("p/x");
     expect(rows.map((r) => r.id)).toEqual(["t1", "t2", "t3"]);
+    // beta9.494 起任务列表带 include_depends=1（消费真实 depends_on；任务依赖
+    // 需要控制器返回依赖字段）；分页 limit/offset 口径不变。
     expect(calls).toEqual([
-      "/agentteams-proxy/controller/api/v1/tasks?project_uid=p%2Fx&limit=200&offset=0",
-      "/agentteams-proxy/controller/api/v1/tasks?project_uid=p%2Fx&limit=200&offset=2",
+      "/agentteams-proxy/controller/api/v1/tasks?project_uid=p%2Fx&include_depends=1&limit=200&offset=0",
+      "/agentteams-proxy/controller/api/v1/tasks?project_uid=p%2Fx&include_depends=1&limit=200&offset=2",
     ]);
   });
 

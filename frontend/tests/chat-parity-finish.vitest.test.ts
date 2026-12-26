@@ -53,13 +53,40 @@ describe("chat-parity-finish", () => {
 
   it("R1 接线：主气泡/ATTENTION 分支/secure-input 前文/线程面板均传 formatted_body 给 MdText", () => {
     const b = read("src/components/RoomChatBubbles.tsx");
-    // beta2 P2-7 新增第三条接线：secure-input 分支只把 marker 之前的正文
-    // （secure.before）交给 MdText 渲染，SecureInputCard 本体不渲染消息正文。
-    // 因此 3 处 = ATTENTION 分支 + 主气泡 + secure.before 前文，均属合法接线。
+    // main 口径 3 处直接接线：beta2 P2-7 secure-input 的 secure.before 前文
+    // （SecureInputCard 本体不渲染消息正文）+ P0 人工介入 ATTENTION_* 分支
+    // + 主气泡（其它 m.text）。
     assert.equal(
       (b.match(/formattedBody=\{msg\.formatted_body\}/g) ?? []).length,
       3,
-      "RoomChatBubbles 应 3 处（ATTENTION 分支 + 主气泡 + secure-input 的 secure.before 前文）",
+      "RoomChatBubbles 应 3 处直接接线（secure.before 前文 + ATTENTION 分支 + 主气泡）",
+    );
+    // 旧 beta9 的独立提醒气泡 / 内联 caption 已并入 main 的
+    // AssistantReminderCard / MediaCaption：富文本不丢，经组件 prop 继续传递
+    // （5 处 = 4 个媒体分支 caption + 1 个助理提醒卡），组件内再交给 MdText。
+    assert.equal(
+      (b.match(/formatted=\{msg\.formatted_body\}/g) ?? []).length,
+      5,
+      "RoomChatBubbles 应 5 处 formatted 透传（4 媒体 caption + 助理提醒卡）",
+    );
+    assert.equal(
+      (b.match(/<MediaCaption/g) ?? []).length,
+      4,
+      "相册/图片/音视频/文件 4 个媒体分支都应经 MediaCaption 传 formatted",
+    );
+    assert.ok(
+      b.includes("formattedBody={formatted}"),
+      "MediaCaption 未把 formatted 交给 MdText",
+    );
+    assert.match(
+      b,
+      /<AssistantReminderCard[\s\S]{0,400}formatted=\{msg\.formatted_body\}/,
+      "助理提醒卡缺 formatted_body 接线",
+    );
+    const card = read("src/components/AssistantReminderCard.tsx");
+    assert.ok(
+      card.includes("formattedBody={formatted}"),
+      "AssistantReminderCard 未把 formatted 交给 MdText",
     );
     const th = read("src/components/RoomChatThread.tsx");
     assert.ok(

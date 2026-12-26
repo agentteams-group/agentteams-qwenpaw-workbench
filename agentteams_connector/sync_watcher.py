@@ -1456,45 +1456,59 @@ async def _run() -> None:
                                 "event_id": eid,
                                 "sender": sender,
                                 "ts": int(ev.get("origin_server_ts") or 0),
-                                "body": str(content.get("body") or ""),
-                                "msgtype": str(content.get("msgtype") or ""),
-                                "relates_to": content.get("m.relates_to"),
-                                "formatted": content.get("formatted")
-                                if content.get("format")
-                                == "org.matrix.custom.html"
-                                else None,
-                                # 验收绑定（可用时）：ATTENTION_* 事件 1.3.1
-                                # 不带；验收卡带 org.agentteams.approval.context_id。
-                                "submission_id": room_message_attention_submission_id(
-                                    content
-                                ),
-                                # 带自定义 marker 的消息不走最小载荷直合
-                                # （见 room_message_has_custom_content）。
-                                "custom": room_message_has_custom_content(content),
+                                "event": {
+                                    **room_message_event_payload(
+                                        content,
+                                        eid,
+                                        sender,
+                                        int(ev.get("origin_server_ts") or 0),
+                                    ),
+                                    # 验收绑定（可用时）：ATTENTION_* 事件 1.3.1
+                                    # 不带；验收卡带 org.agentteams.approval.context_id。
+                                    "submission_id": room_message_attention_submission_id(
+                                        content
+                                    ),
+                                    # 带自定义 marker 的消息不走最小载荷直合
+                                    # （见 room_message_has_custom_content）。
+                                    "custom": room_message_has_custom_content(content),
+                                },
                             },
-                        }
-                    )
-                # ① 任务状态变化：agentteams.workflow payload（基线轮跳过）。
-                if not baseline:
-                    wf = content.get("agentteams.workflow")
-                    new_content = content.get("m.new_content")
-                    if isinstance(new_content, dict) and new_content.get(
-                        "agentteams.workflow"
-                    ):
-                        wf = new_content.get("agentteams.workflow")
-                    if isinstance(wf, dict):
-                        _track_workflow(wf, str(room_id))
-                # ③ 工具审批请求（Tool Guard HITL）/④ 审批命令（解决信号）。
-                # 编辑消息（m.replace 带 m.new_content）不算新请求/新命令。
-                body0 = str(content.get("body") or "")
-                if not content.get("m.new_content"):
-                    if sender and sender != me:
-                        _ap = parse_approval_request(body0)
-                        if _ap:
-                            await _notify_approval(
-                                _ap[0], _ap[1], _ap[2], sender, body0,
-                                str(room_id), event_id=eid,
-                                ts=int(ev.get("origin_server_ts") or 0),
+                        )
+                    # ① 任务状态变化：agentteams.workflow payload（基线轮跳过）。
+                    if not baseline:
+                        wf = content.get("agentteams.workflow")
+                        new_content = content.get("m.new_content")
+                        if isinstance(new_content, dict) and new_content.get(
+                            "agentteams.workflow"
+                        ):
+                            wf = new_content.get("agentteams.workflow")
+                        if isinstance(wf, dict):
+                            _track_workflow(wf, str(room_id))
+                    # ③ 工具审批请求（Tool Guard HITL）/④ 审批命令（解决信号）。
+                    # 编辑消息（m.replace 带 m.new_content）不算新请求/新命令。
+                    body0 = str(content.get("body") or "")
+                    if not content.get("m.new_content"):
+                        if sender and sender != me:
+                            _ap = parse_approval_request(body0)
+                            if _ap:
+                                await _notify_approval(
+                                    _ap[0], _ap[1], _ap[2], sender, body0,
+                                    str(room_id), event_id=eid,
+                                    ts=int(ev.get("origin_server_ts") or 0),
+                                )
+                                continue
+                        if _is_approval_command(body0):
+                            # 命令是审批消息的 thread reply：reply-to/线程根
+                            # = 审批 event_id → 精确匹配 + 方向传导宿主桥。
+                            _relates = content.get("m.relates_to") or {}
+                            await _resolve_approval(
+                                str(room_id),
+                                reply_to=str(
+                                    ((_relates.get("m.in_reply_to") or {})
+                                     .get("event_id")) or ""
+                                ),
+                                thread_root=str(_relates.get("event_id") or ""),
+                                approved=_approval_command_kind(body0) == "approve",
                             )
                             continue
                     # 助理提醒：marker 明确面向人类，收件箱带 room/event 供跳转。

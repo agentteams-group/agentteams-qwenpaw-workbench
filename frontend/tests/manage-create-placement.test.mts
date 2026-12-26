@@ -16,7 +16,9 @@ const src = (rel: string) => readFileSync(path.join(root, "src", rel), "utf8");
 test("CRD management is removed from the Manage rail and page", () => {
   const rail = src("manage/ManageRail.tsx");
   assert.ok(!rail.includes('key: "crd"'));
-  assert.ok(!rail.includes("CRD 管理"));
+  // 只断言 rail 项定义不含 CRD 管理文案（源码注释里仍可能说明「原 CRD 管理」
+  // 迁移历史，不应据此误判为导航项回潮）。
+  assert.ok(!rail.includes('label: "CRD 管理"'));
   const page = src("manage/ManagePage.tsx");
   assert.ok(!page.includes("CrdSection"));
   assert.ok(!page.includes("crdView"));

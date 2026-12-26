@@ -15,6 +15,8 @@ import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
 import { WbTooltip } from "./WbTooltip";
 import { statusVariant } from "./CodingRunsPanel";
+import { NmhQuestionCard } from "./NmhQuestionCard";
+import { LockPlanCard } from "./LockPlanCard";
 import { isTaskReviewAttention } from "../pending/parse";
 
 const host = window.QwenPaw.host;
@@ -330,6 +332,11 @@ export function AttentionPanel({
                   {tr("回答")}
                 </antd.Button>
               )}
+              </>
+              )}
+              {/* NMH 锁定卡（task 级 nmh_lock；终局 resolve 后出现；只读回看）——
+                  两分支共用：无论平铺视图还是 NMH 单题卡，锁定态都可见。 */}
+              <LockPlanCard lock={selected.nmh_lock} />
             </>
           )}
         </div>

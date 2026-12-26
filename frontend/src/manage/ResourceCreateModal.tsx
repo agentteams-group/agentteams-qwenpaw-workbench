@@ -154,6 +154,9 @@ function TeamWorkerCreateBody({
   const team = useTeamCrd({
     teams,
     workers,
+    // Team Admin（Team.spec.admin）下拉候选 = 与「管理 → 人员管理」同一份
+    // admin.humans（Team Admin 必须是人类负责人，区别于人员管理访问权限）。
+    humans: data.admin?.humans ?? [],
     onRefresh,
     tr,
     catalog,

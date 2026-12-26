@@ -39,6 +39,13 @@ import { useThemeColors } from "../theme";
 import { useT, getLang } from "../i18n";
 import { PRIMARY } from "./HomePageShared";
 
+/** 行级 Team Admin 状态由 HomePageShared.NewTaskTarget 提供；
+ * WizardTarget 基型未含这两个可选字段（HomePage 组装时原样透传）。 */
+type WizardTargetWithAdmin = WizardTarget & {
+  teamAdminMissing?: boolean;
+  teamAdminName?: string;
+};
+
 /** 派单正文前缀：Leader 频道按正文 @ 判定提及（m.mentions 同时保留）。 */
 function mentionPrefix(mxid: string): string {
   const local = (mxid || "").replace(/^@/, "").split(":")[0];
@@ -120,47 +127,53 @@ export function NewTaskWizard({
   const [projects, setProjects] = React.useState<WizardExistingProject[]>([]);
   const [projectsState, setProjectsState] = React.useState<"idle" | "loading" | "ok" | "error">("idle");
   const [confirming, setConfirming] = React.useState(false);
+  const [confirmError, setConfirmError] = React.useState<string | null>(null);
+  /** 多 Leader 选择（用户指令 11-24：发起任务可多选；按 ACL 收窄）。 */
+  const [targetKeys, setTargetKeys] = React.useState<string[]>([]);
+  // beta9.29 ACL 级别感知（用户指令「L1/L2 只能选择自己有的团队」+ 事实核查）：
+  // - L1（authorizer.go L132-134 RoleAdmin/RoleManager → nil full access）：
+  //   团队 ACL 被设计内绕过，accessibleTeams 恒空但可选全量 → 返回 targets；
+  // - L2（RoleHuman）：只保留 accessibleTeams 内的团队（跨团队 Manager 入口
+  //   恒保留，其 DM/派发走 manager 自身的平台身份）；
+  // - L2 且 accessibleTeams 为空 = 任何团队写操作必 403 → 返回空列表 +
+  //   诚实空态（不展示任何必然失败的选项，避免「看得到、点必败」）。
+  const scopedTargets = React.useMemo(
+    () => scopeWizardTargets(targets, accessibleTeams, isL1),
+    [targets, accessibleTeams, isL1],
+  );
   // Leader 行才适用「仅团队管理员可对话」；Manager（跨团队入口）不适用。
-  const hasLeaderTargets = targets.some((x) => !x.crossTeam);
-  return (
-      <antd.Modal
-        open={open}
-        title={tr("发起任务 · 选择 Leader")}
-        onCancel={() => {
-          if (!confirming) onClose();
-        }}
-        footer={
-          <antd.Space>
-            <antd.Button
-              onClick={onClose}
-              disabled={confirming}
-            >
-              {tr("取消")}
-            </antd.Button>
-            <antd.Button
-              type="primary"
-              disabled={!sel}
-              loading={confirming}
-              onClick={async () => {
-                const tgt = targets.find((x) => x.key === sel);
-                if (!tgt || confirming) return;
-                // DM 房间显示名（后端建房写入 m.room.name——无名空房间
-                // 根因修复）：发起任务上下文 = 团队 + Worker 名；
-                // 拿不到 team 就只带 Worker 名。
-                const dmName = tgt.team
-                  ? tr("私聊 · {team} · {name}", { team: tgt.team, name: tgt.label })
-                  : tr("私聊 · {name}", { name: tgt.label });
-                setConfirming(true);
-                try {
-                  await onConfirm(tgt, dmName);
-                } finally {
-                  setConfirming(false);
-                }
-              }}
-            >
-              {tr("发起任务")}
-            </antd.Button>
-          </antd.Space>
+  const hasLeaderTargets = React.useMemo(
+    () => scopedTargets.some((x) => !x.crossTeam),
+    [scopedTargets],
+  );
+
+  const requester = config?.matrix?.user_id || "";
+
+  // 打开即重置 + 拉既有项目列表（失败不静默：列表区显错误态）。
+  React.useEffect(() => {
+    if (!open) return;
+    setStep(1);
+    setShowErrors(false);
+    setDraft(initialDraft());
+    setTargetKeys([]);
+    setConfirmError(null);
+    let dead = false;
+    setProjectsState("loading");
+    fetchProjectSummaries()
+      .then(async (rows) => {
+        if (dead) return;
+        const out: WizardExistingProject[] = [];
+        for (const r of rows || []) {
+          const id = typeof r.project_id === "string" ? r.project_id : "";
+          if (!id) continue;
+          out.push({
+            key: id,
+            title: typeof r.title === "string" && r.title ? r.title : id,
+            teamId: typeof r.team_id === "string" ? r.team_id : undefined,
+            roomId: typeof r.room_id === "string" ? r.room_id : undefined,
+            sourceRoomId: typeof r.source_room_id === "string" ? r.source_room_id : undefined,
+            status: typeof r.status === "string" ? r.status : undefined,
+          });
         }
         // r185 projectView now carries the primary project room. Legacy
         // controller rows (or projects without a primary binding) still fall
@@ -369,6 +382,7 @@ export function NewTaskWizard({
   };
 
   const targetRow = (tgt: WizardTarget) => {
+    const admin = tgt as WizardTargetWithAdmin;
     const isSel = targetKeys.indexOf(tgt.key) >= 0;
     return (
       <div key={tgt.key} role="button" tabIndex={0} onKeyDown={activateOnKey} onClick={() => {
@@ -392,6 +406,31 @@ export function NewTaskWizard({
             {tgt.crossTeam ? (
               <span style={{ fontSize: 10, color: PRIMARY, marginLeft: 8 }}>
                 {tr("跨团队入口")}
+              </span>
+            ) : null}
+            {/* 团队未设 Team Admin → 标出（私聊可能不响应）；已设 → 次级显示
+                当前 Team Admin 名。Manager 行（crossTeam）两者都不显示。 */}
+            {!tgt.crossTeam && admin.teamAdminMissing ? (
+              <span
+                style={{
+                  fontSize: 10,
+                  color: t.warn,
+                  marginLeft: 8,
+                  fontWeight: 500,
+                }}
+              >
+                {tr("未设置 Team Admin")} · {tr("私聊可能不响应")}
+              </span>
+            ) : !tgt.crossTeam && admin.teamAdminName ? (
+              <span
+                style={{
+                  fontSize: 10,
+                  color: t.textSecondary,
+                  marginLeft: 8,
+                  fontWeight: 400,
+                }}
+              >
+                {tr("Team Admin：{name}", { name: admin.teamAdminName })}
               </span>
             ) : null}
           </div>
@@ -519,6 +558,25 @@ export function NewTaskWizard({
               type="info"
               showIcon
               message={tr("团队 Leader 列表不可用（Controller 未接入）——以下为 Manager 入口（跨团队）")}
+            />
+          ) : null}
+          {/* Leader 私聊入口提示（AT 1.3.1，与 main 的 NewTaskModal 同文案）：
+              Leader 只接受 Team Admin 的人类私聊；Manager 跨团队入口不适用。 */}
+          {hasLeaderTargets ? (
+            <antd.Alert
+              type="warning"
+              showIcon
+              message={tr("仅团队管理员可对话")}
+              description={
+                <div style={{ display: "grid", gap: 2, fontSize: 12 }}>
+                  <span>
+                    {tr(
+                      "Leader 仅接受团队管理员（Team Admin）的人类私聊。如私聊 Leader 无响应，请到「管理 → 团队管理 → 团队设置」设置团队管理员（Team Admin）。",
+                    )}
+                  </span>
+                  <span>{tr("Manager 跨团队入口不受此限。")}</span>
+                </div>
+              }
             />
           ) : null}
           <div
@@ -697,131 +755,8 @@ export function NewTaskWizard({
                 : tr("将向所选项目房间发送需求消息")
             }
           />
-        ) : null}
-        {/* Leader 私聊入口提示（AT 1.3.1）：Leader 只接受 Team Admin 的人类
-            私聊；Manager 跨团队入口不适用。指引用户到 管理 → 团队管理 →
-            团队设置 设置 Team Admin。 */}
-        {hasLeaderTargets ? (
-          <antd.Alert
-            type="warning"
-            showIcon
-            style={{ marginBottom: 10 }}
-            message={tr("仅团队管理员可对话")}
-            description={
-              <div style={{ display: "grid", gap: 2, fontSize: 12 }}>
-                <span>
-                  {tr(
-                    "Leader 仅接受团队管理员（Team Admin）的人类私聊。如私聊 Leader 无响应，请到「管理 → 团队管理 → 团队设置」设置团队管理员（Team Admin）。",
-                  )}
-                </span>
-                <span>{tr("Manager 跨团队入口不受此限。")}</span>
-              </div>
-            }
-          />
-        ) : null}
-        {targets.length === 0 ? (
-          <div style={{ fontSize: 12, color: t.textSecondary, padding: "8px 0" }}>
-            {tr("未找到 Leader（团队结构未加载或 Controller 未接入）。请先到配置页检查 Controller 连接，再重新打开本弹窗。")}
-          </div>
-        ) : (
-          <div
-            role="radiogroup"
-            aria-label={tr("选择 Leader")}
-            style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8 }}
-          >
-            {targets.map((tgt) => {
-              const isSel = sel === tgt.key;
-              return (
-                <div
-                  key={tgt.key}
-                  role="radio"
-                  aria-checked={isSel}
-                  tabIndex={0}
-                  onClick={() => onSel(tgt.key)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onSel(tgt.key);
-                    }
-                  }}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    minWidth: 0,
-                    maxWidth: "100%",
-                    boxSizing: "border-box",
-                    border: `1px solid ${isSel ? PRIMARY : t.border}`,
-                    background: isSel ? `color-mix(in srgb, ${PRIMARY} 8%, transparent)` : "transparent",
-                    borderRadius: 8,
-                    padding: "10px 12px",
-                    cursor: "pointer",
-                  }}
-                >
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      width: 14,
-                      height: 14,
-                      borderRadius: "50%",
-                      border: `2px solid ${isSel ? PRIMARY : t.border}`,
-                      background: isSel ? PRIMARY : "transparent",
-                      flexShrink: 0,
-                    }}
-                  />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: t.text }}>
-                      {tgt.label}
-                      {tgt.crossTeam ? (
-                        <span style={{ fontSize: 10, color: PRIMARY, marginLeft: 8 }}>
-                          {tr("跨团队入口")}
-                        </span>
-                      ) : null}
-                      {/* 团队未设 Team Admin → 标出（私聊可能不响应）；
-                          已设 → 次级显示当前 Team Admin 名。Manager 行
-                          （crossTeam）两者都不显示。 */}
-                      {!tgt.crossTeam && tgt.teamAdminMissing ? (
-                        <span
-                          style={{
-                            fontSize: 10,
-                            color: t.warn,
-                            marginLeft: 8,
-                            fontWeight: 500,
-                          }}
-                        >
-                          {tr("未设置 Team Admin")} · {tr("私聊可能不响应")}
-                        </span>
-                      ) : !tgt.crossTeam && tgt.teamAdminName ? (
-                        <span
-                          style={{
-                            fontSize: 10,
-                            color: t.textSecondary,
-                            marginLeft: 8,
-                            fontWeight: 400,
-                          }}
-                        >
-                          {tr("Team Admin：{name}", { name: tgt.teamAdminName })}
-                        </span>
-                      ) : null}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: 11,
-                        color: t.textSecondary,
-                        marginTop: 2,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {tgt.team} · {tgt.mxid}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </antd.Modal>
+        </div>
+      ) : null}
+    </antd.Modal>
   );
 }

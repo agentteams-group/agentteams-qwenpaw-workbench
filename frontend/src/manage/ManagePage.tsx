@@ -114,11 +114,11 @@ export function showL1(section: ManageSection, cols: number): boolean {
  *   共享 selectedFile "1/H6103..." 在 right 根 files 里找不到 →「所选文件已
  *   不在最新数据中」（1366/1200 复现，1600 无 right 正常）。同时避免两实例
  *   各拉一次 files/quota/trash 与各自轮询；
- * - cluster / crd：仅 4 栏无右栏（16.27 A / 16.28，详情/表单已在中栏）；
+ * - cluster：仅 4 栏无右栏（16.27 A / 16.28，详情/表单已在中栏）；
  * - 其余域：保持原布局（2/3 栏有右栏、4 栏有右栏）。 */
 export function sectionNoRightFor(section: ManageSection, cols: number): boolean {
   if (section === "files") return cols >= 2;
-  return (section === "cluster" || section === "crd") && cols === 4;
+  return section === "cluster" && cols === 4;
 }
 
 /** 栏模板（纯函数；单测见 tests/files-layout-1669.test.ts）：
@@ -226,8 +226,6 @@ function ManagePage(props: ManagePageProps) {
     onRefreshAdmin,
     onDm,
     hasToken,
-    authReady,
-    canManage,
     activeRef,
     treeSource = "",
     myUserId = "",
@@ -256,7 +254,6 @@ function ManagePage(props: ManagePageProps) {
     onRefreshAdmin,
     onDm,
     hasToken,
-    authReady,
     canManage,
     treeSource,
     myUserId,
@@ -268,21 +265,6 @@ function ManagePage(props: ManagePageProps) {
     dashboardUrl,
     activeRef,
   };
-
-  // L1 管理员门 = Controller 鉴权能力（data.hasToken ← WorkbenchPage 的
-  // isAdmin：Matrix L1 或管理员 token 实测有效），**不再绑定 adminData**：
-  // 鉴权先到 → L1 导航/深链立即成立，admin 四端点数据随后填充；数据未到/
-  // 失败由各 L1 section 自己显示加载/重试（AdminDataGate），不误判非 L1。
-  // L2/L3（无 L1 能力）仍隐藏这些域；深链仍退回团队管理。
-  const isAdmin = !!data.hasToken;
-  const adminOnlySection =
-    nav.section === "crd" || nav.section === "people" || nav.section === "cluster";
-  React.useEffect(() => {
-    // 鉴权未定（config 未就绪 / 首探未回）：不重定向——否则 reload 时缓存
-    // 能力还没恢复，持久化的 L1 深链会被误踢回团队管理。
-    if (!data.authReady) return;
-    if (!isAdmin && adminOnlySection) nav.setSection("team");
-  }, [data.authReady, isAdmin, adminOnlySection, nav.setSection]);
 
   // ── 30s 静默刷新（旧 WorkerManage 同款：activeRef 门控 + refreshRef）──
   const refreshRef = React.useRef({ tree: onRefreshTree, admin: onRefreshAdmin });
@@ -337,8 +319,7 @@ function ManagePage(props: ManagePageProps) {
   }, []);
 
   // ── section 深链消费（首页 SGLang 卡 → 集群管理；命令面板 → 实体；
-  // 一次性）──
-  const { setSection } = nav;
+  // 一次性；P0-B item4：深链可落 9 域任意一个（setSection 已 tracked 上抛）──
   // 语音导航（#425）：files 域搜索预填（一次性；id 递增供 FilesSection 去重）。
   const [voiceSearch, setVoiceSearch] = React.useState<{
     id: number;
@@ -408,11 +389,15 @@ function ManagePage(props: ManagePageProps) {
   // 预过滤（直接 human 授权与非 accessibleTeams 团队项目也必须可见）。
   const L1_SECTIONS = ["models", "people", "cluster"] as const;
   React.useEffect(() => {
+    // 鉴权未定（config 未就绪 / 首探未回）不重定向：否则 reload 时缓存能力
+    // 尚未恢复，持久化的 L1 深链会被误踢回团队管理（main beta2 authfast）。
+    // 未传 authReady（undefined）= 旧行为（直接按 isAdmin 判定）。
+    if (data.authReady === false) return;
     if (!isAdmin && (L1_SECTIONS as readonly string[]).includes(section)) {
       setSection("team");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [section, isAdmin]);
+  }, [section, isAdmin, data.authReady]);
 
   const renderFullPage = () =>
     section === "codingruns" ? (
@@ -819,7 +804,8 @@ function ManagePage(props: ManagePageProps) {
                 section={section}
                 onSelect={setSection}
                 collapsed={cols === 4 && !railOpen}
-                admin={isAdmin}
+                isAdmin={isAdmin}
+                capabilities={controllerCapabilities}
               />
             </div>
           ) : null}
@@ -845,14 +831,13 @@ function ManagePage(props: ManagePageProps) {
           styles={{ body: { padding: "12px 8px", background: t.bg } }}
         >
           <ManageRail
-            admin={isAdmin}
             section={section}
+            isAdmin={isAdmin}
+            capabilities={controllerCapabilities}
             onSelect={(s) => {
               setSection(s);
               setRailPersist(false);
             }}
-            isAdmin={isAdmin}
-            capabilities={controllerCapabilities}
           />
         </antd.Drawer>
       ) : null}

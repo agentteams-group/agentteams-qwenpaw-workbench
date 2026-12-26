@@ -126,6 +126,8 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
   },
   "无匹配团队 / 成员": { en: "No matching teams / members" },
   "管理数据未就绪": { en: "Admin data not ready" },
+
+  "千锻注入需 L1 管理 token": { en: "Millforge injection requires an L1 admin token" },
   "该团队不是 Team CR（如「未分组」），千锻注入需要团队目标": {
     en: "This team is not a Team CR (e.g. “Ungrouped”); Millforge injection needs a team target",
   },
@@ -210,6 +212,10 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
   "模型配置": { en: "Model Config" },
   "当前值": { en: "Current" },
 
+  "修改模型配置需 L1 管理权限（Controller 管理员 token）": {
+    en: "Editing model config requires L1 admin access (Controller admin token)",
+  },
+
   // ── 资源卡（P3/fd26b75）──
   "并发 / 上下文 / shell 组（L1 可编辑）": {
     en: "Concurrency / context / shell group (editable at L1)",
@@ -274,6 +280,13 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
   "创建团队": { en: "Create Team" },
   "新建用户": { en: "New User" },
   "员工入职": { en: "Onboard Human" },
+
+  "CRD 管理需要 Controller 管理员 token（L1）": {
+    en: "CRD management requires the Controller admin token (L1)",
+  },
+  "到设置页填 Controller 地址 + 管理员 token 后可创建/配置 Human / Team / Worker CRD。": {
+    en: "Fill in the Controller address + admin token on the Settings page to create/configure Human / Team / Worker CRDs.",
+  },
   "管理数据加载中…": { en: "Loading admin data…" },
   // 鉴权与 admin 数据解耦后的占位文案（L1 已过鉴权、admin 数据未到/失败）。
   "管理数据加载失败": { en: "Failed to load admin data" },
@@ -347,6 +360,14 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
   "查看运行时批量升级": { en: "View runtime batch upgrade" },
   "多选 Worker 批量就地升级 qwenpaw 运行时（L1 · 二次确认）": {
     en: "In-place QwenPaw runtime upgrade on multiple selected Workers (L1 · double confirm)",
+  },
+
+  "选择 日志 / 审计 / 批量升级": { en: "Pick logs / audit / batch upgrade" },
+  "点左栏 组件日志 / 审计 / 批量升级 卡片查看详情": {
+    en: "Pick the component-logs / audit / batch-upgrade card in the left column to view details",
+  },
+  "点中栏 组件日志 / 审计 / 批量升级 卡片查看详情（详情在右栏）": {
+    en: "Pick the component-logs / audit / batch-upgrade card in the middle column to view details (shown in the right column)",
   },
   "选择 日志 / 审计 / 诊断 / 批量升级": { en: "Pick logs / audit / diagnostics / batch upgrade" },
   "点左栏 组件日志 / 审计 / 诊断 / 批量升级 卡片查看详情": {
@@ -589,6 +610,8 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
   },
   "条目": { en: "Entries" },
   "墓碑": { en: "Tombstones" },
+
+  "代": { en: "Generation" },
   "更新于 {t}（{by}）": { en: "Updated {t} (by {by})" },
   "更新于 {t}": { en: "Updated {t}" },
   // NEW-8：sync 进度 error 态原因（引擎 state().lastError）。
@@ -871,6 +894,10 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
 
   // ── 工作区文件（知识库）卡 + 拉起就绪（11/7 接入 workspace-files / ready 端点）──
   "工作区文件": { en: "Workspace files" },
+
+  "MEMORY / memory / digest · 文本可编辑": {
+    en: "MEMORY / memory / digest · editable text",
+  },
   "memory / digest · 文本可编辑": {
     en: "memory / digest · editable text",
   },
@@ -1009,7 +1036,6 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
   "人员 {name} 的密码已重置": { en: "Password for {name} has been reset" },
   "重置密码 — {name}": { en: "Reset password — {name}" },
   "确认重置": { en: "Confirm reset" },
-  "新密码": { en: "New password" },
   "新密码 8–128 个字符。重置后该人员下次登录须用新密码；此前生成的初始密码立即失效。操作记入审计日志。": {
     en: "New password, 8–128 characters. After the reset, this person must log in with the new password; the previously generated initial password is invalidated immediately. The action is recorded in the audit log.",
   },
@@ -1056,4 +1082,197 @@ export const manageDict: Record<string, { en: string; zh?: string }> = {
   "刷新项目文件": { en: "Refresh project files" },
   "刷新共享文件": { en: "Refresh shared files" },
   "上传中…（{n}/{m}）": { en: "Uploading… ({n}/{m})" },
+  // ── i18n 审计（2026-11-19）：meta 校验 / 排序 aria 补 en ──
+  "meta 不能为空（清空请用空对象 {}）": { en: "meta must not be empty (use an empty object {} to clear it)" },
+  "不是合法 JSON，无法保存": { en: "Not valid JSON — cannot save" },
+  "meta 必须是 JSON 对象（不接受数组/标量）": { en: "meta must be a JSON object (arrays/scalars not accepted)" },
+  "升序": { en: "Ascending" },
+  "降序": { en: "Descending" },
+
+  // ── 运行时切换卡（0.5.2-beta2，#263/#1655 runtime handoff）──
+  "运行时切换（Harness）": { en: "Runtime switch (Harness)" },
+  "当前运行时": { en: "Current runtime" },
+  "请求": { en: "Request" },
+  "正在读取交接状态…": { en: "Reading handoff state…" },
+  "读取交接状态失败": { en: "Failed to read handoff state" },
+  "（存量）": { en: "(legacy)" },
+  "目标实例启动异常": { en: "Target instance failed to start" },
+  "选择目标运行时": { en: "Select target runtime" },
+  "开始切换": { en: "Start switch" },
+  "确认运行时切换？": { en: "Confirm runtime switch?" },
+  "将停止当前实例并从目标运行时重新拉起；进行中的任务会被中断，状态尽量保存后恢复。": { en: "The current instance will be stopped and restarted from the target runtime; in-progress tasks will be interrupted. State is saved and restored where possible." },
+  "提交切换请求失败": { en: "Failed to submit the switch request" },
+  "{name} 已切换到 {r}": { en: "{name} switched to {r}" },
+  // phase 状态文案（与 dashboard worker-runtime-handoff.tsx 同口径 +
+  // 补 source_lost（1.2.8 状态机实读））：
+  "预检中": { en: "Preflight" },
+  "停止领取新工作": { en: "Draining (no new work)" },
+  "已保存检查点": { en: "Checkpoint saved" },
+  "源实例失联": { en: "Source instance lost" },
+  "正在停止旧实例": { en: "Stopping old instance" },
+  "已确认旧实例停止": { en: "Old instance stopped" },
+  "正在创建目标实例": { en: "Creating target instance" },
+  "等待新实例就绪": { en: "Waiting for new instance" },
+  "运行时已切换": { en: "Runtime switched" },
+  // ── 0.5.2-beta4：#1651 P1-③ 运行时诊断（v1.2.8 monitoring 端点）──
+  "运行时诊断": { en: "Runtime diagnostics" },
+  "查看运行时诊断": { en: "View runtime diagnostics" },
+  "监控目标表（指标采样 + 容器日志）": { en: "Monitoring targets (metrics + container logs)" },
+  "此 Controller 未部署 monitoring 路由（需 v1.2.8+）；「组件日志」卡（Docker API 代理）仍可用": {
+    en: "This controller has no monitoring routes (requires v1.2.8+); the Component logs card (Docker API proxy) still works",
+  },
+  "无监控数据源（embedded 模式需 Docker socket）；「组件日志」卡（Docker API 代理）仍可用": {
+    en: "No monitoring data source (embedded mode needs a Docker socket); the Component logs card (Docker API proxy) still works",
+  },
+  "当前账号无监控读取权限（需 Manager/Admin）": { en: "Current account lacks monitoring read permission (Manager/Admin required)" },
+  "读取监控快照失败": { en: "Failed to load monitoring snapshot" },
+  "组件": { en: "Component" },
+  "查看日志": { en: "View logs" },
+  "收起日志": { en: "Hide logs" },
+  "暂无目标": { en: "No targets" },
+  "CPU {c}%": { en: "CPU {c}%" },
+  "内存 {u}/{l}MB": { en: "Memory {u}/{l}MB" },
+  "内存 {u}MB": { en: "Memory {u}MB" },
+  "重启 {n}": { en: "Restarts: {n}" },
+  "OOM": { en: "OOM killed" },
+  "第 {p} / {tp} 页（共 {n}）": { en: "Page {p} / {tp} ({n} total)" },
+  "监控模式：{m}": { en: "Monitoring mode: {m}" },
+  "容器不存在或已移除": { en: "Container does not exist (or was removed)" },
+  "该目标无容器数据源": { en: "This target has no container data source" },
+  "日志已截断（仅最近 {n} 行）": { en: "Logs truncated (latest {n} lines only)" },
+  "日志已脱敏（Bearer/Basic 与常见 secret 模式）": { en: "Logs are redacted server-side (Bearer/Basic + common secret patterns)" },
+  "后台轮询失败（显示上次快照）": { en: "Background polling failed (showing last snapshot)" },
+  "重取日志": { en: "Re-fetch logs" },
+  "指标采集错误": { en: "Metrics usage error" },
+  "可用": { en: "Available" },
+  "容器缺失": { en: "Container missing" },
+  "采样失败": { en: "Sampling failed" },
+  "不支持": { en: "Unsupported" },
+  "重读": { en: "Re-read" },
+
+  // ── #1681 Phase 1: external-Agent domain (L1-only admin face)──
+  "外部 Agent": { en: "External Agent" },
+  // 全局编码执行记录（dashboard coding-runs 页对齐面，L1）。
+  "编码执行": { en: "Coding runs" },
+  "需要 L1 管理员身份才能管理外部 Agent": { en: "L1 admin identity required to manage external Agents" },
+  "本机绑定态（外部纳管 Agent 视角）": { en: "Local binding state (external managed-Agent view)" },
+  "本机已绑定为": { en: "This machine is bound as" },
+  "本机未绑定": { en: "This machine is unbound" },
+  "在目标 QwenPaw 宿主聊天框输入 /join <接入码> 完成绑定": { en: "Type /join <join-code> in the target QwenPaw host chat box to complete binding" },
+  "外部 Agent 名册": { en: "External Agent roster" },
+  "Controller 无列表端点 = 本页维护的本地名册（逐 Agent 权威读）": { en: "Controller has no list endpoint = local roster maintained by this page (authoritative read per Agent)" },
+  "名册为空——先在下方创建外部 Agent": { en: "Roster is empty - create an external Agent below first" },
+  "创建外部 Agent（C-1）": { en: "Create external Agent (C-1)" },
+  "Agent 名（id，小写字母/数字/-）": { en: "Agent name (id, lowercase letters/digits/-)" },
+  "归属人（Owner Human）": { en: "Owner (Owner Human)" },
+  "请选择归属人": { en: "Select owner" },
+  "归属人（ownerHuman）必填": { en: "Owner (ownerHuman) is required" },
+  "归属人": { en: "Owner" },
+  "委托团队（可选）": { en: "Delegated teams (optional)" },
+  "委托团队": { en: "Delegated teams" },
+  "显示名（可选）": { en: "Display name (optional)" },
+  "先在左侧选中一个外部 Agent，再发码 / 列码 / 解绑": { en: "Select an external Agent on the left first, then issue / list codes / unbind" },
+  "新接入码（仅此一次明文，复制后不可再查看）": { en: "New join code (one-time plaintext; cannot be viewed again after copying)" },
+  "签发接入码（C-2，默认 24h）": { en: "Issue join code (C-2, default 24h)" },
+  "解绑（C-7）": { en: "Unbind (C-7)" },
+  "接入码列表（C-3，不含明文）": { en: "Join codes (C-3, no plaintext)" },
+  "暂无接入码": { en: "No join codes yet" },
+  "过期": { en: "Expired" },
+
+  // ── #1681 Phase 1 EN parity round-2（round-14 UI harness E2 根因面：
+  //    通知/对话层硬编码 CJK 全量 tr() 化 + 登记）──
+  "已签发": { en: "Issued" },
+  "已消费": { en: "Consumed" },
+  "已撤销": { en: "Revoked" },
+  "已绑定": { en: "Bound" },
+  "Agent 名与团队名必填": { en: "Agent name and team name are required" },
+  "Agent 创建成功：": { en: "Agent created successfully:" },
+  "接入码已签发（仅此一次明文展示，请立即复制并交付给目标 QwenPaw 宿主）": { en: "Join code issued (plaintext shown only this once - copy it now and hand it to the target QwenPaw host)" },
+  "Controller 未返回接入码": { en: "Controller did not return a join code" },
+  "确认解绑该外部 Agent？其绑定凭证将立即失效。": { en: "Confirm unbinding this external Agent? Its binding credential will be invalidated immediately." },
+  "已解绑：": { en: "Unbound: " },
+  "解绑指令已送达": { en: "Unbind command delivered" },
+  "凭证有效期至": { en: "credential valid until" },
+  "请求失败": { en: "Request failed" },
+
+  // ── #1681 / 0.5.2-beta9.290: user-facing Join/Onboarding entry + admin
+  //    external-agent section (controller list attempt / join-code revoke) ──
+  "接入/纳管": { en: "Join / Onboarding" },
+  "接入": { en: "Join" },
+  "此入口绑定的是本机 QwenPaw 助手的 AgentTeams 身份（外部纳管 Agent），不是人类管理员/用户登录；人类 L1/L2 登录在「配置」页单独管理，两套凭证互不混用。": {
+    en: "This entry binds the local QwenPaw assistant's AgentTeams identity (an external managed Agent), not the human admin/user login. Human L1/L2 login is managed separately on the Configuration page; the two credential sets never mix.",
+  },
+  "输入接入码并一键入群，把本机 QwenPaw 助手接入 AgentTeams（也可在聊天框输入 /join <接入码>）。接入码只提交给本机插件，不在页面或日志回显。": {
+    en: "Enter a join code and click one-click join to connect the local QwenPaw assistant to AgentTeams (or type /join <join-code> in chat). The join code is submitted only to the local plugin and is never echoed in the page or logs.",
+  },
+  "接入码（Token）": { en: "Join code (token)" },
+  "JN-…": { en: "JN-…" },
+  "一键入群": { en: "One-click join" },
+  "入群中…": { en: "Joining..." },
+  "请输入接入码": { en: "Enter a join code" },
+  "本机助手绑定态": { en: "Local assistant binding state" },
+  "刷新绑定态": { en: "Refresh binding state" },
+  "助手名称": { en: "Assistant name" },
+  "助手": { en: "Assistants" },
+  "assistant（秘书）": { en: "assistant (secretary)" },
+  "worker（团队成员）": { en: "worker (team member)" },
+  "请选择角色": { en: "Select a role" },
+  "外部纳管 Agent（owner=human，runtime=qwenpaw；role 必选：assistant=秘书（owner 绑定），worker=团队成员（归团队管））。": { en: "External agent (owner=human, runtime=qwenpaw; role is required: assistant=secretary (owner-bound), worker=team member (team-managed))." },
+  "AT 助手": { en: "AT Assistant" },
+  "与助手私聊": { en: "Chat with the assistant" },
+  "Homeserver": { en: "Homeserver" },
+  "本机 Matrix 频道 Agent": { en: "Local Matrix channel Agent" },
+  "已加入房间": { en: "Joined rooms" },
+  "解除绑定（撤销）": { en: "Remove binding (revoke)" },
+  "确认解除本机绑定？本机助手的绑定凭证将立即失效。": {
+    en: "Remove the local binding? The local assistant's binding credential will be invalidated immediately.",
+  },
+  "已解除本机绑定（已撤销）": { en: "Local binding removed (revoked)" },
+  "绑定成功：本机 QwenPaw 助手已接入 AgentTeams": {
+    en: "Binding succeeded: the local QwenPaw assistant is now connected to AgentTeams",
+  },
+  "本机绑定已撤销或已失效；可重新输入接入码完成绑定（同一 Agent 身份保留，无需重新创建）。": {
+    en: "The local binding was revoked or is no longer valid; enter a new join code to bind again (the same Agent identity is kept, no need to recreate it).",
+  },
+  "本机尚未绑定。输入接入码完成绑定，或在 QwenPaw 聊天框输入 /join <接入码>。": {
+    en: "This machine is not bound. Enter a join code to bind, or type /join <join-code> in the QwenPaw chat.",
+  },
+  "团队与任务": { en: "Team & tasks" },
+  "助手任务/进度接口尚未就绪（等待 controller 的 Team/Task/auth 支持）；当前只展示真实绑定身份，不伪造任务数据。": {
+    en: "Assistant task/progress API not ready yet (waiting for controller Team/Task/auth support); only the real bound identity is shown and no task data is fabricated.",
+  },
+  "绑定后在这里显示本机助手的团队与任务。": {
+    en: "After binding, the local assistant's team and tasks will appear here.",
+  },
+  "外部纳管助手 Agent（owner=human，runtime=qwenpaw；role=assistant 为本地助手，worker 为团队成员）。": {
+    en: "Externally managed assistant Agent (owner=human, runtime=qwenpaw; role=assistant is the local assistant, worker is a team member).",
+  },
+  "Controller Agent 列表（GET /api/v1/agents，权威）": {
+    en: "Controller Agent list (GET /api/v1/agents, authoritative)",
+  },
+  "Controller 无 Agent 列表端点（GET /api/v1/agents → 404/405）= 本地名册（逐 Agent 权威读）": {
+    en: "Controller has no Agent list endpoint (GET /api/v1/agents → 404/405) = local roster (authoritative read per Agent)",
+  },
+  "Controller 尚未提供 Agent 列表 API，已诚实回退本地名册；不显示未验证的 Agent。": {
+    en: "The Controller does not provide an Agent list API yet; honestly falling back to the local roster. Unverified Agents are not displayed.",
+  },
+  "读取 Controller Agent 列表失败，回退本地名册：": {
+    en: "Failed to read the Controller Agent list; falling back to the local roster: ",
+  },
+  "请选择团队": { en: "Select a team" },
+  "团队名": { en: "Team name" },
+  "团队列表不可用，请手动输入团队名": {
+    en: "Team list unavailable; enter the team name manually",
+  },
+  "确认撤销该接入码？撤销后立即失效，不可再兑换。": {
+    en: "Revoke this join code? It becomes invalid immediately and can no longer be exchanged.",
+  },
+  "接入码已撤销": { en: "Join code revoked" },
+  "健康探测 = 请求 Manager 的 Harness 重新做一次模型数据面检查（POST /managers/{name}/health/probe → 202 入队，harness 30s 内回写 GET /health）；不改配置。": { en: "Health probe asks the Manager's Harness to re-run a model data-plane check (POST /managers/{name}/health/probe → 202 queued; the harness writes GET /health within 30s); no config changes." },
+  "L2 创建权限（L1 控制）": { en: "L2 creation permissions (controlled by L1)" },
+  "可新建团队": { en: "Can create teams" },
+  "可新建 Worker": { en: "Can create workers" },
+  "上限（0=不限）": { en: "Limit (0 = unlimited)" },
+
+  "系统管理员密码请在「设置」→「入口管理员与 HTTPS」中修改；人员列表不提供密码重置。": { en: "Change the system administrator password in Settings → Entry administrator & HTTPS; the people list does not reset it." },
 };

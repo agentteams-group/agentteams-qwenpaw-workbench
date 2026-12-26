@@ -22,7 +22,6 @@ import {
   contextRingColor,
   contextStatusKey,
   pickRoomAgents,
-  shouldRetryUnavailableContext,
 } from "../lib/chatContext";
 import { useT } from "../i18n";
 import { useThemeColors } from "../theme";
@@ -171,32 +170,18 @@ export default function RoomContextUsage({
 
   React.useEffect(() => () => clearReplyRetry(), [clearReplyRetry]);
 
-  // 回复完成（sending true→false）后刷新一次。
+  // 回复完成（sending true→false）后刷新一次（usePoller 负责后台退避）。
   const prevSending = React.useRef(!!sending);
   React.useEffect(() => {
     const was = prevSending.current;
     prevSending.current = !!sending;
-    if (sending) {
-      clearReplyRetry();
-      return;
+    if (was && !sending && roomId && rowsRef.current.length > 0) {
+      void loadUsages(
+        rowsRef.current.map((r) => r.agent),
+        genRef.current,
+      );
     }
-    if (!was || !roomId || rowsRef.current.length === 0) return;
-    const gen = genRef.current;
-    const agents = rowsRef.current.map((r) => r.agent);
-    void loadUsages(agents, gen).then((results) => {
-      if (!results || gen !== genRef.current) return;
-      if (!shouldRetryUnavailableContext(results)) return;
-      clearReplyRetry();
-      replyRetryRef.current = window.setTimeout(() => {
-        replyRetryRef.current = null;
-        if (gen !== genRef.current) return;
-        void loadUsages(
-          rowsRef.current.map((r) => r.agent),
-          gen,
-        );
-      }, 1000);
-    });
-  }, [sending, roomId, loadUsages, clearReplyRetry]);
+  }, [sending, roomId, loadUsages]);
 
   const pending = rows.some((r) => contextNeedsPoll(r.usage?.status));
   // 排队/压缩中且面板可见时每 3s 轮询（旧 setInterval → usePoller，P2-7/

@@ -75,9 +75,11 @@ function stubPlugin(stubs: Record<string, string>, namespace: string) {
   };
 }
 
-async function loadWorkflowApi(tmp: string) {
-  const entry = path.join(here, "..", "src", "api", "domains", "workflow.ts");
-  const outfile = path.join(tmp, "workflow-api.mjs");
+async function loadTaskReviewApi(tmp: string) {
+  // main 口径（P2 拆分）：任务房验收 API 已从 api/domains/workflow.ts 迁到
+  // api/domains/taskReview.ts（旧分支的旧副本已删除）；入口随之切换。
+  const entry = path.join(here, "..", "src", "api", "domains", "taskReview.ts");
+  const outfile = path.join(tmp, "task-review-api.mjs");
   await build({
     entryPoints: [entry],
     bundle: true,
@@ -213,7 +215,10 @@ async function loadCard(tmp: string) {
     plugins: [
       stubPlugin(
         {
-          "../api/domains/workflow": `
+          // main 口径：RuntimeApprovalCard 的 submitTaskReviewDecision 来自
+          // api/domains/taskReview（旧分支用 workflow 域）；stub 键必须与
+          // 源码 import 路径一致，否则 esbuild 会打进真实域模块。
+          "../api/domains/taskReview": `
             export const submitTaskReviewDecision = (...args) =>
               globalThis.__taskReviewCardTest.submit(...args);
           `,
@@ -321,6 +326,7 @@ test("fetchTaskReviewContext reads humanApproval and review-decision posts the e
   const calls: Array<{ path: string; init?: RequestInit }> = [];
   let payload: unknown = {
     task: {
+      id: "task/1",
       status: "submitted",
       submissionId: "submission-1",
       humanApproval: "pending",
@@ -340,7 +346,7 @@ test("fetchTaskReviewContext reads humanApproval and review-decision posts the e
 
   const tmp = mkdtempSync(path.join(tmpdir(), "task-review-api-"));
   try {
-    const api = await loadWorkflowApi(tmp);
+    const api = await loadTaskReviewApi(tmp);
     const ctx = await api.fetchTaskReviewContext("task/1", "team-a");
     assert.equal(
       calls[0].path,
@@ -350,8 +356,10 @@ test("fetchTaskReviewContext reads humanApproval and review-decision posts the e
     assert.equal(ctx?.submissionId, "submission-1");
     assert.equal(ctx?.candidateSummary, "候选摘要");
 
+    // main 的 fetchTaskResource 需要 task.id（普通任务 id）。
     payload = {
       task: {
+        id: "task-1",
         status: "submitted",
         submissionId: "submission-1",
         humanApproval: "approved",
@@ -363,6 +371,7 @@ test("fetchTaskReviewContext reads humanApproval and review-decision posts the e
     );
     payload = {
       task: {
+        id: "task-1",
         status: "submitted",
         submissionId: "submission-1",
         humanApproval: "unexpected",
@@ -373,7 +382,14 @@ test("fetchTaskReviewContext reads humanApproval and review-decision posts the e
       undefined,
     );
 
-    await api.submitTaskReviewDecision("task/1", {
+    // main 的 submitTaskReviewDecision 先做 isSafeTaskId 校验（Controller 口径，
+    // 拒绝含 `/` 等不安全 id），因此用合规任务 id 断言 POST 路径 / body /
+    // 缓存失效；不安全的 task/1 已被 task-resource.test.mts 的 invalid binding
+    // / 校验用例覆盖。另：main 校验 202 回执 `{status:"submitted"}`（旧分支
+    // 不校验），stub 的 mock 回包需切到合法回执。
+    payload = { status: "submitted", notification: { status: "queued" } };
+    calls.length = 0;
+    await api.submitTaskReviewDecision("task-1", {
       submissionId: "submission-1",
       requestId: "task-review-v1:abc123",
       eventId: "$card:hs",
@@ -382,7 +398,7 @@ test("fetchTaskReviewContext reads humanApproval and review-decision posts the e
     const decision = calls[calls.length - 1];
     assert.equal(
       decision.path,
-      "/agentteams-proxy/controller/api/v1/tasks/task%2F1/review-decision",
+      "/agentteams-proxy/controller/api/v1/tasks/task-1/review-decision",
     );
     assert.equal(decision.init?.method, "POST");
     assert.deepEqual(JSON.parse(String(decision.init?.body)), {
@@ -457,8 +473,13 @@ test("RuntimeApprovalCard submits task review decisions through the API and surf
         }),
       );
     });
+    // main UI-03：任务验收决定是不可逆终态 → 两步确认（批准交付 → 确认批准）。
     await act(async () => {
-      buttonByText("批准")!.click();
+      buttonByText("批准交付")!.click();
+    });
+    assert.equal(submits.length, 0, "点击批准交付不直接提交");
+    await act(async () => {
+      buttonByText("确认批准")!.click();
     });
     await settle();
     assert.deepEqual(submits[0], [
@@ -471,7 +492,7 @@ test("RuntimeApprovalCard submits task review decisions through the API and surf
       },
     ]);
     assert.equal(sentCalls, 0, "task review never sends a Matrix text command");
-    assert.match(container.textContent || "", /已提交，等待 Agent 确认/);
+    assert.match(container.textContent || "", /已提交验收决定，等待确认/);
 
     root.unmount();
     container.textContent = "";
@@ -480,8 +501,12 @@ test("RuntimeApprovalCard submits task review decisions through the API and surf
     await act(async () => {
       root.render(E(Card, { ...baseProps, approval: taskCard }));
     });
+    // 拒绝同样两步确认：拒绝交付 → 确认拒绝。
     await act(async () => {
-      buttonByText("拒绝")!.click();
+      buttonByText("拒绝交付")!.click();
+    });
+    await act(async () => {
+      buttonByText("确认拒绝")!.click();
     });
     await settle();
     assert.deepEqual(submits[1], [
@@ -493,12 +518,13 @@ test("RuntimeApprovalCard submits task review decisions through the API and surf
         decision: "rejected",
       },
     ]);
+    // main 的 409 映射为可读文案（reviewDecisionError），不假装成功且保留重试入口。
     assert.match(
       container.textContent || "",
-      /HTTP 409: approval card has changed/,
+      /提交状态或审批卡已变化，请刷新任务后查看。/,
     );
-    assert.doesNotMatch(container.textContent || "", /已提交，等待 Agent 确认/);
-    assert.ok(buttonByText("批准"), "failed request keeps the buttons available");
+    assert.doesNotMatch(container.textContent || "", /已提交验收决定/);
+    assert.ok(buttonByText("批准交付"), "failed request keeps the buttons available");
 
     root.unmount();
     container.textContent = "";

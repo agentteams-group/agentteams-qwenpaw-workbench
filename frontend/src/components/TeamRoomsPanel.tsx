@@ -20,7 +20,8 @@ import {
 import { useT } from "../i18n";
 import { useThemeColors } from "../theme";
 import { InviteSection } from "./TeamOverviewInvite";
-import { MessageIcon } from "./icons";
+import { ArchivedTaskRoomsDialog } from "./TaskRoomArchive";
+import { CheckIcon, MessageIcon } from "./icons";
 import {
   attributeRooms,
   buildProjectRoomIndex,
@@ -62,6 +63,15 @@ export interface TeamRoomsPanelProps {
   teams: WorkerTreeTeam[];
   invites?: InviteRoom[];
   loading?: boolean;
+  /** 房间 room_id → attention 待决策条数（房间行琥珀徽章；deployed=false 不传）。 */
+  attentionPendingByRoom?: Record<string, number>;
+  /** 一键全部已读（沿用 main beta2 TeamOverview 能力；未传=不显示按钮）。 */
+  onMarkAllRead?: () => void;
+  markingAllRead?: boolean;
+  /** 归档/恢复/删除任务房后强制刷新房间列表（绕过 /teams/sync 60s 缓存）。 */
+  onRoomsRefreshForce?: () => void;
+  /** 语音导航（#425）：已归档任务房对话框一次性打开信号（+1 即开）。 */
+  archivedRoomsSignal?: number;
   onOpenRoom: (roomId: string) => void;
   onJoinRoom: (roomId: string) => Promise<void>;
   onInviteSettled?: () => void;
@@ -76,6 +86,11 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
     teams,
     invites,
     loading,
+    attentionPendingByRoom,
+    onMarkAllRead,
+    markingAllRead,
+    onRoomsRefreshForce,
+    archivedRoomsSignal,
     onOpenRoom,
     onJoinRoom,
     onInviteSettled,
@@ -84,6 +99,13 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
   const t = useThemeColors();
   const tr = useT();
   const join = useRoomJoin(onJoinRoom);
+  // 已归档任务房对话框（AgentTeams 1.3.1 /task-rooms/archived；归档后任务房
+  // 从 Matrix sync 消失，这里找回/恢复/永久删除）。打开才拉取。
+  const [archivedOpen, setArchivedOpen] = React.useState(false);
+  // 语音导航（#425）：父级「打开已归档任务房」信号 → 打开对话框。
+  React.useEffect(() => {
+    if (archivedRoomsSignal && archivedRoomsSignal > 0) setArchivedOpen(true);
+  }, [archivedRoomsSignal]);
 
   const projectIndex = React.useMemo(
     () => buildProjectRoomIndex(projects),
@@ -117,6 +139,10 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
     return out;
   }, [attributable]);
   const total = groups.reduce((n, g) => n + g.rooms.length, 0);
+  const unreadRoomCount = React.useMemo(
+    () => attributable.filter((r) => (r.room.unread || 0) > 0).length,
+    [attributable],
+  );
 
   const classLabel = (row: AttributedRoom): string => {
     if (row.className === "project") return tr("项目群");
@@ -159,6 +185,29 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
             <ReloadIcon size={11} />
           </antd.Button>
         ) : null}
+        {onMarkAllRead ? (
+          <antd.Button
+            type="text"
+            size="small"
+            disabled={unreadRoomCount === 0}
+            loading={markingAllRead}
+            onClick={() => onMarkAllRead()}
+            title={tr("一键全部已读（m.read + m.fully_read 双写，清 Element 侧未读）")}
+            style={{ padding: "0 4px", height: 22, fontSize: 11, flexShrink: 0 }}
+          >
+            <CheckIcon size={12} style={{ verticalAlign: "-1px", marginRight: 3 }} />
+            {unreadRoomCount > 0
+              ? tr("全部已读（{n}）", { n: unreadRoomCount })
+              : tr("全部已读")}
+          </antd.Button>
+        ) : null}
+        <antd.Button
+          size="small"
+          onClick={() => setArchivedOpen(true)}
+          style={{ padding: "0 6px", height: 22, fontSize: 11, flexShrink: 0 }}
+        >
+          {tr("已归档任务房")}
+        </antd.Button>
       </div>
       <div style={{ fontSize: 10.5, color: t.textSecondary, marginTop: 2, lineHeight: 1.5 }}>
         {tr("未选择项目——先选择左侧项目查看该项目房间（项目群 / 任务房 / 源房 / DM）")}
@@ -284,6 +333,19 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
                       {fmtRoomTime(row.room.last_ts)}
                     </span>
                   )}
+                  {attentionPendingByRoom?.[row.room.room_id] ? (
+                    <span
+                      title={tr("待决策")}
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 600,
+                        color: "#d48806",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {tr("待决策 {n}", { n: attentionPendingByRoom[row.room.room_id] })}
+                    </span>
+                  ) : null}
                   <MessageIcon size={11} style={{ color: t.textSecondary, flexShrink: 0 }} />
                 </div>
               );
@@ -311,6 +373,11 @@ export function TeamRoomsPanel(props: TeamRoomsPanelProps) {
         {tr("按项目/团队归属过滤：未归属房间不展示")}
         {filteredCount > 0 ? ` · ${tr("已隐藏 {n} 个来源未知房间", { n: filteredCount })}` : ""}
       </div>
+      <ArchivedTaskRoomsDialog
+        open={archivedOpen}
+        onClose={() => setArchivedOpen(false)}
+        onChanged={() => (onRoomsRefreshForce ?? onRefresh)?.()}
+      />
     </div>
   );
 }

@@ -84,7 +84,7 @@ async def _ordered_request(
     base_headers: Dict[str, str] = dict(headers or {})
     if accept and not any(k.lower() == "accept" for k in base_headers):
         base_headers["Accept"] = accept
-    if token is not None and not any(
+    if token and not any(
         k.lower() == "authorization" for k in base_headers
     ):
         base_headers["Authorization"] = f"Bearer {token}"

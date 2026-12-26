@@ -198,6 +198,10 @@ function NotificationCenter(props: {
   }, []);
 
   const load = React.useCallback(async (): Promise<boolean> => {
+    // 过滤切换（全部↔未读）与增量游标同轮：切换当轮不能拿旧 newest 去
+    // 合并/反推（filterChanged 会重置游标并替换首页）。
+    const filterChanged = filterRef.current !== unreadOnly;
+    filterRef.current = unreadOnly;
     let ok = true;
     try {
       const page = await fetchInboxEvents({

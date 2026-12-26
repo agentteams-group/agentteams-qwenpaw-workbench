@@ -6,6 +6,7 @@ import {
   type Artifact,
   type WorkflowTaskDetail,
 } from "../api";
+import { translate } from "../i18n";
 import { ARTIFACT_IMAGE_EXT, extOfName } from "../lib/mediaKinds";
 
 const host = window.QwenPaw.host;

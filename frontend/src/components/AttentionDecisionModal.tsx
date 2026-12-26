@@ -159,10 +159,7 @@ export function AttentionDecisionModal({
   const answerText = hasOptions ? selectedOption || "" : freeText.trim();
   const locked = alreadyAnswered || expired || sending || taskReview;
   const canSubmit =
-    Boolean(item) &&
-    !locked &&
-    answerText.length > 0 &&
-    (Boolean(item.task_id) || !roomMissing);
+    Boolean(item) && !locked && !roomMissing && answerText.length > 0;
 
   const labelStyle: React.CSSProperties = {
     fontSize: 12,
@@ -190,15 +187,16 @@ export function AttentionDecisionModal({
   };
 
   async function trySubmit() {
-    if (!item || submitInFlightRef.current || locked) return;
+    if (!item || submitInFlightRef.current || locked || roomMissing) return;
     const answer = hasOptions ? selectedOption : freeText.trim();
     if (!answer) return;
-    if (!item.task_id && roomMissing) return;
     submitInFlightRef.current = true;
     setSending(true);
     setError("");
     try {
       // ① task-scope resolve（1.2.9+ 结构化留痕；审计 resolved_via=dashboard）。
+      // 旧分支增量：main 仅有 Matrix DECISION 回退；task-scope 端点可用时优先
+      // 走结构化 resolve（含 evidence/basis），不可用再回落 main 的 Matrix 帖。
       if (item.task_id) {
         const r = await resolveAttention(item.task_id, {
           resolution: answer,
@@ -222,13 +220,9 @@ export function AttentionDecisionModal({
         // 404 = 旧 controller（1.2.8 系列）无 task-scope 端点；
         // 403 = legacy 模式显式 admin token（service 拒 system actor）/ 无任务 ACL → ②。
       }
-      // ② legacy fallback：Matrix DECISION（房间帖 = 1.2.8 时代真实答案通道）。
-      if (!roomId) {
-        setError(tr("resolve 端点不可用且无任务房间（无法回答）"));
-        return;
-      }
+      // ② main 原通道：Matrix DECISION（房间帖）。
       await answerAttention({
-        room_id: roomId,
+        room_id: item.room_id || resolveAttentionRoom(item),
         task_id: item.task_id,
         kind: item.kind,
         attempt: item.attempt,
@@ -419,76 +413,31 @@ export function AttentionDecisionModal({
               </div>
             </div>
           ) : (
-            <>
-              {/* 答案面：有 options → 按钮组（推荐仅徽章）；无 → A/B/C + 自定义 */}
-              {hasOptions ? (
-                <div>
-                  <div style={labelStyle}>{tr("快捷回答")}</div>
-                  <div style={{ display: "grid", gap: 8 }}>
-                    {options.map((o) => {
-                      const selected = selectedOption === o.id;
-                      return (
-                        <button
-                          key={o.id}
-                          type="button"
-                          disabled={locked}
-                          onClick={() => setSelectedOption(o.id)}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                            padding: "10px 12px",
-                            borderRadius: 8,
-                            cursor: locked ? "not-allowed" : "pointer",
-                            border: selected
-                              ? "2px solid #1677ff"
-                              : `1px solid ${t.border}`,
-                            background: selected
-                              ? "rgba(22,119,255,0.08)"
-                              : t.cardBg,
-                            opacity: locked ? 0.5 : 1,
-                            textAlign: "left",
-                            color: t.text,
-                            fontSize: 13,
-                          }}
-                        >
-                          <span style={{ flex: 1 }}>{o.label || o.id}</span>
-                          {item.suggested === o.id ? (
-                            <antd.Tag color="gold" style={{ marginRight: 0 }}>
-                              {tr("推荐")}
-                            </antd.Tag>
-                          ) : null}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <div style={labelStyle}>{tr("快捷回答")}</div>
-                  <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
-                    {["A", "B", "C"].map((c) => (
-                      <antd.Button
-                        key={c}
-                        size="small"
-                        type={freeText === c ? "primary" : "default"}
-                        disabled={locked}
-                        onClick={() => setFreeText(c)}
-                      >
-                        {c}
-                      </antd.Button>
-                    ))}
-                  </div>
-                  <antd.Input.TextArea
-                    value={freeText}
-                    maxLength={500}
-                    autoSize={{ minRows: 2, maxRows: 5 }}
+            <div>
+              <div style={labelStyle}>{tr("快捷回答")}</div>
+              <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+                {["A", "B", "C"].map((c) => (
+                  <antd.Button
+                    key={c}
+                    size="small"
+                    type={freeText === c ? "primary" : "default"}
                     disabled={locked}
-                    placeholder={tr("自定义回答")}
-                    onChange={(e: { target: { value: string } }) => setFreeText(e.target.value)}
-                  />
-                </div>
-              )}
+                    onClick={() => setFreeText(c)}
+                  >
+                    {c}
+                  </antd.Button>
+                ))}
+              </div>
+              <antd.Input.TextArea
+                value={freeText}
+                maxLength={500}
+                autoSize={{ minRows: 2, maxRows: 5 }}
+                disabled={locked}
+                placeholder={tr("自定义回答")}
+                onChange={(e: { target: { value: string } }) => setFreeText(e.target.value)}
+              />
+            </div>
+          )}
 
           {/* 依据（可选）——写入答案消息 basis: 行 */}
           {taskReview ? null : (
@@ -516,8 +465,8 @@ export function AttentionDecisionModal({
             >
               ✓ {tr("已回答")}
             </div>
-          ) : roomMissing && !item.task_id ? (
-            <div style={errorStyle}>{tr("未定位到任务房间（无 task_id，无法发送）")}</div>
+          ) : roomMissing ? (
+            <div style={errorStyle}>{tr("未定位到任务房间（无法发送）")}</div>
           ) : null}
           {error ? (
             <div style={errorStyle}>

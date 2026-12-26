@@ -20,23 +20,23 @@ import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
 import { WbTooltip } from "./WbTooltip";
 import type { WorkflowBoardProps, WfView } from "../workflowboard/types";
-import {
-  PRIMARY,
-  statusMeta,
-  boardTasksFromEvents,
-} from "../workflowboard/helpers";
+import { PRIMARY, boardTasksFromEvents } from "../workflowboard/helpers";
+import { BoardColumnsView } from "../workflowboard/BoardView";
 import {
   TASK_FILTER_LABELS,
   filterBoardEvents,
   type TaskBoardFilter,
 } from "../workflowboard/filter";
-import { DagTopo } from "../workflowboard/DagTopo";
-import { TopologyView } from "../workflowboard/TopologyView";
-import { BoardColumnsView } from "../workflowboard/BoardView";
 import { TaskInspectionDrawer } from "../workflowboard/panels";
 import MetaEditorModal from "./MetaEditorModal";
 
 export type { WfView };
+
+/** 旧分支看板页额外的 L2 只读标记；main 的 WorkflowBoardProps 尚未包含该字段，
+ * 这里以局部交叉类型兼容 WorkbenchPage 的既有传参（types.ts 不在本次修复范围）。 */
+type WorkflowBoardComponentProps = WorkflowBoardProps & {
+  l2Scoped?: boolean;
+};
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -47,7 +47,7 @@ const pick = (name: string): ReactNS.FC<Record<string, unknown>> =>
   (icons[name] as ReactNS.FC<Record<string, unknown>>) || EmptyIcon;
 const ReloadIcon = pick("ReloadOutlined");
 
-function WorkflowBoard(props: WorkflowBoardProps) {
+function WorkflowBoard(props: WorkflowBoardComponentProps) {
   const {
     events,
     loading,
@@ -55,11 +55,7 @@ function WorkflowBoard(props: WorkflowBoardProps) {
     source,
     failReason,
     failDetail,
-    view: viewProp,
-    onViewChange,
-    topoRun: topoRunProp,
-    onTopoRunChange,
-    onGotoRoom,
+    l2Scoped,
     taskFilter: taskFilterProp,
     onTaskFilterChange,
   } = props;
@@ -70,21 +66,6 @@ function WorkflowBoard(props: WorkflowBoardProps) {
   const [sortBy, setSortBy] = React.useState<
     "time_desc" | "time_asc" | "status" | "name"
   >("time_desc");
-  // 语音导航（#425）：任务筛选（状态/负责人/关键词）。父组件传入=受控；
-  // 未传（组件单独使用）=内部自持。清除后回到全量看板。
-  const [localTaskFilter, setLocalTaskFilter] =
-    React.useState<TaskBoardFilter | null>(null);
-  const taskFilter =
-    taskFilterProp !== undefined ? taskFilterProp : localTaskFilter;
-  const setTaskFilter = (next: TaskBoardFilter | null) => {
-    if (onTaskFilterChange) onTaskFilterChange(next);
-    else setLocalTaskFilter(next);
-  };
-  const patchTaskFilter = (patch: Partial<TaskBoardFilter>) => {
-    if (!taskFilter) return;
-    const next: TaskBoardFilter = { ...taskFilter, ...patch };
-    setTaskFilter(next.status || next.assignee || next.query ? next : null);
-  };
   const sortedEvents = React.useMemo(() => {
     const arr = [...events];
     const rank: Record<string, number> = {
@@ -114,17 +95,27 @@ function WorkflowBoard(props: WorkflowBoardProps) {
     }
     return arr;
   }, [events, sortBy]);
-  // 筛选只裁看板任务（事件保留原形状、nodes 换成命中节点）；拓扑/项目列表
-  // 仍展示全量项目（筛选是看板语义）。
+  // 语音导航（P2-5 / #425）：任务筛选（状态/负责人/关键词）。父组件传入=受控；
+  // 未传（组件单独使用）=内部自持。清除后回到全量看板。
+  const [localTaskFilter, setLocalTaskFilter] =
+    React.useState<TaskBoardFilter | null>(null);
+  const taskFilter =
+    taskFilterProp !== undefined ? taskFilterProp : localTaskFilter;
+  const setTaskFilter = (next: TaskBoardFilter | null) => {
+    if (onTaskFilterChange) onTaskFilterChange(next);
+    else setLocalTaskFilter(next);
+  };
+  const patchTaskFilter = (patch: Partial<TaskBoardFilter>) => {
+    if (!taskFilter) return;
+    const next: TaskBoardFilter = { ...taskFilter, ...patch };
+    setTaskFilter(next.status || next.assignee || next.query ? next : null);
+  };
+  // 筛选只裁看板任务；拓扑/项目列表仍展示全量（本页视图恒看板）。
   const boardEvents = React.useMemo(
     () => filterBoardEvents(sortedEvents, taskFilter),
     [sortedEvents, taskFilter],
   );
-  // 拓扑视图：选一个有 nodes 的 runId。
-  const withNodes = events.filter((e) => (e.nodes || []).length > 0);
-  // 空态说真话——项目已列出但 nodes 全空（create-project.sh 建的项目
-  // 是 planning 状态：meta.json 只有 workers 没有任务 DAG，任务在群聊 @mention
-  // 协调）。此前空态一律说"等 DAG 模式"，用户「看板和拓扑都没有信息」无从下手。
+  // 空态说真话——项目已列出但 nodes 全空（planning 态）不是「加载失败」。
   const emptyEventCount = events.length;
   const boardTaskCount = React.useMemo(
     () => boardTasksFromEvents(boardEvents).length,
@@ -308,9 +299,9 @@ function WorkflowBoard(props: WorkflowBoardProps) {
         </WbTooltip>
       </div>
 
-      {/* 语音导航（#425）任务筛选条：仅在筛选生效的看板视图显示；逐 chip 清除
+      {/* 语音导航（P2-5 / #425）任务筛选条：仅在筛选生效时显示；逐 chip 清除
           或整体「清除筛选」。筛选状态由父组件（或本组件自持）记忆。 */}
-      {taskFilter && view === "board" ? (
+      {taskFilter ? (
         <div
           style={{
             flexShrink: 0,
@@ -370,34 +361,35 @@ function WorkflowBoard(props: WorkflowBoardProps) {
         </div>
       ) : null}
 
-      {/* 视图区：占根容器剩余高（flex:1+minHeight:0，容器相对链的唯一出口）；
-overflow:hidden——高度可约束、不撑破页面（10/26）：各视图内容溢出统一由
-内部滚动承接，整页不再出现外层滚动条；拓扑宽屏=左右栏各自独立滚动。 */}
-      <div style={{ flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column", minWidth: 0 }}>
-      {aggGate && aggPhase === "aggregating" ? (
-        /* ：首聚合态——冷启动期不渲染空
- 表格（「烂」的直接观感源），明确加载态 + 自动重试（状态机见上）。 */
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            gap: 10,
-            padding: "64px 0",
-          }}
-        >
-          <antd.Spin />
-          <span style={{ fontSize: 12.5, color: t.textSecondary }}>
-            {tr("首次聚合中（自动刷新）…")}
-          </span>
-        </div>
-      ) : aggGate && aggPhase === "timeout" ? (
-        /* 180s 仍空：停自动重试，手动重试提示（右上刷新按钮保留）。 */
-        <antd.Empty
-          description={tr("暂无可显示的工作流；可点击右上刷新重试")}
-        />
-      ) : view === "board" ? (
-        boardTaskCount === 0 && taskFilter ? (
+      {/* 视图区：看板（agg 首载/超时分支同保留）。 */}
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflow: "hidden",
+          display: "flex",
+          flexDirection: "column",
+          minWidth: 0,
+        }}
+      >
+        {aggGate && aggPhase === "aggregating" ? (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 10,
+              padding: "64px 0",
+            }}
+          >
+            <antd.Spin />
+            <span style={{ fontSize: 12.5, color: t.textSecondary }}>
+              {tr("首次聚合中（自动刷新）…")}
+            </span>
+          </div>
+        ) : aggGate && aggPhase === "timeout" ? (
+          <antd.Empty description={tr("暂无可显示的工作流；可点击右上刷新重试")} />
+        ) : boardTaskCount === 0 && taskFilter ? (
           <antd.Empty description={tr("没有符合筛选条件的任务")}>
             <antd.Button size="small" onClick={() => setTaskFilter(null)}>
               {tr("清除筛选")}
@@ -413,94 +405,24 @@ overflow:hidden——高度可约束、不撑破页面（10/26）：各视图内
           />
         ) : (
           <div style={{ flex: 1, minHeight: 0, minWidth: 0, overflowY: "auto" }}>
-          <BoardColumnsView
-            events={boardEvents}
-            t={t}
-            onTaskDone={() => onRefresh?.()}
-            onOpenDetail={(tid, rid) => setInspect({ runId: rid, taskId: tid })}
-            onOpenNotes={
-              metaSupported
-                ? (tid, rid) => {
-                    const ev = events.find((e) => e.runId === rid);
-                    setMetaTarget({
-                      kind: "task",
-                      id: tid,
-                      title: tid,
-                      teamId: ev?.team_id,
-                      focus: true,
-                    });
-                  }
-                : undefined
-            }
-          />
-          </div>
-        )
-      ) : narrow ? (
-        /* 窄屏单栏 drill-in：项目列表（整宽）→ 点项目 →
- 详情（整宽）+ 返回条；拖拽分隔条窄屏不出现。 */
-        events.length === 0 ? (
-          <antd.Empty description={tr("暂无工作流事件")} />
-        ) : detailOpen ? (
-          /* 高度=容器相对：返回条固定，详情盒占剩余高（flex:1+minHeight:0）
-内部滚——旧 calc(100vh - 300px) 在宿主容器高≠视口高时外溢/过矮。 */
-          <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, gap: 10 }}>
-            {/* 返回钮在工具栏排序钮左侧——上方重复标题栏/NarrowDetailBack 已删省纵向空间。 */}
-            <div
-              style={{
-                flex: 1,
-                minHeight: 0,
-                minWidth: 0,
-                padding: 12,
-                paddingTop: 4,
-                borderRadius: 10,
-                border: `1px solid ${t.border}`,
-                boxSizing: "border-box",
-                overflow: "auto",
-              }}
-            >
-              {topoDetail}
-            </div>
-          </div>
-        ) : (
-          <ProjectRail
-            fill
-            events={sortedEvents}
-            selected={topoEvent?.runId ?? ""}
-            onSelect={selectAndOpen}
-          />
-        )
-      ) : (
-        /* master-detail：左=项目列表（含 planning 项目，诚实空态），右=
- 依赖图（DagTopo 单一 DAG 视图，13.24 Mermaid 退役）+ 干预/中断/loop。
- 双栏独立滚动（10/26）：栅格定高撑满视图区、自身不滚（隐式单行被
- align-content 默认 stretch 拉满），左右栏各自 height:100% 内部滚——
- 互不带动、整页无外层滚动条。 */
-        <div style={{ display: "grid", gridTemplateColumns: `${railW}px 6px minmax(0, 1fr)`, gap: "12px 0", height: "100%", minHeight: 0, alignItems: "stretch" }}>
-          <ProjectRail events={sortedEvents} selected={topoEvent?.runId ?? ""} onSelect={setTopoRun} />
-          <div
-            onMouseDown={startRailDrag}
-            // R4 a11y：分栏拖拽只认鼠标 → 分隔条语义 + 键盘 ←/→ 调宽
-            // （Shift=大步），避免键盘用户无法改栏宽。
-            role="separator"
-            aria-orientation="vertical"
-            aria-label={tr("拖动调整项目列表宽度")}
-            aria-valuenow={railW}
-            aria-valuemin={220}
-            aria-valuemax={520}
-            tabIndex={0}
-            onKeyDown={(e: ReactNS.KeyboardEvent<HTMLDivElement>) => {
-              if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-              e.preventDefault();
-              const step = e.shiftKey ? 40 : 10;
-              const next = Math.min(
-                520,
-                Math.max(220, railW + (e.key === "ArrowRight" ? step : -step)),
-              );
-              setRailW(next);
-              try {
-                localStorage.setItem(RAIL_KEY, String(next));
-              } catch {
-                /* 隐私模式 localStorage 不可用——本次会话有效即可 */
+            <BoardColumnsView
+              events={boardEvents}
+              t={t}
+              onTaskDone={() => onRefresh?.()}
+              onOpenDetail={(tid, rid) => setInspect({ runId: rid, taskId: tid })}
+              onOpenNotes={
+                metaSupported
+                  ? (tid, rid) => {
+                      const ev = events.find((e) => e.runId === rid);
+                      setMetaTarget({
+                        kind: "task",
+                        id: tid,
+                        title: tid,
+                        teamId: ev?.team_id,
+                        focus: true,
+                      });
+                    }
+                  : undefined
               }
             />
           </div>

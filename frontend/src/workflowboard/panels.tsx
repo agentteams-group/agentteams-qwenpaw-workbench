@@ -23,12 +23,10 @@ import TruncatedId from "../components/TruncatedId";
 import { RUNTIME_LABELS } from "../components/WorkerManageShared";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
+import { canEditTaskMeta } from "../lib/metaEntry";
 import TaskFileTraceSections from "../components/TaskFileTraceSections";
 import { TaskResourceSections } from "./TaskResourceSections";
 import { TaskWorkerDiagnostics } from "./TaskWorkerDiagnostics";
-import { canEditTaskMeta } from "../lib/metaEntry";
-import TaskFileTraceSections from "../components/TaskFileTraceSections";
-import { TaskHandoffRetry } from "../components/TaskHandoffRetry";
 import { TaskReviewSection } from "./TaskReviewSection";
 import { UserIcon } from "../components/icons";
 import {
@@ -346,11 +344,6 @@ export function TaskInspectionDrawer(props: {
   ).length;
   const canCancel =
     !!taskId && status !== "" && !TERMINAL_NODE_STATUSES.includes(status);
-  // Failed first handoff is only meaningful for a pending main task.
-  const pendingMain =
-    open &&
-    workflowStatusToTaskStatus(status) === "pending" &&
-    detail?.task_kind === "main";
   // R13：备注入口（复用 16.113 meta 编辑器；端点 405 → metaSupported=false 隐藏）。
   const canEditMeta = canEditTaskMeta(metaSupported, !!onOpenMeta);
   const canRework =
@@ -539,13 +532,6 @@ export function TaskInspectionDrawer(props: {
                 {tr("任务 ID")}: <TruncatedId value={taskId} label={tr("任务 ID")} />
               </span>
             </div>
-          ) : null}
-          {taskId && pendingMain ? (
-            <TaskHandoffRetry
-              taskId={taskId}
-              teamId={ev.team_id}
-              active={open}
-            />
           ) : null}
           {!detail ? (
             <div style={{ color: t.textSecondary, fontSize: 12 }}>
@@ -808,6 +794,7 @@ export function TaskInspectionDrawer(props: {
               ) : null}
             </>
           )}
+          <TaskFileTraceSections taskId={taskId} />
           {/* 任务资源区（1.3.1）：人工验收状态 / 持续模式 / handoff 重试 /
               执行重试与恢复。旧 Controller 或任务不在任务库 → 不渲染。 */}
           <TaskResourceSections
@@ -818,19 +805,46 @@ export function TaskInspectionDrawer(props: {
           />
           {/* Worker 运行诊断（AT 1.3.1 `GET /monitoring/worker/{name}`，
               Dashboard #418）：仅 L1 管理员可见、按需单次拉取（不轮询）；
-              看该任务 Worker 的最近退出（OOM/退出码/时间/内存上限）与
-              当前状态/实时采样。无 assignee 时不显示。 */}
+              无 assignee 时不显示。 */}
           {assignee ? <TaskWorkerDiagnostics worker={assignee} /> : null}
-          <div>
-            <div style={{ color: t.textSecondary, fontSize: 11, marginBottom: 3 }}>{tr("tracing 过滤提示")}</div>
-            <antd.Typography.Text
-              copyable={{ text: `agentteams.project.id=${ev.runId} · agentteams.task.id=${taskId}` }}
-              style={{ fontFamily: "monospace", fontSize: 11 }}
+          <details style={{ fontSize: 12 }}>
+            <summary style={{ cursor: "pointer", color: t.textSecondary, fontSize: 11 }}>
+              {tr("技术信息")}
+            </summary>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "minmax(0, 1fr)",
+                gap: 6,
+                marginTop: 8,
+                minWidth: 0,
+              }}
             >
-              agentteams.project.id={ev.runId} · agentteams.task.id={taskId}
-            </antd.Typography.Text>
-            <div style={{ color: t.textSecondary, fontSize: 10.5, marginTop: 2 }}>
-              {tr("值用于匹配 worker entry span 属性（tracing 后端为部署特定，不构造 URL）")}
+              <div style={{ display: "flex", gap: 8, alignItems: "center", minWidth: 0 }}>
+                <span style={{ color: t.textSecondary, minWidth: 62 }}>{tr("任务 ID")}</span>
+                <TruncatedId value={taskId} label={tr("任务 ID")} />
+              </div>
+              {detail?.room_id ? (
+                <div style={{ display: "flex", gap: 8, alignItems: "center", minWidth: 0 }}>
+                  <span style={{ color: t.textSecondary, minWidth: 62 }}>{tr("房间 ID")}</span>
+                  <TruncatedId value={detail.room_id} label={tr("房间 ID")} />
+                </div>
+              ) : null}
+              {ev.runId ? (
+                <div style={{ display: "flex", gap: 8, alignItems: "center", minWidth: 0 }}>
+                  <span style={{ color: t.textSecondary, minWidth: 62 }}>{tr("项目")}</span>
+                  <TruncatedId value={ev.runId} label={tr("项目")} />
+                </div>
+              ) : null}
+              <div style={{ fontSize: 11, color: t.textSecondary }}>
+                {tr("tracing 过滤提示")}:{" "}
+                <antd.Typography.Text
+                  copyable={{ text: `agentteams.project.id=${ev.runId} · agentteams.task.id=${taskId}` }}
+                  style={{ fontFamily: "monospace", fontSize: 11, wordBreak: "break-all" }}
+                >
+                  agentteams.project.id={ev.runId} · agentteams.task.id={taskId}
+                </antd.Typography.Text>
+              </div>
             </div>
           </details>
         </div>
@@ -844,7 +858,17 @@ export function TaskInspectionDrawer(props: {
           onDone={props.onDone}
         />
       ) : null}
-          {taskId ? <TaskFileTraceSections taskId={taskId} /> : null}
-</antd.Drawer>
+      {ev && taskId && detail?.submission_id ? (
+        <TaskReworkModal
+          open={reworkOpen}
+          title={title}
+          taskId={taskId}
+          teamId={ev.team_id}
+          submissionId={detail.submission_id}
+          onClose={() => setReworkOpen(false)}
+          onDone={props.onDone}
+        />
+      ) : null}
+    </antd.Drawer>
   );
 }

@@ -1,6 +1,12 @@
 // kb 域 i18n 字典（自 i18n.ts 按域拆分）：知识库/团队知识搜索/agent 图谱/首页。
 
 export const kbDict: Record<string, { en: string }> = {
+  // ── 15.18 增补（知识库纯远端 / 技能中心简化）──
+  "远端团队知识库不可用": { en: "Remote team KB unavailable" },
+  "远端团队知识库需要 L1（管理员）凭据——配置页填写 Controller 管理员 token 后重新进入知识库即可加载。L2 用户没有该 token，此视图不可用（向管理员申请 L1 凭据）。": {
+    en: "The remote team KB requires L1 (admin) credentials — fill in the Controller admin token on the Settings page, then re-enter the KB to load it. L2 users do not have that token, so this view is unavailable (request L1 credentials from an admin).",
+  },
+
   // ── beta9.288：知识库切统一 service Knowledge API（按 scope，只读）──
   "统一 Knowledge API · 按 scope，只读": {
     en: "Unified Knowledge API · scoped, read-only",
@@ -134,9 +140,31 @@ export const kbDict: Record<string, { en: string }> = {
   },
   "使用方": { en: "Used by" },
   "项目进展与任务拓扑": { en: "Project progress & task topology" },
+
+  // ── 远端团队知识库 / 群名搜索 / 通知跳转 / 首页快捷）──
+  "远端团队知识库": { en: "Remote team KB" },
+  "本机宿主 Agent": { en: "Local host agent" },
   // ── 群名搜索 / 通知跳转 / 首页快捷）──
   "重新检测": { en: "Re-detect" },
+
+  "远端未找到 Worker 容器（Controller 未接入？）": { en: "No worker containers found (Controller not connected?)" },
+  "团队 Agent": { en: "Team agents" },
+  "聚合团队": { en: "Aggregate team" },
+  "远端 · Controller Docker API 直读容器工作区（只读）": { en: "Remote · read-only via Controller Docker API" },
+  "选择 Agent": { en: "Select agent" },
+  "评审": { en: "Critic" },
+  "容器": { en: "Container" },
+  "知识文件": { en: "Knowledge files" },
+  "最近更新": { en: "Last updated" },
   "工作区": { en: "Workspace" },
+
+  "该 Agent 暂无知识文件（工作区可能未初始化）": { en: "No knowledge files for this agent (workspace not initialized?)" },
+  // 知识库四分类（对齐 QwenPaw 文件管理）
+  "档案（工作区核心文件）": { en: "Profile (core workspace files)" },
+  "日记 · {d}": { en: "Diary · {d}" },
+  "知识库 · {s}": { en: "Knowledge base · {s}" },
+  "文件（工作区其他）": { en: "Files (other workspace)" },
+  "顶层": { en: "top-level" },
   "未找到该房间（可能尚未加入）——可先在聊天 tab 列表手动打开": { en: "Room not found (not joined yet?) — open it manually from the chat tab list" },
   // 房间重命名 + 权限诊断
   "重命名房间": { en: "Rename room" },
@@ -237,6 +265,8 @@ export const kbDict: Record<string, { en: string }> = {
   "N 节点 · M 边": { en: "N nodes · M edges" },
   "记忆文件": { en: "Memory files" },
   "其他": { en: "Other" },
+
+  "点击左侧文件查看内容": { en: "Click a file on the left to preview" },
   "该节点为虚拟根节点，不可打开": { en: "This is a virtual root node and cannot be opened" },
   "重建": { en: "Rebuild" },
   "暂无图谱数据": { en: "No graph data" },
@@ -245,7 +275,13 @@ export const kbDict: Record<string, { en: string }> = {
   "连通性测试": { en: "Connectivity test" },
   "连通性测试失败": { en: "Connectivity test failed" },
   "生效中": { en: "active" },
+
   // ── ──
+  "当前 Agent 图谱": { en: "Current agent graph" },
+  "团队聚合图谱": { en: "Team merged graph" },
+  "搜索团队知识（跨 Worker）…": { en: "Search team knowledge (cross-worker)…" },
+  "团队知识搜索": { en: "Team knowledge search" },
+  "（匹配 {count} 条）": { en: "({count} matches)" },
   "收藏到顶部": { en: "Pin to top" },
   "取消收藏": { en: "Unpin" },
   "Controller L2 授权范围": { en: "Controller L2 (authorized scope)" },

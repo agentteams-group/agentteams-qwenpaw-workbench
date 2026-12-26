@@ -71,6 +71,7 @@ import {
   type HitlTimelineEvent,
 } from "../lib/runtimeHitl";
 import { secureReceipts } from "../lib/secureInput";
+import type { DraftAttachment } from "./RoomChatDraftAttachments";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -501,17 +502,6 @@ export function useRoomChatCore(props: RoomChatProps) {
         return true;
       }),
     [messages, hideTools, secureInputReceipts],
-  );
-
-  // worker 判定（§4.2 worker-run 内联门控）：成员名表 ∪ 会话状态表 ∪
-  // runtime 表 ∪ 房间 worker 集合——四表并集，任一表命中即 worker。
-  const isWorkerMxid = React.useCallback(
-    (mxid: string) =>
-      (memberWorkerNames && mxid in memberWorkerNames) ||
-      (workerSessionByMxid && mxid in workerSessionByMxid) ||
-      (workerRuntimeByMxid && mxid in workerRuntimeByMxid) ||
-      (workerMxids ? workerMxids.has(mxid) : false),
-    [memberWorkerNames, workerSessionByMxid, workerRuntimeByMxid, workerMxids],
   );
 
   // worker 判定（§4.2 worker-run 内联门控）：成员名表 ∪ 会话状态表 ∪

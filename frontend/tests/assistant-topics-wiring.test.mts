@@ -143,8 +143,8 @@ test("WorkbenchPage 装配：人类身份门控 + scope 识别 + 入口/抽屉�
   assert.match(page, /assistantLabel=\{assistantTopicsLabel\}/);
   // 离开 chat tab 关闭抽屉（不跨 tab 悬浮）。
   assert.match(page, /if \(tab !== "chat"\) assistantTopics\.store\.closeDrawer\(\)/);
-  // 不改既有房间列表/归档任务房/邀请入口。
-  const overview = read("src/components/TeamOverview.tsx");
+  // 不改既有房间列表/归档任务房/邀请入口（TeamOverview 已退役，现归 TeamRoomsPanel）。
+  const overview = read("src/components/TeamRoomsPanel.tsx");
   assert.match(overview, /<ArchivedTaskRoomsDialog/);
   assert.match(overview, /tr\("已归档任务房"\)/);
 });
@@ -152,7 +152,11 @@ test("WorkbenchPage 装配：人类身份门控 + scope 识别 + 入口/抽屉�
 test("api.ts barrel + i18n 域 + vitest 门包含新 UI 测试", () => {
   assert.match(read("src/api.ts"), /export \* from "\.\/api\/domains\/assistantTopics";/);
   const i18n = read("src/i18n.ts");
-  assert.match(i18n, /import \{ assistantTopicsDict \} from "\.\/i18n\/domains\/assistantTopics"/);
+  // node 直跑需要显式 .ts 扩展名；构建期 import 可省略，两者都接受。
+  assert.match(
+    i18n,
+    /import \{ assistantTopicsDict \} from "\.\/i18n\/domains\/assistantTopics(?:\.ts)?"/,
+  );
   assert.match(i18n, /\.\.\.assistantTopicsDict,/);
   const dict = read("src/i18n/domains/assistantTopics.ts");
   for (const key of [

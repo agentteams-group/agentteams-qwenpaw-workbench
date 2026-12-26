@@ -34,7 +34,6 @@ import {
 } from "../api";
 import { useThemeColors } from "../theme";
 import { useT } from "../i18n";
-import { workerDisplayName } from "../lib/workerDisplayName";
 import { useTabActive } from "../tabActivity";
 import { usePoller } from "../usePoller";
 import { useWbViewport } from "../WbViewportContext";
@@ -123,6 +122,8 @@ function HomePage(props: HomePageProps) {
     workerTree,
     managers,
     teams,
+    accessibleTeams,
+    isL1 = false,
     onOpenRoom,
     onGotoTab,
     onWorkflowOverview,
@@ -142,7 +143,9 @@ function HomePage(props: HomePageProps) {
   // 新建任务向导（P0-B item3：三步 项目/房间选择→描述→确认；
   // 新群↔项目 room_id 强关联，见 lib/newTaskWizard.ts）。
   const [newTaskOpen, setNewTaskOpen] = React.useState(false);
-  const [newTaskSel, setNewTaskSel] = React.useState<string>("");
+  // 本机助手弹窗（旧 HomePage 能力；main 的 TeamAssistantModal 由快捷卡
+  // 「问本机助手」打开）。
+  const [assistantOpen, setAssistantOpen] = React.useState(false);
   // 候选 + 所属团队 Team Admin 状态（纯逻辑见 HomePageShared；
   // teams 用于标「未设置 Team Admin」——Leader 仅接受团队管理员私聊）。
   const newTaskTargets = React.useMemo(
@@ -349,12 +352,14 @@ function HomePage(props: HomePageProps) {
   const sgCadenceRef = React.useRef(SG_FAST_MS);
   const sgStableRef = React.useRef(0);
   const sgRanksRef = React.useRef<SglangRank[] | null>(null);
-  const pullSglang = React.useCallback(async (): Promise<boolean> => {
-    // 关闭后在飞请求不写状态（原 cancelled flag 语义）。
-    if (!sglangEnabledRef.current || !sglangAliveRef.current) return true;
+  const pullSglang = React.useCallback(async () => {
+    // 关闭/停车后在飞请求不写状态（原 cancelled flag 语义）；已停车（404
+    // 缺端点 / 连续 3 次失败）等待配置翻转或 home 重新激活（见上方
+    // homeActivePrevRef 重武装 effect）再探，避免对缺失模块白轮询。
+    if (!sglangEnabledRef.current || !sglangAliveRef.current || sgStoppedRef.current) return;
     try {
       const d = await fetchSglangLoads();
-      if (!sglangAliveRef.current) return true;
+      if (!sglangAliveRef.current) return;
       const ranks = d.ranks || [];
       // 成功即清零失败计数——阈值语义是「连续失败」，不是累计。
       sgFailRef.current = 0;
@@ -374,8 +379,19 @@ function HomePage(props: HomePageProps) {
         if (sgStableRef.current >= 2) sgCadenceRef.current = SG_SLOW_MS;
       }
       return true;
-    } catch {
-      /* 404/网络失败 → 保持未加载；返回 false 交给 usePoller 退避。 */
+    } catch (e) {
+      // 关闭/卸载后的迟到失败不写状态（与成功分支同款门）。
+      if (!sglangEnabledRef.current || !sglangAliveRef.current) return;
+      // 404 = the optional module is not deployed behind this gateway: stop
+      // polling. Other failures retry（usePoller 共享退避）, but three in a
+      // row also park polling（旧分支能力，与 usePoller 退避并存）。
+      sgFailRef.current += 1;
+      const msg = e instanceof Error ? e.message : "";
+      if (msg.includes("HTTP 404") || sgFailRef.current >= 3) {
+        sgStoppedRef.current = true;
+        setSglangStopped(true);
+      }
+      // 404/网络失败 → 保持未加载；返回 false 交给 usePoller 退避。
       return false;
     }
   }, []);

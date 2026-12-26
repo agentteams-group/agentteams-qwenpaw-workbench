@@ -599,6 +599,7 @@ from .routers import (  # noqa: E402
     live_api,
     matrix_api,
     node_version_api,
+    projects_api,
     room_usage_api,
     status_api,
     storage_api,

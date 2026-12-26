@@ -559,6 +559,8 @@ export function useWorkbenchEvents(ctx: WorkbenchPageEventsCtx) {
                     msgtype?: string;
                     relates_to?: unknown;
                     formatted?: string | null;
+                    /** Matrix 工具审批请求/终态回执（content['org.agentteams.approval']）。 */
+                    approval?: unknown;
                     /** 带自定义 marker（提醒卡/相册/工作流/产物/协调投影等）：
                      * 最小载荷不含 marker，直合会丢 payload → 回拉全量解析。 */
                     custom?: boolean;

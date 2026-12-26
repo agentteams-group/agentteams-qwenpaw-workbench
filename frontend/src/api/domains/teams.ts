@@ -502,3 +502,10 @@ export function fetchRoomInfo(
     { tags: ["rooms"], force, dedup: !force },
   );
 }
+
+// ── 房间消息时间线（DSH 会话视图用；实现复用 chat 域）──────────────────
+// 旧分支在 teams 域直接实现；HEAD 的 chat.fetchRoomMessages 已统一为分页/
+// 编辑聚合/两代契约的规范实现。保留旧导出名（WorkerMatrixChatsModal 等
+// 消费方仍从 teams 域导入），实现直接复用 chat，不重复请求逻辑。
+export { fetchRoomMessages } from "./chat";
+export type { RoomMessage as RoomTimelineMessage } from "./chat";

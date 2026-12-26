@@ -421,6 +421,9 @@ interface GatewayProbeResult {
   latencyMs: number;
   consumer: string;
   kind: "model" | "mcp";
+  /** 旧分支 harness 健康契约（unify health contracts）：探针 202 队列响应
+   * 可携带 status（如 pending）；保留供旧消费方/契约兼容。 */
+  status?: string;
   /** PR #1721 Harness 健康/模型探测队列响应：202 → {status:"pending", queued:true,
    * request_id, expires_at}；随后轮询 GET /workers|managers/{name}/health。 */
   queued?: boolean;
@@ -917,34 +920,3 @@ export async function fetchWorkerHealth(
     return null;
   }
 }
-
-export const probeWorkerHealth = (name: string) =>
-  controllerRequest(
-    "POST",
-    `/workers/${encodeURIComponent(name)}/health/probe`,
-    {},
-  ) as Promise<GatewayProbeResult>;
-
-export async function fetchManagerHealth(
-  name: string,
-): Promise<WorkerHealthReport | null> {
-  try {
-    const r = (await controllerRequest(
-      "GET",
-      `managers/${encodeURIComponent(name)}/health`,
-    )) as unknown;
-    if (r && typeof r === "object" && "status" in (r as object)) {
-      return r as WorkerHealthReport;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-export const probeManagerHealth = (name: string) =>
-  controllerRequest(
-    "POST",
-    `/managers/${encodeURIComponent(name)}/health/probe`,
-    {},
-  ) as Promise<GatewayProbeResult>;

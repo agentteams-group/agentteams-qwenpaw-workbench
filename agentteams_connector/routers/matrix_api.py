@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import urllib.parse
 
 from typing import Any, Dict, List
@@ -29,6 +30,62 @@ from ..router import (
     invalidate_data_caches,
     logger,
 )
+
+
+async def _registered_leader_dm_room(cfg: Dict[str, Any], target_mxid: str) -> str:
+    """Controller-registered Leader DM room for *target_mxid* (or "").
+
+    Queries GET /api/v1/teams on the controller and matches the target
+    localpart against each team leaderName. The registered
+    leaderDMRoomID is the authoritative intake room: task registration
+    from an ad-hoc DM room fails on the controller side (403 "task
+    source or Leader route unavailable"), so reusing the registered
+    room is the only DM surface where task dispatch works. Any lookup
+    failure returns "" and the caller degrades to the legacy
+    create_dm path.
+    """
+    localpart = (target_mxid or "").lstrip("@").split(":", 1)[0] or ""
+    if not localpart:
+        return ""
+    try:
+        matrix_cfg = cfg.get("matrix") or {}
+        ctl_token = _token_or_none(cfg) or ""
+        headers: Dict[str, str] = {}
+        if ctl_token:
+            headers["Authorization"] = f"Bearer {ctl_token}"
+        elif (matrix_cfg.get("access_token") or "").strip():
+            headers["Authorization"] = f"Bearer {matrix_cfg.get('access_token')}"
+        base_urls = _ordered_addresses(cfg, "controller")
+        if not base_urls:
+            return ""
+        for base in base_urls:
+            url = f"{base.rstrip('/')}/api/v1/teams"
+            try:
+                async with GatedAsyncClient(timeout=15.0, verify=False) as client:
+                    resp = await client.get(
+                        url,
+                        headers=_headers_for(cfg, "controller", base, headers),
+                    )
+            except Exception:  # noqa: BLE001 - try the next address
+                continue
+            if resp.status_code != 200:
+                continue
+            try:
+                payload = resp.json() or {}
+            except Exception:  # noqa: BLE001
+                continue
+            teams = payload.get("teams") if isinstance(payload, dict) else None
+            if not isinstance(teams, list):
+                continue
+            for t in teams:
+                if not isinstance(t, dict):
+                    continue
+                if str(t.get("leaderName") or "") == localpart:
+                    return str(t.get("leaderDMRoomID") or "")
+            return ""
+    except Exception:  # noqa: BLE001 - degrade to legacy create_dm path
+        return ""
+    return ""
 
 
 class MatrixAvatarRequest(BaseModel):

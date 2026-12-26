@@ -16,6 +16,7 @@
  * - 宿主 shim（window.QwenPaw.host）由各测试文件自行按需在模块顶层/
  *   beforeAll 前设置；
  * - 资源 import（.svg/.webp）按 dataurl 内联（与 Vite `?inline` 语义一致）；
+ *   `.md?raw`（如 WorkbenchPage 嵌入 CHANGELOG）按 text loader 返回原文；
  * - import.meta.url 统一指向测试源文件（而不是 os.tmpdir 下的 bundle），
  *   使 dirname(fileURLToPath(import.meta.url)) 仍能定位 tests/ 与 src/；
  * - 默认 CJS 打包（react-dom/server 等 CJS 依赖可直接 require 内置模块）；
@@ -80,6 +81,11 @@ const DEFAULT_FILES = [
   "tests/chat-run-blocks.vitest.test.ts",
   "tests/chat-think-fold.vitest.test.ts",
   "tests/chat-thread-panel.vitest.test.ts",
+  // beta9 线默认门保留项（rebase 到 beta2 时旧分支的这 3 项曾被 -X ours 丢掉，
+  // 这里与 beta2 的 29 项取并集，恢复旧分支默认门覆盖）。
+  "tests/chat-progress-edit.vitest.test.ts",
+  "tests/worker-activity.vitest.test.ts",
+  "tests/task-handoff-retry.vitest.test.ts",
   // beta2 dashboard #434/#436：房间用量面板 + 头像预设画廊静态渲染。
   "tests/dash1-ui.vitest.test.ts",
   // beta2 消息格式切片：#423 附件 caption/报告、#432 image_album、
@@ -137,7 +143,13 @@ const DEFAULT_FILES = [
 const files = process.argv.slice(2).length > 0 ? process.argv.slice(2) : DEFAULT_FILES;
 const tmp = mkdtempSync(path.join(os.tmpdir(), "vitest-gate-"));
 
-const ASSET_LOADERS = { ".svg": "dataurl", ".webp": "dataurl" };
+// 资产 loader：
+// - .svg/.webp 按 dataurl 内联（与 Vite `?inline` 语义一致）；
+// - .md 按 text 返回原文（`?raw` 导入，2026-11-28 门缺口：chat-room-isolation
+//   + mf-workbench esbuild 打包失败 = No loader configured；单元测试只断言
+//   逻辑面，资产内容无需二进制保真）。esbuild 会忽略 query 后缀按扩展名选
+//   loader，因此 `CHANGELOG.md?raw` 命中这里。
+const ASSET_LOADERS = { ".md": "text", ".svg": "dataurl", ".webp": "dataurl" };
 // ESM 回退产物里 CJS 依赖（react-dom/server 等）仍会 require 内置模块
 // （如 "stream"）：createRequire 指向 bundle 自身即可，同时补齐 __dirname。
 const ESM_BANNER = [

@@ -314,9 +314,12 @@ def test_attention_uses_entry_derived_controller(monkeypatch, tmp_path):
     monkeypatch.setattr(router_mod, "_token_or_none", lambda cfg: "tok")
     out = asyncio.run(att_api._fetch_all(False))
     assert out["deployed"] is True
-    # 本测试核心 = attention URL 使用 entry_url 派生的 controller。
-    assert calls and calls[0] == ENTRY + "/api/v1/projects", calls
-    assert calls[1].startswith(ENTRY + "/api/v1/projects/p1/attention")
+    # 双域聚合拨号面 = Pass1 任务列表 + Pass2 项目列表 + 逐项目 attention
+    #（本测试核心 = attention URL 使用 entry_url 派生的 controller）。
+    assert calls and calls[0].startswith(ENTRY + "/api/v1/tasks"), calls
+    assert "limit=200" in calls[0], calls
+    assert calls[1] == ENTRY + "/api/v1/projects", calls
+    assert calls[2].startswith(ENTRY + "/api/v1/projects/p1/attention")
 
 
 def test_put_username_change_requires_new_password(client, monkeypatch):

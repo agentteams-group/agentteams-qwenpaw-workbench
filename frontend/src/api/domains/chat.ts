@@ -16,7 +16,6 @@ import {
 import { FILE_REFS_CONTENT_KEY, parseFileRefs } from "../../lib/file-refs";
 import { hitlAuditForLegacyAnswer } from "../../lib/hitlAudit";
 import { recordHitlAudit } from "./audit";
-import { isAgentInternalProjection } from "../../lib/coordinationProjection";
 import type { FileRef } from "../../lib/file-refs";
 import {
   parseAgentExecution,
@@ -42,11 +41,6 @@ import {
   parseImageAlbum,
   type ImageAlbumItem,
 } from "../../lib/mediaGallery";
-import {
-  ASSISTANT_REMINDER_KEY,
-  parseAssistantReminder,
-  type AssistantReminderMarker,
-} from "../../lib/assistantReminder";
 import { isInternalCoordinationContent } from "../../lib/chatNoise";
 import { fetchOriginal } from "../../lib/mediaClient";
 import { attentionSubmissionIdFromContent } from "../../pending/parse";
@@ -134,8 +128,6 @@ export interface RoomMessage {
   progressOnly?: boolean;
   /** Matrix 工具审批请求/终态回执（content['org.agentteams.approval']）。 */
   runtimeApproval?: RuntimeApproval;
-  /** 助理提醒（content['org.agentteams.assistant_reminder']）：正文选项作为回复。 */
-  assistantReminder?: AssistantReminderMarker;
   /** 自己或他人的结构化答复（content['com.agentteams.answer']）。 */
   answerContent?: ConfirmationAnswerField;
   /** 富文本正文（content.formatted，仅 format === "org.matrix.custom.html"

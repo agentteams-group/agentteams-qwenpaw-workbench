@@ -3,7 +3,7 @@ import type * as ReactNS from "react";
 const host = window.QwenPaw.host;
 const React: typeof ReactNS = host.React;
 
-import type { TopologyPopoverPlacement } from "./topologyPopover";
+import type { TopologyPopoverPlacement } from "./topologyPopoverPlacement";
 
 const STYLE =
   "@keyframes topo-pop-in { from { opacity: 0; transform: scale(0.86); } to { opacity: 1; transform: scale(1); } }" +

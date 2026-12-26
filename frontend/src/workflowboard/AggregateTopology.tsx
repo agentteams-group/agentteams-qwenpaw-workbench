@@ -20,7 +20,7 @@ import { useGraphViewport } from "./useGraphViewport";
 import { useTopologySelection } from "./useTopologySelection";
 import { useTopoWheelMode } from "./useTopoWheelMode";
 import { buildRoundedPath, type TopoPathPoint } from "./topologyPath";
-import { placeTopologyPopover } from "./topologyPopover";
+import { placeTopologyPopover } from "./topologyPopoverPlacement";
 import { routeTopoEdge, type RouteNode } from "./topologyRouting";
 import { planAggVerticalRoutes, type AggRouteBox } from "./aggregateVerticalRouting";
 import { TopologyFlow, TOPOLOGY_FLOW_STYLE } from "./TopologyFlow";

@@ -234,16 +234,9 @@ export const workerDict: Record<string, { en: string }> = {
   "模型检查已入队（request {id}），等待 Worker 镜像回报…": {
     en: "Model check queued (request {id}); waiting for the Worker image to report…",
   },
-  "请求窗口至 {t}（harness 轮询周期 ≤30s）": {
-    en: "Request window until {t} (harness poll cycle ≤30s)",
-  },
-  "请求窗口已到期，Worker 镜像未回报健康报告（request {id}）": {
-    en: "The request window expired without a harness health report (request {id})",
-  },
   "该镜像可能早于 harness 健康契约（上游 PR #1721）——Controller 不会回退为直接拨号模型": {
     en: "The Worker image may predate the harness health contract (upstream PR #1721) — the Controller does not fall back to direct model calls",
   },
-  "原因：{r}": { en: "Reason: {r}" },
   // ── 模型连通性（Manager，1.2.8 #1650）+ 自主检查（OpenClaw LLM 心跳，1.2.8 #252）──
   "模型连通性": { en: "Model Connectivity" },
   "探测 = 以 Manager 已保存的模型/身份向网关发一次最小请求（服务端 20s 超时，不改任何配置）。探测失败/恢复由 Controller 在 Matrix 房间通告，本面板不另显。": {
@@ -760,6 +753,10 @@ export const workerDict: Record<string, { en: string }> = {
   },
   "预加载仅支持 QwenPaw 运行时的 Worker（当前：{rt}）": {
     en: "Preload only supports QwenPaw workers (current: {rt})",
+  },
+
+  "知识文件视图仅支持 QwenPaw 运行时的 Agent（当前：{rt}）": {
+    en: "The knowledge file view only supports QwenPaw agents (current: {rt})",
   },
   "Decode 窗口采样：上游 30s 无 decode 报 0。0 不代表空闲——看下方 KV 绿点（最近一次轮询 KV 有变化 = 推理在跑）": {
     en: "Decode-window sampling: upstream reports 0 after 30s without decode. 0 does not mean idle — see the KV dot below (KV changed on last poll = inference running)",

@@ -44,6 +44,8 @@ import {
   detectMultiSelect,
   roomMessageShadowIds,
 } from "./pending/parse";
+import { LEGACY_APPROVAL_ID_PREFIX } from "./pending/approvalIds";
+import { legacyApprovalPendingItem } from "./pending/legacyApproval";
 import type { PendingItem } from "./pending/types";
 import { taskAssignees } from "./workerActivity";
 import {
@@ -60,6 +62,13 @@ import {
   readCachedControllerAuth,
 } from "./lib/controllerAuthCache";
 import { ADMIN_RETRY_DELAYS, retryDelayFor } from "./lib/retryBackoff";
+import {
+  mergeControllerCapabilityProbe,
+  shouldProbeControllerCapabilities,
+  UNKNOWN_CONTROLLER_CAPABILITIES,
+  controllerCapabilityCacheKey,
+  type ControllerCapabilities,
+} from "./lib/controllerCapabilities";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -122,7 +131,7 @@ export interface WorkbenchPageDataCtx {
 }
 
 export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
-  const { activeRoom, config, setConfig, configRef, configLoadState, setConfigLoadState, setAuthStatus, setMatrixNoneDismissed, setRooms, setRoomsLoading, setInvites, setMutedRooms, setActiveRoom, initialUi, refreshMessages, setWorkerTree, setTreeSource, setSpawnLoading, manageActiveRef, tab, messages, setWorkflowEvents, setWorkflowLoading, setWorkflowSource, setWorkflowFailReason, setWorkflowFailDetail, setAdminData, setAdminLoading, setAdminFailCount, setSelectedRunId, setTabState, writeUiState, tr } = ctx;
+  const { activeRoom, config, setConfig, configRef, configLoadState, setConfigLoadState, setAuthStatus, setMatrixNoneDismissed, setRooms, setRoomsLoading, setInvites, setMutedRooms, setActiveRoom, initialUi, refreshMessages, presetDisplayedRoom, setWorkerTree, setTreeSource, setSpawnLoading, manageActiveRef, tab, messages, setWorkflowEvents, setWorkflowLoading, setWorkflowSource, setWorkflowFailReason, setWorkflowFailDetail, setAdminData, setAdminLoading, setAdminFailCount, setSelectedRunId, setTabState, writeUiState, tr } = ctx;
 
   // P0 人工介入闭环：attention / workflow 两个取数面同步喂 pending store
   // （顶栏 banner / 通知中心「待处理」/ 系统通知统一口径）。actions 走
@@ -352,7 +361,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // 30s tick 重叠双拉）；树首帧不再被 spawn 拖累。
   // /spawns 端点在新内核（task/v1）不存在：首页每项目一拉 = 15 个 404 噪声。
   // 用户指令 11-24：暂时隐藏、功能不触发，端点语义查清后再恢复。
-  const SPAWNS_ENABLED = false;
+  // 现由 manageActiveRef 门控（仅管理页激活时拉取，见 loadSpawns）。
   const spawnsInFlightRef = React.useRef(false);
   const loadSpawns = React.useCallback(async () => {
     // spawns 只服务管理页（团队子会话徽标，TeamSection countSpawnNodes）：
@@ -736,6 +745,50 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
         });
       }
       store.upsertMany(live);
+      // HITL 待确认 → 执行人回填（ATHP-ACTIVITY C6 数据源）：controller
+      // attention 行没有 worker 字段（LIVE 实测）——「谁在等人回答」=
+      // 该 attention 项 task_id 对应服务域任务行的执行人（assignee_id /
+      // metadata_json.assigned_to）。按项目一次性取数（既有端点
+      // GET /api/v1/tasks?project_uid=P、30s 缓存；仅 sender 缺失时触发，
+      // 常规无待办项目零请求；每轮 ≤3 项目防突发）；取数失败保 sender
+      // 缺失（灯不亮、卡片照常显示问句）——诚实降级，不阻主路径。
+      // fire-and-forget：回填晚于本轮 upsert 落地，靠 store.upsert 按 id
+      // 更新（保留最初 createdAt，列表排序稳定）。
+      const senderMissing = live.filter(
+        (p) => !p.sender && p.projectId && p.taskId,
+      );
+      if (senderMissing.length > 0) {
+        void (async () => {
+          const projects = [
+            ...new Set(senderMissing.map((p) => p.projectId as string)),
+          ].slice(0, 3);
+          const rowsByProject = new Map<
+            string,
+            Promise<Map<string, string>>
+          >();
+          for (const pid of projects) {
+            rowsByProject.set(
+              pid,
+              fetchProjectServiceTasks(pid)
+                .then((rows) => taskAssignees(rows))
+                .catch(() => new Map<string, string>()),
+            );
+          }
+          let changed = false;
+          for (const p of senderMissing) {
+            const rowsPromise = rowsByProject.get(p.projectId as string);
+            if (!rowsPromise) continue;
+            const rows = await rowsPromise;
+            const assignee = rows.get(p.taskId as string);
+            if (assignee) {
+              p.sender = assignee;
+              changed = true;
+            }
+          }
+          if (changed) store.upsertMany(senderMissing);
+        })();
+      }
+      if (partial) return;
       // room_message 影子去重（同一任务请求已由 attention 项承载——无论
       // kind；防文案变化造成 room 项误判为 intervention 并与 API approval
       // 双计）。
@@ -809,8 +862,13 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // 不带、不更新标记）。
   const refreshAdmin = React.useCallback(
     async (silent = false, strong = false): Promise<boolean> => {
-      // 非 admin（L2/L3）不取管理数据 = 本轮成功（不参与轮询失败退避）。
-      if (!isAdmin) return true;
+      // L2 只读会话（matrix_scoped）与 L1 admin 都取管理数据——L2 走
+      // fetchL2AdminData（controller 按 accessibleTeams 授权，只回自己可见的
+      // teams/workers）。非 admin 且非 L2（L3/无凭证）不取 = 本轮成功
+      // （不参与轮询失败退避）。
+      const isL2Scoped =
+        !isAdmin && hasControllerAuth && controllerAuth?.state === "matrix_scoped";
+      if (!isAdmin && !isL2Scoped) return true;
       if (!silent) {
         setAdminLoading(true);
         // 手动刷新：清待执行的自动重试并重新计次（本次失败会重新排程）。
@@ -827,6 +885,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
         const pre = adminPrefetchRef.current;
         const usePre =
           !strong &&
+          !isL2Scoped &&
           !!pre &&
           pre.scope === adminWarmKeyRef.current &&
           Date.now() - pre.at <= 5000;
@@ -843,9 +902,11 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
           // - background（silent=true：切 tab/30s 轮询）：走 cachedFetch
           //   30s TTL+SWR——TTL 内零请求，过期先回旧值再条件复验
           //   （If-None-Match/304），不再每轮 5 路无差别强拉。
-          data = await fetchAdminData(
-            strong ? { strong: true } : silent ? undefined : { fresh: true },
-          );
+          data = isL2Scoped
+            ? await fetchL2AdminData()
+            : await fetchAdminData(
+                strong ? { strong: true } : silent ? undefined : { fresh: true },
+              );
         }
         if (adminRetryTimerRef.current !== null) {
           clearTimeout(adminRetryTimerRef.current);
@@ -931,8 +992,9 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
   // 预取（并行化串行链）：config ready 且有身份（Matrix 登录或显式 token）
   // 时提前 warm admin 四端点，与鉴权探测并行；鉴权到达后 refreshAdmin 直接
   // 复用（见 refreshAdmin 的 pre 分支；在飞去重兜底并发重复）。
-  // L2 也会 warm，但结果只放 adminPrefetchRef / 请求缓存，**不会**在非 L1 时
-  // 写进 adminData（refreshAdmin 首行 if (!isAdmin) return）。
+  // L2 也会 warm，但结果只放 adminPrefetchRef / 请求缓存；L2 的正式取数走
+  // fetchL2AdminData（refreshAdmin 的 isL2Scoped 分支），不会把 L1 全量
+  // 预取结果当作 L2 管理数据写入。
   React.useEffect(() => {
     if (configLoadState !== "ready" || !hasAdminWarmIdentity) return;
     // 预热门（审计 F6）：只在「当前已确认 L1」或「上次能力快照为 L1」时
@@ -1026,6 +1088,7 @@ export function useWorkbenchData(ctx: WorkbenchPageDataCtx) {
     hasControllerAuth,
     isAdmin,
     authReady,
+    controllerCapabilities,
     refreshAdmin,
     attention,
     refreshAttention,

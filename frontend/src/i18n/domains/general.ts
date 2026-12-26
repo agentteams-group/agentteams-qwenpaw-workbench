@@ -92,6 +92,5 @@ export const generalDict: Record<string, { en: string }> = {
   },
   "项目分组同步失败": { en: "Project group sync failed" },
   "本地修改尚未同步": { en: "Local changes are not synced" },
-  "重试同步": { en: "Retry sync" },
   "载入服务端版本": { en: "Load server version" },
 };

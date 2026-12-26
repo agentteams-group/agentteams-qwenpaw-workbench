@@ -536,6 +536,8 @@ export interface ThinkingNoticeLike {
   type?: string;
   /** 任务产物通知（org.agentteams.task_artifact）：绝不吸收进过程条。 */
   taskArtifact?: unknown;
+  /** progress-only 帧（旧 53ee90d7）：只更新过程状态，不生成正文气泡。 */
+  progressOnly?: boolean;
 }
 
 /**

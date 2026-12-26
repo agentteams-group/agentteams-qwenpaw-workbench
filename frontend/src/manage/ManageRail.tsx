@@ -84,7 +84,8 @@ export default function ManageRail({
   section,
   onSelect,
   collapsed = false,
-  admin = false,
+  isAdmin = true,
+  capabilities,
 }: {
   section: ManageSection;
   onSelect: (s: ManageSection) => void;
@@ -94,23 +95,22 @@ export default function ManageRail({
   /** 四栏收起态（16.30）：icon-only，按钮居中（56px 栏），
    * title/aria-label 承载标签；非收起态行为完全不变。 */
   collapsed?: boolean;
-  /** L1 管理员（Controller admin / Matrix L1）。false = L2/L3：隐藏 L1 专属域
-   * （CRD 管理 / 人员管理 / 集群管理/日志），不展示「需要管理员」提示。 */
-  admin?: boolean;
+  /** Controller 能力探测结果（旧 Controller 隐藏知识库 / 外部 Agent 新域）。 */
+  capabilities?: ControllerCapabilities;
 }) {
   const t = useThemeColors();
   const tr = useT();
-  const items = RAIL_ITEMS.filter(
-    (item) =>
-      admin ||
-      (item.key !== "crd" && item.key !== "people" && item.key !== "cluster"),
-  );
   return (
     <nav
       aria-label={tr("管理导航")}
       style={{ display: "flex", flexDirection: "column", gap: 4, width: "100%" }}
     >
-      {items.map(({ key, label, Icon }) => {
+      {RAIL_ITEMS.filter(
+        (item) =>
+          (!item.adminOnly || isAdmin) &&
+          !isManageSectionHiddenByCapabilities(item.key, capabilities),
+      ).map(
+        ({ key, label, Icon }) => {
         const active = section === key;
         return (
           <button

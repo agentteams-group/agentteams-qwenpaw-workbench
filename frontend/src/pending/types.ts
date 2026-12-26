@@ -30,6 +30,13 @@ export interface PendingItem {
   multiSelect?: boolean;
   expiresAt?: number;
   sender?: string;
+  /** 运行时工具审批名称（仅 runtime approval；不保存 parameters）。 */
+  toolName?: string;
+  /** 运行时风险等级（CRITICAL/HIGH/MEDIUM/LOW/INFO）。 */
+  severity?: string;
+  /** 运行时请求/上下文绑定，用于终态回执精确去重。 */
+  requestId?: string;
+  contextId?: string;
   /** 任务交付人工审批绑定的提交（存在时只能走任务房审批卡）。 */
   submissionId?: string;
   createdAt: number;

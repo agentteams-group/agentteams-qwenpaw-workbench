@@ -75,15 +75,16 @@ import {
   isStateConsistent,
   phaseMeta,
 } from "../components/WorkerManageShared";
-import { RuntimeNotice } from "../runtimeGuard";
+import { RuntimeNotice, isQwenpawOnlyDisabled } from "../runtimeGuard";
 import { BulbIcon, EditIcon, MessageIcon, PlayIcon } from "../components/icons";
 import { SessionDot } from "../components/WorkerSessionDot";
 import { WbTooltip } from "../components/WbTooltip";
 import type { WorkerSessionState } from "../workerSessionState";
 import { resourceControlDeniedHint } from "../lib/resourceControl";
 import { tracingUrl } from "../lib/tracingUrl";
-import ModelEditModal from "./ModelEditModal";
+import ModelEditModal, { type ModelAdvancedSave } from "./ModelEditModal";
 import WorkerAvatarEditor from "./WorkerAvatarEditor";
+import { putMemberConfig } from "../api/domains/memberConfig";
 import CheckpointCard from "./CheckpointCard";
 import RuntimeHandoffCard from "./RuntimeHandoffCard";
 import WorkerChatsModal from "./WorkerChatsModal";
@@ -217,9 +218,6 @@ export default function WorkerDetailPane({
   const [ensureReadyUnsupported, setEnsureReadyUnsupported] = React.useState(false);
   // 会话弹窗（WorkerChatsModal）：关闭即卸载 WorkerChats。
   const [chatsOpen, setChatsOpen] = React.useState(false);
-  // Worker 头像：Controller 共享存储（A→B）为第一优先；未设置时回退 Matrix
-  // 成员头像。canManage（L1 或 L2 自有团队）才显示更换入口，与后端作用域校验一致。
-  const [avatarOpen, setAvatarOpen] = React.useState(false);
   const [conversationsOpen, setConversationsOpen] = React.useState(false);
   // Controller /chats 端点仅支持 QwenPaw worker（非 qwenpaw 运行时恒 400 =
   // 重试无意义）→ 入口禁用 + 不发起拨号（CheckpointCard gated 同款惯用法），
@@ -472,32 +470,6 @@ export default function WorkerDetailPane({
     },
     [worker.name, onRefreshAdmin, tr, externalManaged],
   );
-
-  // 重启（#1473）：POST /workers/{name}/restart（authz=wake）；停容器
-  // 失败 → 502（后端文本原样透出）；容器不存在 → 仍 Restarting
-  //（控制器 reconcile 拉起），UI 无需特殊分支。
-  const handleRestart = React.useCallback(() => {
-    antd.Modal.confirm({
-      title: tr("重启 Worker {name}？", { name: displayName }),
-      content: tr("停止并重新启动容器：运行中的进程重新读配置；进行中的任务会被中断。"),
-      okText: tr("重启"),
-      cancelText: tr("取消"),
-      onOk: async () => {
-        setActing("restart");
-        try {
-          await restartWorker(worker.name);
-          antd.message.success(tr("{name} 重启中", { name: displayName }));
-          // 重启 = Worker 运行态变更 → 失效缓存（同唤醒/休眠）。
-          invalidateTags(["teams", "admin"]);
-          void onRefreshAdmin?.();
-        } catch (e) {
-          antd.message.error(e instanceof Error ? e.message : tr("操作失败"));
-        } finally {
-          setActing(null);
-        }
-      },
-    });
-  }, [worker.name, onRefreshAdmin, tr]);
 
   // 拉起就绪：ensure-ready（任意失败回落 ready，旧控制器版本门）；
   // 双 404 = 老控制器两路由皆无 → 隐藏按钮（能力降级，不报错）。

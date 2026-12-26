@@ -1,7 +1,6 @@
 import type { ThemeColors } from "../theme";
 import { hitlAuditForRuntimeAnswer } from "../lib/hitlAudit";
 import { recordHitlAudit } from "../api/domains/audit";
-import { submitTaskReviewDecision } from "../api/domains/workflow";
 import { ShieldIcon } from "./icons";
 import { submitTaskReviewDecision } from "../api/domains/taskReview";
 import { taskActionError } from "../lib/taskActionError";
@@ -152,6 +151,11 @@ export function RuntimeApprovalCard({
           decision,
         });
         setSent(true);
+        if (roomId && sender) {
+          void recordHitlAudit(
+            hitlAuditForRuntimeAnswer(roomId, sender, approval, decision),
+          );
+        }
       } catch (e) {
         setError(reviewDecisionError(e, tr));
       } finally {
@@ -184,7 +188,14 @@ export function RuntimeApprovalCard({
           body: approval.tool_name || "",
         }),
       );
-      if (ok !== false) setSent(true);
+      if (ok !== false) {
+        setSent(true);
+        if (roomId) {
+          void recordHitlAudit(
+            hitlAuditForRuntimeAnswer(roomId, sender, approval, decision),
+          );
+        }
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

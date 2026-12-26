@@ -35,11 +35,20 @@ from ..router import (
 # through the plugin. Same intent as the Controller's qrcodeStatusTimeout.
 _LONG_POLL_TIMEOUT = httpx.Timeout(connect=5.0, read=45.0, write=10.0, pool=5.0)
 
+# coding-cli install/config writes can block on the controller side (fetches,
+# installs); allow the long read that the upstream slow-write path needs.
+_CLI_WRITE_TIMEOUT = httpx.Timeout(connect=5.0, read=180.0, write=10.0, pool=5.0)
+
 # 控制器条件写请求头：仅在变更类方法上透传（#429 共享文件 create-only PUT
 # 需 If-None-Match:*、带 SHA 校验的 DELETE 需 X-File-SHA256；人工在线编辑
 # 的 If-Match 乐观并发同走这里）。GET/HEAD 不转发——既有读缓存/条件读
 # 语义不在本次变更面内，避免无意改变所有控制器 GET 的缓存行为。
-_CONTROLLER_FORWARD_HEADERS = ("If-Match", "If-None-Match", "X-File-SHA256")
+_CONTROLLER_FORWARD_HEADERS = (
+    "If-Match",
+    "If-None-Match",
+    "Idempotency-Key",
+    "X-File-SHA256",
+)
 _CONTROLLER_MUTATING_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 
 # AgentTeams 1.3.1 的 `.agent-exports` 只是 workspaceAccess 的私有前缀，服务端
@@ -849,6 +858,15 @@ def build_approval_router(kb_shared: Dict[str, Any]) -> APIRouter:
                     status_code=403,
                     media_type="application/json",
                 )
+            # Workspace-files writes use the generic Controller catch-all (the
+            # plugin has no dedicated write BFF route). Pre-flight the same KB
+            # allowlist as the Controller so read-only files never round-trip
+            # only to fail there with 400 (mirrors the Dashboard BFF gate).
+            wf_error = workspace_files_policy.workspace_files_write_path_error(
+                request.method, full_path, request.url.query or ""
+            )
+            if wf_error:
+                raise HTTPException(status_code=400, detail=wf_error)
             headers = {}
             # 唯一凭据策略（controller_auth.controller_bearer）：Matrix L1 /
             # L2 scoped → Matrix token；否则显式 token > Matrix 兜底；非法显式

@@ -16,6 +16,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { workflowDict } from "../src/i18n/domains/workflow.ts";
 import { chatDict } from "../src/i18n/domains/chat.ts";
+import { manageDict } from "../src/i18n/domains/manage.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const E = React.createElement;
@@ -177,7 +178,7 @@ test("英文界面：review.status 映射与人工验收标签走真实字典（
     try {
       assert.match(
         textOf(render({ review: { accepted: true, status: "completed" } })),
-        /Review result: Accepted · Done/,
+        /Review result: Accepted · Completed/,
       );
       assert.match(
         textOf(render({ review: { accepted: false, status: "revision" } })),
@@ -217,6 +218,9 @@ test("映射用到的每个中文键都在字典里有英文；「评审结果�
   const merged: Record<string, { en: string }> = {
     ...workflowDict,
     ...chatDict,
+    // beta9.572：运行态映射（运行中=Running / 活跃=Active）在 manage 域，
+    // 旧分支把「运行中」的英文从 Active 改为 Running。
+    ...manageDict,
   };
   for (const label of new Set(Object.values(REVIEW_LABELS))) {
     const entry = merged[label];
@@ -230,7 +234,8 @@ test("映射用到的每个中文键都在字典里有英文；「评审结果�
   assert.equal(merged["评审结果"]?.en, "Review result");
   // 运行态等其它 UI-14 映射键同样有英文（chat/workflow 合并面）。
   for (const [label, en] of [
-    ["运行中", "Active"],
+    ["运行中", "Running"],
+    ["活跃", "Active"],
     ["已接受", "Accepted"],
     ["未接受", "Not accepted"],
   ] as const) {
