@@ -25,6 +25,7 @@ mapProjectWorkflow 等）仍在前端（零移植漂移）。
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from typing import Any, Dict, Optional
@@ -123,6 +124,76 @@ async def _sweep() -> None:
     """单飞门 + 后台共用通道（让权/90s 超时放弃本轮）。
  实现见 BgTicker._sweep；扫描体=_do_sweep（本模块）。"""
     await _ticker_ref()._sweep()
+
+
+def _task_v1_to_detail(t: Dict[str, Any]) -> Dict[str, Any]:
+    """task/v1 任务对象 → 旧 tasks_detail 条目（前端 TaskDetail 契约）。
+
+    0.5.3-beta1（#2121 适配）：/workflow 执行面已退役，任务枚举面
+    （GET /api/v1/tasks?project_uid=）只有任务状态协议：status/指派/
+    取消原因/描述；spec/产物/历史/房间号不在该面 → 缺省（前端按缺省
+    渲染）。指派身份回退：顶层 assignee_id 在服务行不存在，真实指派
+    在 metadata_json.assigned_to → 顶层缺时回退。
+    """
+    d: Dict[str, Any] = {
+        "task_id": str(t.get("id") or ""),
+        "project_id": str(t.get("project_uid") or ""),
+    }
+    for src, dst in (
+        ("status", "status"),
+        ("assignee_id", "assigned_to"),
+        ("description", "summary"),
+        ("cancel_reason", "cancel_reason"),
+    ):
+        v = t.get(src)
+        if isinstance(v, str) and v:
+            d[dst] = v
+    if not d.get("assigned_to"):
+        meta = t.get("metadata_json")
+        if isinstance(meta, str):
+            try:
+                meta = json.loads(meta)
+            except (TypeError, ValueError):
+                meta = None
+        if isinstance(meta, dict):
+            v = meta.get("assigned_to")
+            if isinstance(v, str) and v.strip():
+                d["assigned_to"] = v
+    for src, dst in (
+        ("main_task_id", "main_task_id"),
+        ("task_kind", "task_kind"),
+        ("room_id", "room_id"),
+        ("room_title", "room_title"),
+        ("origin_room_id", "room_id"),
+    ):
+        v = t.get(src)
+        if isinstance(v, str) and v and not d.get(dst):
+            d[dst] = v
+    title = t.get("title")
+    if isinstance(title, str) and title:
+        d["title"] = title
+    return d
+
+
+def _build_task_v1_workflow(
+    project: Dict[str, Any], tasks: list
+) -> Dict[str, Any]:
+    """task/v1 扁平任务列表 → 旧 /workflow 响应形状（前端
+    mapProjectWorkflow 契约）。DAG 拓扑与人工中断不在新面 →
+    nodes/edges/interrupts 恒空（诚实降级，看板面接管渲染）。"""
+    return {
+        "nodes": [],
+        "edges": [],
+        "interrupts": [],
+        "tasks_detail": [
+            _task_v1_to_detail(t) for t in tasks if isinstance(t, dict)
+        ],
+        "title": str(project.get("name") or ""),
+        "status": str(project.get("status") or ""),
+        "summary": "",
+        "template_id": "",
+        "template_version": 0,
+    }
 
 
 async def _do_sweep() -> None:
@@ -231,6 +302,27 @@ async def _do_sweep() -> None:
         # 渐进：本项完成即落地（谁先完成谁先写，不等最慢项）。
         if wst == 200 and isinstance(wdata, dict):
             _snap["workflows"][pid] = wdata  # 覆盖旧值
+            return pid, (wst, wdata, wtext)
+        # 0.5.3-beta1（#2121 适配）：/workflow 执行面已退役（404）→
+        # 回退 task/v1 任务枚举面合成 workflow 形状（Project 仅索引）。
+        if wst != 200:
+            key = str(proj.get("project_uid") or pid)
+            if key:
+                try:
+                    tst, tdata, _ttext = await worker_status._ctl_get(
+                        f"{base}/api/v1/tasks?project_uid={_quote(key, safe='')}",
+                        token,
+                    )
+                except Exception:  # noqa: BLE001 - 回退失败保旧值
+                    tst, tdata = 0, {}
+                if tst == 200:
+                    raw = (
+                        tdata
+                        if isinstance(tdata, list)
+                        else (tdata.get("tasks", []) if isinstance(tdata, dict) else [])
+                    )
+                    _snap["workflows"][pid] = _build_task_v1_workflow(proj, raw)
+                    return pid, (200, _snap["workflows"][pid], "")
         # 失败/非 dict → 不动 _snap["workflows"][pid]（保旧值）；
         # 无旧值 → 不落（前端 mapProjectWorkflow 跳过该 pid）。
         return pid, (wst, wdata, wtext)
