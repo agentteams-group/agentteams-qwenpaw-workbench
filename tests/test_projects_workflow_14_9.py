@@ -113,14 +113,17 @@ def test_sweep_dedup_and_missing_keep(monkeypatch):
 
     asyncio.run(pw._sweep())
 
-    # 1 次名单 + 2 次逐项目 workflow（去重后扇出 2 路）。
+    # 1 次名单 + 2 次逐项目 workflow（去重后扇出 2 路）；p2 workflow
+    # 失败后回退 task/v1 任务枚举面（0.5.3-beta1 #2121 适配）。
     assert [
         _up.urlparse(u).path for u in fake.calls
     ] == [
         "/api/v1/projects",
         "/api/v1/projects/p1/workflow",
         "/api/v1/projects/p2/workflow",
+        "/api/v1/tasks",
     ]
+    assert "project_uid=p2" in _up.urlparse(fake.calls[-1]).query
     # 去重：p1 两条 → 一条（带 team_id 的记录胜出，插入序保持在前）。
     projects = pw._snap["projects"]
     assert [p["project_id"] for p in projects] == ["p1", "p2"]
