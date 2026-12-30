@@ -27,9 +27,12 @@ import {
   probeManagerHealth,
   updateManager,
   updateManagerModel,
+  probeManagerGateway,
+  fetchManagerModelStatus,
+  httpErrorDetail,
+  type WorkerHealthReport,
   type ManagerInfo,
   type McpServerInfo,
-  type WorkerHealthReport,
 } from "../api";
 import { restartManager } from "../api/domains/lifecycle";
 import {
@@ -56,6 +59,7 @@ import {
   WrenchIcon,
 } from "../components/icons";
 import ModelEditModal from "./ModelEditModal";
+import McpCatalogPicker from "../components/McpCatalogPicker";
 import ManagerLogsCard from "./ManagerLogsCard";
 import { dmTargetFor } from "./dmTarget";
 
@@ -66,6 +70,14 @@ const antdIcons = (host.antdIcons || {}) as Record<string, ReactNS.ComponentType
 const PlusIcon = antdIcons.PlusOutlined ?? null;
 const CloseIcon = antdIcons.CloseOutlined ?? null;
 const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+
+const activateOnKey = (e: ReactNS.KeyboardEvent<HTMLElement>) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.click();
+  }
+};
 
 /** 配置摘要卡（图标 + 标题 + 只读摘要；L1 可点击进编辑）。 */
 function ConfigCard({
@@ -85,6 +97,8 @@ function ConfigCard({
   const tr = useT();
   return (
     <div
+      role={clickable ? "button" : undefined}
+      tabIndex={clickable ? 0 : undefined}
       style={{
         padding: "10px 14px",
         borderRadius: 8,
@@ -94,6 +108,7 @@ function ConfigCard({
         transition: "border 0.2s",
       }}
       onClick={clickable ? onClick : undefined}
+      onKeyDown={clickable ? activateOnKey : undefined}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <span style={{ display: "inline-flex", color: t.textSecondary, flexShrink: 0 }}>{icon}</span>
@@ -165,6 +180,7 @@ function CfgField({
       <div style={{ fontSize: 10, color: t.textSecondary, marginBottom: 6, lineHeight: 1.5 }}>{hint}</div>
       <antd.Input
         size="small"
+        aria-label={label}
         style={{ width: "100%", fontFamily: MONO }}
         placeholder={placeholder}
         value={value}
@@ -579,6 +595,55 @@ export default function ManagerDetailPane({
     }
   }, [manager.name, cfg, onRefreshAdmin, tr, loadFull]);
 
+  // ── 模型连通性（1.2.8 #1650）：model-status 只读状态行（挂载拉一次，
+  // 不轮询——配置变化走模型配置卡保存后的强读）+ 模型网关身份探测按钮。
+  // 旧 Controller 无端点 → modelStatus=null，状态行不显（诚实降级）。──
+  const [probeBusy, setProbeBusy] = React.useState(false);
+  const [probeRes, setProbeRes] = React.useState<{
+    ok: boolean;
+    text: string;
+    sub?: string;
+  } | null>(null);
+  const [modelStatus, setModelStatus] = React.useState<{
+    configured: boolean;
+    model: string;
+  } | null>(null);
+
+  React.useEffect(() => {
+    if (!l1) {
+      setModelStatus(null);
+      return;
+    }
+    let live = true;
+    setModelStatus(null);
+    void fetchManagerModelStatus(manager.name).then((s) => {
+      if (live) setModelStatus(s);
+    });
+    return () => {
+      live = false;
+    };
+  }, [manager.name, l1]);
+
+  const probeModel = React.useCallback(async () => {
+    setProbeBusy(true);
+    setProbeRes(null);
+    try {
+      const r = await probeManagerGateway(manager.name);
+      setProbeRes({
+        ok: r.success === true,
+        text: r.message || (r.success ? tr("探测成功") : tr("探测失败")),
+        sub: tr("{consumer} · {ms} ms", {
+          consumer: r.consumer || "—",
+          ms: String(r.latencyMs ?? "—"),
+        }),
+      });
+    } catch (e) {
+      setProbeRes({ ok: false, text: httpErrorDetail(e) || tr("探测失败") });
+    } finally {
+      setProbeBusy(false);
+    }
+  }, [manager.name, tr]);
+
   // 切 manager 不复用旧 spec / 草稿 / 弹窗态（置于此=所有 state 已声明）。
   React.useEffect(() => {
     setFull(null);
@@ -588,6 +653,8 @@ export default function ManagerDetailPane({
     setSkillsModal(false);
     setMcpModal(false);
     setEnvModal(false);
+    setProbeRes(null);
+    setModelStatus(null);
   }, [manager.name]);
 
   // ── 摘要派生（full 未就绪/旧版无字段 → 诚实降级）──
@@ -747,6 +814,64 @@ export default function ManagerDetailPane({
       {/* 容器日志（旧 ManagerDetail 日志入口迁入）：默认收起、点击才加载；
           端点需管理员 token → L1 门控，无 token 不显。 */}
       <ManagerLogsCard managerName={manager.name} enabled={l1} />
+
+      {/* 模型连通性（1.2.8 #1650）：状态行 = GET model-status（只读、不拨号）；
+          探测 = POST gateway-probe（服务端以 Manager 持久身份拨号，20s 超时）。
+          旧 Controller 无端点 → 状态行不显、探测按钮报错码照实呈现。 */}
+      <div
+        style={{
+          display: "grid",
+          gap: 6,
+          padding: "10px 14px",
+          borderRadius: 8,
+          background: t.cardBg,
+          border: `1px solid ${t.border}`,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <BulbIcon size={14} style={{ color: t.textSecondary, flexShrink: 0 }} />
+          <span style={{ fontSize: 12, fontWeight: 600, color: t.text }}>
+            {tr("模型连通性")}
+          </span>
+          {modelStatus ? (
+            <antd.Tag
+              color={modelStatus.configured ? "green" : "orange"}
+              style={{ margin: 0 }}
+            >
+              {modelStatus.configured ? tr("已配置") : tr("未配置")}
+            </antd.Tag>
+          ) : null}
+          <div style={{ flex: 1 }} />
+          {l1 ? (
+            <antd.Button
+              size="small"
+              loading={probeBusy}
+              onClick={() => void probeModel()}
+            >
+              {tr("探测模型网关")}
+            </antd.Button>
+          ) : null}
+        </div>
+        <div style={{ fontSize: 11, color: t.textSecondary }}>
+          {manager.model || tr("未配置")}
+          {manager.modelProvider ? ` · ${manager.modelProvider}` : ""}
+        </div>
+        {probeRes ? (
+          <antd.Alert
+            type={probeRes.ok ? "success" : "error"}
+            showIcon
+            message={probeRes.text}
+            description={probeRes.sub}
+            closable
+            onClose={() => setProbeRes(null)}
+          />
+        ) : null}
+        <div style={{ fontSize: 11, color: t.textSecondary, lineHeight: 1.6 }}>
+          {tr(
+            "探测 = 以 Manager 已保存的模型/身份向网关发一次最小请求（服务端 20s 超时，不改任何配置）。探测失败/恢复由 Controller 在 Matrix 房间通告，本面板不另显。",
+          )}
+        </div>
+      </div>
 
       {/* Harness 健康（1.3.0 适配）：报告只读；探测 202 入队后轮询 GET /health。 */}
       {l1 ? (
@@ -924,9 +1049,10 @@ export default function ManagerDetailPane({
         currentModel={manager.model ?? ""}
         currentProvider={baselineProv}
         runtime={manager.runtime}
-        currentSubagentModel={(manager as any).subagentModel ?? ""}
+        currentSubagentModel={manager.subagentModel ?? ""}
         union={union}
         saving={modelSaving}
+        l1={l1}
         onCancel={() => setModelModal(false)}
         onSave={handleModelSave}
       />
@@ -946,6 +1072,7 @@ export default function ManagerDetailPane({
         destroyOnClose
       >
         <antd.Input.TextArea
+          aria-label={docKind === "agents" ? tr("编辑 AGENTS.md") : tr("编辑 SOUL.md")}
           value={docDraft}
           onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setDocDraft(e.target.value)}
           autoSize={false}
@@ -984,6 +1111,7 @@ export default function ManagerDetailPane({
           </div>
           <antd.Select
             mode="tags"
+            aria-label={tr("Skills 配置")}
             style={{ width: "100%" }}
             size="large"
             value={skillsDraft}
@@ -1016,6 +1144,7 @@ export default function ManagerDetailPane({
             <div key={i} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <antd.Input
                 size="small"
+                aria-label={tr("MCP server 名称")}
                 style={{ width: 130, flexShrink: 0 }}
                 placeholder="name"
                 value={s.name}
@@ -1023,6 +1152,7 @@ export default function ManagerDetailPane({
               />
               <antd.Input
                 size="small"
+                aria-label={tr("MCP server URL")}
                 style={{ flex: 1, minWidth: 120, fontFamily: MONO, fontSize: 11 }}
                 placeholder="http://host/mcp"
                 value={s.url}
@@ -1030,6 +1160,7 @@ export default function ManagerDetailPane({
               />
               <antd.Input
                 size="small"
+                aria-label={tr("MCP transport（可选）")}
                 style={{ width: 110, flexShrink: 0, fontFamily: MONO, fontSize: 11 }}
                 placeholder={tr("transport（可选）")}
                 value={s.transport ?? ""}
@@ -1045,14 +1176,31 @@ export default function ManagerDetailPane({
               />
             </div>
           ))}
-          <antd.Button
-            size="small"
-            dashed
-            icon={PlusIcon ? <PlusIcon /> : undefined}
-            onClick={() => setMcpDraft((rows) => [...rows, { name: "", url: "" }])}
-          >
-            {tr("添加")}
-          </antd.Button>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <antd.Button
+              size="small"
+              dashed
+              icon={PlusIcon ? <PlusIcon /> : undefined}
+              onClick={() => setMcpDraft((rows) => [...rows, { name: "", url: "" }])}
+            >
+              {tr("添加")}
+            </antd.Button>
+            {mcpModal ? (
+              <McpCatalogPicker
+                existing={mcpDraft.map((row) => row.name)}
+                onPick={(server) =>
+                  setMcpDraft((rows) => [
+                    ...rows,
+                    {
+                      name: server.name,
+                      url: server.url ?? "",
+                      ...(server.transport ? { transport: server.transport } : {}),
+                    },
+                  ])
+                }
+              />
+            ) : null}
+          </div>
         </div>
       </antd.Modal>
 
@@ -1079,6 +1227,7 @@ export default function ManagerDetailPane({
             <div key={i} style={{ display: "flex", gap: 8, alignItems: "center" }}>
               <antd.Input
                 size="small"
+                aria-label={tr("环境变量键")}
                 style={{ width: 150, flexShrink: 0, fontFamily: MONO, fontSize: 11 }}
                 placeholder="KEY"
                 value={r.key}
@@ -1086,6 +1235,7 @@ export default function ManagerDetailPane({
               />
               <antd.Input
                 size="small"
+                aria-label={tr("环境变量值")}
                 style={{ flex: 1, minWidth: 0, fontFamily: MONO, fontSize: 11 }}
                 placeholder="value"
                 value={r.value}

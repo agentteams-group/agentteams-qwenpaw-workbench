@@ -66,7 +66,7 @@ export async function setApprovalLevel(
 
 // ── #1216 Controller 审批端点（L1/L2 统一主路径）────
 // 走 catch-all 透传（agentteams-proxy/controller/api/v1/...）：admin
-// token 在 → Bearer admin token（L1）；空 → Matrix access_token（L2
+// token 在 → Bearer admin token；空 → Matrix access_token（L2
 // team-scoped 可读写本团队 Worker；OFF 需 approval_policy capability
 // #1273→403 透传；team leader 只读→PUT 403；跨团队→404）。
 // 旧 Controller（< 含 #1216 版本）→ 404 = 版本门控，调用方回退旧
@@ -124,15 +124,20 @@ export interface RoomApproval {
   deny_cmd: string;
 }
 
+export interface RoomApprovalPage {
+  approvals: RoomApproval[];
+  count: number;
+}
+
 /** 房间审批队列（/room-approvals）。
  * 15s 读缓存 + 在飞去重：首页/通知面板/聊天页三组件多触发源合流——
  * 任一 15s 窗内已取过即零拨号，同刻并发共享同一 Promise。
  * force=true 绕过缓存（审批动作后由 sendApprovalCommand 统一失效
  * "room-approvals" 标签，无需调用方逐个 force）。 */
-export async function fetchRoomApprovals(
+async function loadRoomApprovalsPage(
   limit = 30,
   force = false,
-): Promise<RoomApproval[]> {
+): Promise<RoomApprovalPage> {
   return cachedRequest(
     `room-approvals:${limit}`,
     15000,
@@ -146,8 +151,105 @@ export async function fetchRoomApprovals(
       // 真实取数（缓存未命中/loader 执行）→ 发布共享计数：侧栏徽标
       // 等被动订阅者零拨号跟随（见 approvalsStore 模块头注释）。
       publishApprovalCount(list.length);
-      return list;
+      const total = Number(raw.count);
+      return {
+        approvals: list,
+        count: Number.isFinite(total) && total >= 0 ? total : list.length,
+      };
     },
     { force, tags: ["room-approvals"] },
   );
 }
+
+export async function fetchRoomApprovals(
+  limit = 30,
+  force = false,
+): Promise<RoomApproval[]> {
+  return (await loadRoomApprovalsPage(limit, force)).approvals;
+}
+
+/** 统一 pending 同步需要知道 /room-approvals 是否被截断（count > 列表），
+ * 截断时不拿短列表去移除已有待办。 */
+export async function fetchRoomApprovalsPage(
+  limit = 30,
+  force = false,
+): Promise<RoomApprovalPage> {
+  return loadRoomApprovalsPage(limit, force);
+}
+// ── TaskForge 通用审批（work.approvals，服务端已有；按 caller ACL 过滤）──
+export interface TaskApproval {
+  approval_id: string;
+  subject_type: string;
+  subject_id: string;
+  action: string;
+  requested_by: string;
+  status: string;
+  reason?: string;
+  comment?: string;
+  decision?: string;
+  version: number;
+  created_at: string;
+  required_role?: string;
+  quorum?: number;
+  approver_type?: string;
+  approver_uid?: string;
+  resolved_role?: string;
+  resolved_via?: string;
+  resolved_actor?: string;
+  expires_at?: string;
+  decided_at?: string;
+}
+
+/** Pending TaskForge approvals (generic work.approvals surface). */
+export async function fetchTaskApprovals(
+  limit = 20,
+  force = false,
+): Promise<TaskApproval[]> {
+  return cachedRequest(
+    `task-approvals:${limit}`,
+    15000,
+    async () => {
+      const raw = (await requestJson(
+        `/agentteams-proxy/controller/api/v1/approvals?status=pending&limit=${limit}`,
+      )) as { approvals?: TaskApproval[] };
+      return Array.isArray(raw.approvals) ? raw.approvals : [];
+    },
+    { force, tags: ["task-approvals"] },
+  );
+}
+
+/** Fetch one TaskForge approval by id (unified approval detail). */
+export async function fetchApprovalById(
+  approvalId: string,
+): Promise<TaskApproval> {
+  return (await requestJson(
+    `/agentteams-proxy/controller/api/v1/approvals/${encodeURIComponent(
+      approvalId,
+    )}`,
+  )) as TaskApproval;
+}
+
+/** Approve or reject one TaskForge approval; version is sent via If-Match. */
+export async function decideTaskApproval(
+  approvalId: string,
+  decision: "approve" | "reject",
+  comment = "",
+  version?: number,
+): Promise<TaskApproval> {
+  const r = (await requestJson(
+    `/agentteams-proxy/controller/api/v1/approvals/${encodeURIComponent(
+      approvalId,
+    )}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(version && version > 0 ? { "If-Match": String(version) } : {}),
+      },
+      body: JSON.stringify({ decision, comment }),
+    },
+  )) as TaskApproval;
+  invalidateTags(["task-approvals"]);
+  return r;
+}
+

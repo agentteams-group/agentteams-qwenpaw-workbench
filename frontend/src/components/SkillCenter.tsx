@@ -10,7 +10,7 @@
  * 勾选 → PUT /workers/{name} {skills:[...]}（整字段替换语义）。
  * L2 无权限（L2 白名单外）→ 403 → 明确 toast
  * （P3 的角色反馈自动生效，前端无需写死角色判断）。
- * ③ MCP Servers（P1）——行=Worker，行内编辑 mcpServers。
+ * ③ MCP Servers——行=Worker，行内编辑 mcpServers。
  * 契约 = Go MCPServer {name,url,transport?}（transport: http 默认|sse；
  * authType 不存在——别加回来）。
  *
@@ -52,6 +52,7 @@ import { useWbViewport } from "../WbViewportContext";
 import type { MatrixState, SkillDetail } from "./SkillCenterShared";
 import { SkillMatrix } from "./SkillCenterMatrix";
 import { McpCard, McpEditDrawer } from "./SkillCenterMcp";
+import SkillCenterMcpCatalog from "./SkillCenterMcpCatalog";
 import { UploadSkillModal, SkillDetailModal } from "./SkillCenterModals";
 
 const host = window.QwenPaw.host;
@@ -84,7 +85,7 @@ function triggerSkillSave(blob: Blob, filename: string): void {
  * （白名单唯一字段；remoteSkills/mcpServers 400 待 elevated
  * capability 设计）；
  * ③ MCP = 只读（写权限同上待设计）。
- * 铁律（P0）：L2 路径不走 admin token——代理链在 router.py
+ * 铁律：L2 路径不走 admin token——代理链在 router.py
  * catch-all 已实现（admin token 空 → Matrix access_token）。
  */
 export default function SkillCenter({
@@ -553,7 +554,7 @@ export default function SkillCenter({
         const d = detailByWorker[worker];
         antd.message.warning(
           d === "err"
-            ? `${tr("读取 Worker 配置失败")}——只读（收起行再展开或点「刷新」重试）`
+            ? `${tr("读取 Worker 配置失败")}${tr("——只读（收起行再展开或点「刷新」重试）")}`
             : tr("正在读取 Worker 配置…"),
         );
         return;
@@ -575,7 +576,7 @@ export default function SkillCenter({
         const d = detailByWorker[worker];
         antd.message.error(
           d === "err"
-            ? `${tr("读取 Worker 配置失败")}——不可保存（收起行再展开或点「刷新」重试）`
+            ? `${tr("读取 Worker 配置失败")}${tr("——不可保存（收起行再展开或点「刷新」重试）")}`
             : tr("正在读取 Worker 配置…"),
         );
         return;
@@ -639,7 +640,7 @@ export default function SkillCenter({
     if (!mcpEditWorker) return;
     // #1477 写前读门（双保险：抽屉仅在 ready 后开启，提交处再校验）。
     if (!detailGateReady(mcpEditWorker)) {
-      antd.message.error(`${tr("读取 Worker 配置失败")}——不可保存`);
+      antd.message.error(`${tr("读取 Worker 配置失败")}${tr("——不可保存")}`);
       return;
     }
     setMcpSaving(true);
@@ -712,6 +713,7 @@ export default function SkillCenter({
           <span style={{ fontSize: 12, color: t.textSecondary }}>{tr("团队")}</span>
           <antd.Select
             size="small"
+            aria-label={tr("选择团队")}
             style={{ minWidth: 200 }}
             value={l2Team || undefined}
             placeholder={tr("选择团队")}
@@ -782,6 +784,7 @@ export default function SkillCenter({
       ) : null}
 
       {showMcp ? (
+        <>
         <McpCard
           l2={l2}
           narrow={narrow}
@@ -795,6 +798,8 @@ export default function SkillCenter({
           onToggleShowAll={() => setShowAllMcp((v) => !v)}
           onEdit={openMcpEdit}
         />
+        <SkillCenterMcpCatalog />
+        </>
       ) : null}
 
       {/* 上传技能包 / 新建自定义技能（团队层写入）。 */}
@@ -833,4 +838,3 @@ export default function SkillCenter({
     </div>
   );
 }
-

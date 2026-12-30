@@ -12,8 +12,9 @@
  *    提示文案）、非 L1 只读（不渲染下拉 + 只读提示）、改动「未保存」标记；
  * ④ TeamSettingsPane SSR：页头 Team Admin 摘要（已设置：名称 + MXID；
  *    未设置：橙色警示）——不随「基本信息」折叠隐藏；
- * ⑤ 源码接线：TeamSettingsPane/CrdSection 传 humans、canEditAdmin=canControl；
- *    useTeamCrd 的 openCfg 走 cfgFormFromTeam、doCfg 走 applyTeamAdminPatch。
+ * ⑤ 源码接线：TeamSettingsPane/ResourceCreateModal（原 CrdSection）传 humans、
+ *    canEditAdmin=canControl；useTeamCrd 的 openCfg 走 cfgFormFromTeam、
+ *    doCfg 走 applyTeamAdminPatch。
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -612,15 +613,19 @@ describe("接线：单源逻辑 + humans / canEditAdmin 传递", () => {
     expect(src).toMatch(/\[cfgTeam, cfg, cfgRows, llmBase, adminBase, humans,/);
   });
 
-  it("useTeamCrd 调用点（团队设置 / CRD 域）都传 humans", () => {
+  it("useTeamCrd 调用点（团队设置 / 资源创建入口）都传 humans", () => {
     const pane = read("manage/TeamSettingsPane.tsx");
     expect(pane).toContain("useTeamCrd({ teams, workers, humans, onRefresh, tr, catalog })");
     expect(pane).toContain('<CrdCfgForm');
     expect(pane).toContain("humans={humans}");
     expect(pane).toContain("canEditAdmin={canControl}");
     expect(pane).toContain("adminBase={crd.adminBase}");
-    const crd = read("manage/CrdSection.tsx");
-    expect(crd).toMatch(/useTeamCrd\(\{\s*teams,\s*workers,\s*humans,/);
+    // 原「CRD 域」CrdSection 已删除，团队/Worker 创建入口迁到 ResourceCreateModal；
+    // useTeamCrd 的 humans 是 Team Admin 保存链路（teamAdminInvalidName /
+    // applyTeamAdminPatch）的必需入参，新调用点同样必须透传（漏传 = stale 空列表）。
+    const modal = read("manage/ResourceCreateModal.tsx");
+    // 调用点可能带注释/重排参数；只需保证 useTeamCrd 的实参里有 humans。
+    expect(modal).toMatch(/useTeamCrd\(\{[\s\S]{0,500}?humans:/);
   });
 
   it("CrdCfgModal 默认导出也透传 humans / canEditAdmin（两个调用点兼容）", () => {

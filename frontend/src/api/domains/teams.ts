@@ -117,6 +117,8 @@ export interface WorkerSpawnGroup {
  私聊直跳）+ runtime（CR 字段，runtime 徽章）。room-fallback 源无此二字段。 */
   room_id?: string;
   runtime?: string;
+  /** Controller WorkerSpec.containerManaged=false：外部管理，容器动作由外部负责。 */
+  containerManaged?: boolean;
   /** ：legacy 角标（admin 源有；tree 源无=undefined）。 */
   runtimeDeprecated?: boolean;
 }
@@ -124,6 +126,10 @@ export interface WorkerSpawnGroup {
 export interface WorkerTreeTeam {
   team_name: string;
   room_id?: string;
+  /** Registered Leader↔Admin DM room (controller team.Status.LeaderDMRoomID)
+   * = task intake channel for the team's Leader. Absent/empty = team not
+   * provisioned (caller falls back to ad-hoc DM semantics). */
+  leader_dm_room_id?: string;
   workers: WorkerSpawnGroup[];
 }
 
@@ -484,6 +490,7 @@ export interface RoomInfo {
  * 成功后 invalidateTags(["rooms"]) 覆盖）。 */
 export function fetchRoomInfo(
   roomId: string,
+  force = false,
 ): Promise<RoomInfo> {
   return cachedRequest(
     `room-info:${roomId}`,
@@ -492,6 +499,13 @@ export function fetchRoomInfo(
       requestJson(
         `/agentteams-proxy/matrix/rooms/${encodeURIComponent(roomId)}/info`,
       ) as Promise<RoomInfo>,
-    { tags: ["rooms"] },
+    { tags: ["rooms"], force, dedup: !force },
   );
 }
+
+// ── 房间消息时间线（DSH 会话视图用；实现复用 chat 域）──────────────────
+// 旧分支在 teams 域直接实现；HEAD 的 chat.fetchRoomMessages 已统一为分页/
+// 编辑聚合/两代契约的规范实现。保留旧导出名（WorkerMatrixChatsModal 等
+// 消费方仍从 teams 域导入），实现直接复用 chat，不重复请求逻辑。
+export { fetchRoomMessages } from "./chat";
+export type { RoomMessage as RoomTimelineMessage } from "./chat";

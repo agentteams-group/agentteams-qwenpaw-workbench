@@ -19,13 +19,17 @@ import {
   setRoomMuted,
   uploadMedia,
   setCachedRooms,
+  getCachedMessages,
+  setCachedMessages,
   type RoomMessage,
   type TeamRoom,
   type WorkbenchConfig,
 } from "./api";
 import { buildFileRefsContent, type FileRef } from "./lib/file-refs";
+import { isImageAttachment } from "./lib/attachmentFile";
 import { useT } from "./i18n";
 import { detectMentions } from "./WorkbenchPageShared";
+import type { SendFilesResult } from "./components/RoomChat";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -99,6 +103,10 @@ export function useWorkbenchChatActions(ctx: WorkbenchPageActionsCtx) {
           // 执行控制（com.agentteams.control / group_control）同层并入。
           { ...buildFileRefsContent(fileRefs), ...(extraContent || {}) },
         );
+        // OPT-1（.271）：服务器已接受 → 立即移除乐观副本。正式事件经 SSE
+        // 主路到达（16.23 自己的消息也广播）+ 下方 refresh 合并；不在此
+        // 移除则假 id 永不与正式 id 去重 → 「发送中…」永久双渲染。
+        setMessages((prev) => prev.filter((m) => m.event_id !== pendingId));
         await refreshMessages(activeRoom);
       } catch (e) {
         setMessages((prev) =>
@@ -112,6 +120,48 @@ export function useWorkbenchChatActions(ctx: WorkbenchPageActionsCtx) {
       }
     },
     [activeRoom, config?.matrix?.user_id, refreshMessages],
+  );
+
+  // OPT-4（.271）：失败消息重发——移除 failed 条目后按原 body 走 handleSend
+  // 乐观路径（回复/线程/文件引用原样带过；重发仍失败 = 再生成一条
+  // failed 条目，用户可继续重试或移除）。
+  const handleRetryFailed = React.useCallback(
+    async (msg: RoomMessage) => {
+      if (!activeRoom) return;
+      setMessages((prev) => prev.filter((m) => m.event_id !== msg.event_id));
+      await handleSend(
+        msg.body || "",
+        msg.reply?.event_id
+          ? {
+              event_id: msg.reply.event_id,
+              sender: msg.reply.sender ?? "",
+              body: msg.reply.body ?? "",
+            }
+          : undefined,
+        msg.threadRoot,
+        msg.file_refs,
+      );
+    },
+    [activeRoom, handleSend, setMessages],
+  );
+
+  // OPT-4（.271）：失败消息移除——屏幕 + 模块级 messagesCache。
+  // failed 副本从未被服务器接受，不进 chat.db（putCachedMessages 只写
+  // 服务器取数），但会随 setCachedMessages 进模块级缓存（切房切回再现）
+  // → 移除须同步清缓存，否则「移除」只生效一次。
+  const handleRemoveFailed = React.useCallback(
+    (msg: RoomMessage) => {
+      if (!activeRoom) return;
+      setMessages((prev) => prev.filter((m) => m.event_id !== msg.event_id));
+      const cached = getCachedMessages(activeRoom.room_id);
+      if (cached?.messages.some((m) => m.event_id === msg.event_id)) {
+        const filtered = cached.messages.filter(
+          (m) => m.event_id !== msg.event_id,
+        );
+        setCachedMessages(activeRoom.room_id, { messages: filtered, end: cached.end, start: "" }, filtered);
+      }
+    },
+    [activeRoom, setMessages],
   );
 
   // 审批命令带 @Worker（裸文本群内不被 Worker 消费）。
@@ -181,25 +231,42 @@ export function useWorkbenchChatActions(ctx: WorkbenchPageActionsCtx) {
 
   // 文件发送：上传 → mxc → 发 m.file/m.image（反向交付通道）。
   const handleSendFiles = React.useCallback(
-    async (files: File[]) => {
-      if (!activeRoom || files.length === 0) return;
+    async (
+      files: File[],
+      extraContent?:
+        | Record<string, unknown>
+        | (() => Record<string, unknown> | undefined),
+    ): Promise<SendFilesResult | false> => {
+      if (!activeRoom || files.length === 0) return false;
       setSending(true);
+      const sentFiles: File[] = [];
       try {
+        const uploads: Array<{ file: File; mxc: string }> = [];
         for (const f of files) {
           const mxc = await uploadMedia(f);
-          const msgtype = f.type.startsWith("image/") ? "m.image" : "m.file";
+          uploads.push({ file: f, mxc });
+        }
+        for (const { file: f, mxc } of uploads) {
+          const msgtype = isImageAttachment(f) ? "m.image" : "m.file";
+          const extra = typeof extraContent === "function"
+            ? extraContent()
+            : extraContent;
           await sendRoomFile(activeRoom.room_id, {
             mxcUri: mxc,
             filename: f.name || "file",
             msgtype,
             mimetype: f.type,
             size: f.size,
+            extraContent: extra,
           });
+          sentFiles.push(f);
         }
         message.success(tr("已发送 {n} 个文件", { n: files.length }));
         await refreshMessages(activeRoom);
+        return { sentFiles: files };
       } catch (e) {
         message.error(e instanceof Error ? e.message : tr("文件发送失败"));
+        return sentFiles.length > 0 ? { sentFiles } : false;
       } finally {
         setSending(false);
       }
@@ -369,8 +436,8 @@ export function useWorkbenchChatActions(ctx: WorkbenchPageActionsCtx) {
           setCachedRooms(p0);
           const direct = p0.rooms.find((r) => r.room_id === roomId);
           if (direct) {
-            setTabState("chat");
-            writeUiState("chat", roomId);
+            setTabState("projects");
+            writeUiState("projects", roomId);
             setActiveRoom(direct);
             void refreshMessages(direct);
             message.success(tr("已打开 {target} 的个人房间", { target: mxid }));
@@ -413,8 +480,8 @@ export function useWorkbenchChatActions(ctx: WorkbenchPageActionsCtx) {
           // 开 DM 必切聊天 tab——从团队管理/首页发起时此前房间
           // 在后台打开、屏幕停在原地，用户视角「说已创建实际没有」（与
           // openRoom「开房间必落聊天 tab」同模式，跳转修复的私聊版）。
-          setTabState("chat");
-          writeUiState("chat", dm.room_id);
+          setTabState("projects");
+          writeUiState("projects", dm.room_id);
           setActiveRoom(room);
           void refreshMessages(room);
         } else {
@@ -430,6 +497,8 @@ export function useWorkbenchChatActions(ctx: WorkbenchPageActionsCtx) {
   );
   return {
     handleSend,
+    handleRetryFailed,
+    handleRemoveFailed,
     handleSendApproval,
     handleSendAddressed,
     handleReact,

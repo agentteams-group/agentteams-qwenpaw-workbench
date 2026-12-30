@@ -4,7 +4,7 @@
 // 单一实现：RoomChatMessageRow（组首行）与 RoomChatMessages（turn 级
 // header，过程条之上）共用同一个 TurnHeader——不复制两份头像逻辑。
 import type * as ReactNS from "react";
-import type { RoomMessage, RunBlockConfirmation, RunBlockError, TeamRoom } from "../api";
+import type { RoomMessage, RunBlockConfirmation, RunEndingBlock, TeamRoom } from "../api";
 import { type WorkerSessionState } from "../workerSessionState";
 import { WbTooltip } from "./WbTooltip";
 import { PRIMARY, senderShortName, formatTime, dateLabel } from "./RoomChatShared";
@@ -45,6 +45,8 @@ export interface TurnHeaderProps {
   openDetailMxid: (m: string) => void;
   onDm?: (mxid: string, roomId?: string) => void;
   onOpenWorkerChats?: (worker: string) => void;
+  /** Continuation row in a group room: repeat avatar, omit name. */
+  compact?: boolean;
 }
 
 /** 头像 + 短名 + 时间（+发送中/失败状态）。 */
@@ -63,7 +65,41 @@ export function TurnHeader({
   openDetailMxid,
   onDm,
   onOpenWorkerChats,
+  compact = false,
 }: TurnHeaderProps) {
+  if (compact) {
+    return (
+      <div
+        style={{
+          height: 28,
+          marginBottom: 2,
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          fontSize: 12,
+          color: t.textSecondary,
+        }}
+      >
+        <SenderAvatarMemo
+          mxid={msg.sender}
+          room={room}
+          myUserId={myUserId}
+          onMention={insertMention}
+          onDm={onDm}
+          workerName={memberWorkerNames?.[msg.sender]}
+          managerName={memberManagerNames?.[msg.sender]}
+          workerRuntime={workerRuntimeByMxid?.[msg.sender]}
+          onDetail={openDetailMxid}
+          sessionState={workerSessionByMxid?.[msg.sender]}
+          onOpenChats={onOpenWorkerChats}
+          interactive={false}
+        />
+        <span style={{ opacity: showTime ? 1 : 0, transition: "opacity 0.15s" }}>
+          {formatTime(msg.origin_server_ts)}
+        </span>
+      </div>
+    );
+  }
   return (
     <div
       style={{
@@ -533,19 +569,20 @@ export function RunConfirmationCard({
   );
 }
 
-const RUN_ERROR_LABEL: Record<RunBlockError["kind"], string> = {
+const RUN_END_LABEL: Record<RunEndingBlock["kind"], string> = {
+  completed: "已完成",
   cancelled: "已取消",
   failed: "运行失败",
   quiet: "静默结束",
 };
 
-/** run 结束哨兵（error 块）：一行状态条，不折进思考过程。 */
+/** run 结束哨兵（failed/cancelled 的 error/end 块）：一行状态条，不折进思考过程。 */
 export function RunErrorBar({
   block,
   t,
   tr,
 }: {
-  block: RunBlockError;
+  block: RunEndingBlock;
   t: ThemeColors;
   tr: (text: string, vars?: Record<string, string | number>) => string;
 }) {
@@ -565,7 +602,7 @@ export function RunErrorBar({
         <WarnIcon size={13} />
       </span>
       <span style={{ fontWeight: 600, flexShrink: 0 }}>
-        {tr(RUN_ERROR_LABEL[block.kind])}
+        {tr(RUN_END_LABEL[block.kind])}
       </span>
       <span style={{ color: t.textSecondary, wordBreak: "break-word" }}>
         {block.title}

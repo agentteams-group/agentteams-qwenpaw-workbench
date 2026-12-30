@@ -14,6 +14,9 @@
 // - 已 resolved 的 id 不再 upsert 复活。
 
 import type * as ReactNS from "react";
+import { approvalUpsertGuard } from "./approvalIds.ts";
+import { hitlAuditForPendingItem } from "../lib/hitlAudit.ts";
+import { recordHitlAudit } from "../api/domains/audit";
 import type { PendingItem, PendingResolution } from "./types";
 
 const host = window.QwenPaw.host;
@@ -117,6 +120,7 @@ export interface PendingStore {
   /** 静默移除（不记 resolution；如「该 id 已从上游消失且非答复」
    * 由 expire 处理，remove 留给调用方明确的丢弃场景）。 */
   remove(id: string): void;
+  removeMany(ids: string[]): void;
   /** 答复/过期：移出 items + 记 resolution（同 id 只记一次）。 */
   resolve(id: string, input: PendingResolveInput): void;
   /** 批量过期（上游消失：interrupt 不再返回、@我 未读清零）。 */
@@ -164,12 +168,32 @@ const PendingCtx = React.createContext<PendingStore | null>(null);
 
 export function PendingProvider({ children }: { children: ReactNS.ReactNode }) {
   const [data, setData] = React.useState<PersistedData>(loadStored);
+  const auditRequestedRef = React.useRef<Set<string>>(new Set());
 
   React.useEffect(() => {
     persist(data);
   }, [data]);
 
+  React.useEffect(() => {
+    for (const item of data.items) {
+      if (item.kind !== "approval" || auditRequestedRef.current.has(item.id)) {
+        continue;
+      }
+      auditRequestedRef.current.add(item.id);
+      const payload = hitlAuditForPendingItem(item, "request");
+      if (payload) void recordHitlAudit(payload);
+    }
+  }, [data.items]);
+
   const store = React.useMemo<PendingStore>(() => {
+    const recordExpire = (items: PendingItem[], ids: string[]) => {
+      for (const id of ids) {
+        const item = items.find((it) => it.id === id);
+        if (!item || item.kind !== "approval") continue;
+        const payload = hitlAuditForPendingItem(item, "expire");
+        if (payload) void recordHitlAudit(payload);
+      }
+    };
     const resolvedIds = new Set<string>();
     for (const r of data.resolutions) resolvedIds.add(r.id);
 
@@ -182,17 +206,23 @@ export function PendingProvider({ children }: { children: ReactNS.ReactNode }) {
         )
       )
         return cur;
-      const prev = cur.items.find((it) => it.id === item.id);
+      // runtime 与 legacy 文本审批可能指向同一 Matrix event；runtime 是
+      // 规范源，先按 event 去重（legacy 影子在 runtime 到达时移除），
+      // 再做同 id upsert。
+      const guarded = approvalUpsertGuard(cur.items, item);
+      if (guarded === null) return cur;
+      const base = guarded === cur.items ? cur : { ...cur, items: guarded };
+      const prev = base.items.find((it) => it.id === item.id);
       if (prev) {
         // m.replace 修订 / 轮询刷新：字段更新，createdAt 保持最初。
         return {
-          ...cur,
-          items: cur.items.map((it) =>
+          ...base,
+          items: base.items.map((it) =>
             it.id === item.id ? { ...item, createdAt: prev.createdAt } : it,
           ),
         };
       }
-      return { ...cur, items: [...cur.items, item] }; // 不截断
+      return { ...base, items: [...base.items, item] }; // 不截断
     };
 
     return {
@@ -212,8 +242,18 @@ export function PendingProvider({ children }: { children: ReactNS.ReactNode }) {
             ? { ...cur, items: cur.items.filter((it) => it.id !== id) }
             : cur,
         ),
-      resolve: (id, input) => setData((cur) => applyResolution(cur, id, input)),
-      expire: (ids) =>
+      removeMany: (ids) =>
+        setData((cur) => {
+          if (ids.length === 0) return cur;
+          const drop = new Set(ids);
+          const next = cur.items.filter((it) => !drop.has(it.id));
+          return next.length === cur.items.length ? cur : { ...cur, items: next };
+        }),
+      resolve: (id, input) => {
+        if (input.status === "expired") recordExpire(data.items, [id]);
+        setData((cur) => applyResolution(cur, id, input));
+      },
+      expire: (ids) => {
         setData((cur) => {
           if (ids.length === 0) return cur;
           let next = cur;
@@ -222,7 +262,8 @@ export function PendingProvider({ children }: { children: ReactNS.ReactNode }) {
             next = applyResolution(next, id, { status: "expired" });
           }
           return next;
-        }),
+        });
+      },
       clear: () => setData(EMPTY),
     };
   }, [data]);

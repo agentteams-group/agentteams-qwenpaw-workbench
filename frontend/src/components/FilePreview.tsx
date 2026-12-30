@@ -57,7 +57,17 @@ export interface PreviewFile {
   /** 原始 url 值（mxc/直链/畸形地址原样）——错误态展示
  * 证据，「预览不行」不再是无从查起。 */
   rawUrl?: string;
+  /** 0.5.2-beta7.1 缺陷3：内联文本内容（MFGraph 文件内容 API 直接回文——
+   * 无下载 URL 可 fetch）。有值时跳过 url fetch 管道，md/文本走现有
+   * text 渲染（含内容嗅探 md 判定）。 */
+  content?: string;
+  /** 草稿附件：直接读取本地 File，不上传即可预览。 */
+  localFile?: File;
 }
+
+/** fetch 回退链内部错误标记：catch 里直接重抛、不再包一层
+ * （避免两段失败消息被双重包装）。 */
+class FetchFallbackFail extends Error {}
 
 /** 共享文件预览 Modal：图片（blob/objectURL 或直链）/ md·文本（fetch text）/
  * 其他类型（新窗口打开）。大小守卫：图片 8MB、文本 2MB，超限提示下载。
@@ -120,7 +130,7 @@ export function FilePreview({
     // 空 url 守卫——fetch("") 会取当前页面自身（QwenPaw Console 的
     // index.html SPA 壳），「md 预览出控制台 HTML」历史缺陷故即 url 解析器对非 mxc
     // 链接回 "" 所致（见 api.ts resolveFileUrl 注释）。
-    if (!file.url) {
+    if (!file.url && file.content === undefined && !file.localFile) {
       setState({ loading: false, errorUrl: true });
       return;
     }
@@ -144,38 +154,36 @@ export function FilePreview({
     // ② http 直链裸 fetch（代抓不可用时的最后一线，同域/CORS 放行时有效）；
     // ③ 全失败 → 带细节的错误态（旧版 toast+close 静默，失败点无从查起）。
     const fetchWithFallback = async (): Promise<Response> => {
-      let proxyErr = "";
+      if (file.localFile) {
+        return new Response(file.localFile, {
+          headers: { "content-type": file.mimeType || file.localFile.type || "application/octet-stream" },
+        });
+      }
+      let proxyMsg = "";
       if (file.apiPath) {
         try {
           const r = await fetchFile(file.apiPath, file.url);
           if (r.ok) return r;
-          proxyErr = `代理抓取 HTTP ${r.status}`;
+          proxyMsg = tr("代理抓取 HTTP {s}", { s: r.status });
           // 4xx = 源不存在/无权限——裸直链重试无意义，直接抛（省一次请求）。
-          if (r.status < 500) throw new Error(proxyErr);
+          if (r.status < 500) throw new FetchFallbackFail(proxyMsg);
         } catch (e) {
-          if (e instanceof Error && e.message.startsWith("代理抓取")) throw e;
-          proxyErr = `代理抓取 ${e}`;
+          if (e instanceof FetchFallbackFail) throw e;
+          proxyMsg = tr("代理抓取 {e}", { e: String(e) });
         }
       }
       if (/^https?:\/\//i.test(file.url)) {
+        let directMsg: string;
         try {
           const r = await fetch(file.url);
           if (r.ok) return r;
-          throw new Error(
-            proxyErr
-              ? `${proxyErr}；直连 HTTP ${r.status}`
-              : `直连 HTTP ${r.status}`,
-          );
+          directMsg = tr("直连 HTTP {s}", { s: r.status });
         } catch (e) {
-          if (e instanceof Error && e.message.startsWith("代理抓取")) throw e;
-          throw new Error(
-            proxyErr
-              ? `${proxyErr}；直连 ${e}`
-              : `直连 ${e instanceof Error ? e.message : String(e)}`,
-          );
+          directMsg = tr("直连 {e}", { e: e instanceof Error ? e.message : String(e) });
         }
+        throw new FetchFallbackFail(proxyMsg ? `${proxyMsg}；${directMsg}` : directMsg);
       }
-      throw new Error(proxyErr || "无可用请求路径（mxc 需媒体代理，直链需 http）");
+      throw new FetchFallbackFail(proxyMsg || tr("无可用请求路径（mxc 需媒体代理，直链需 http）"));
     };
     const fail = (e: unknown) => {
       setState({ error: e instanceof Error ? e.message : String(e) });
@@ -183,14 +191,14 @@ export function FilePreview({
 
     if (isImage) {
       if (file.size && file.size > 8 * 1024 * 1024) {
-        antd.message.info("图片超过 8MB，请直接下载");
+        antd.message.info(tr("图片超过 8MB，请直接下载"));
         close();
         return;
       }
       // mxc 媒体代理（apiPath）与正源产物一样必须 fetch blob——
       // img src 裸导航带不了鉴权头，会落 SPA 兜底（index.html 壳）或 401。
       // 直链图片同样带 apiPath（代抓）→ 此处统一 blob 路径。
-      if (file.needsFetch || file.apiPath) {
+      if (file.needsFetch || file.apiPath || file.localFile) {
         setState({ loading: true });
         void (async () => {
           try {
@@ -281,7 +289,7 @@ export function FilePreview({
     // xlsx 表格预览（ArrayBuffer + fflate + DOMParser，零重依赖）。
     if (ext === "xlsx") {
       if (file.size && file.size > 4 * 1024 * 1024) {
-        antd.message.info("Excel 文件超过 4MB，请直接下载");
+        antd.message.info(tr("Excel 文件超过 4MB，请直接下载"));
         close();
         return;
       }
@@ -294,7 +302,7 @@ export function FilePreview({
         } catch (e) {
           fail(
             e instanceof Error
-              ? `预览解析失败：${e.message}`
+              ? tr("预览解析失败：{e}", { e: e.message })
               : String(e),
           );
         }
@@ -304,7 +312,7 @@ export function FilePreview({
 
     if (isText) {
       if (file.size && file.size > 2 * 1024 * 1024) {
-        antd.message.info("文本超过 2MB，请直接下载");
+        antd.message.info(tr("文本超过 2MB，请直接下载"));
         close();
         return;
       }
@@ -320,7 +328,7 @@ export function FilePreview({
           // 或发送端把网页存成了文件——两种都不该按 md 渲染（出一屏标签）。
           if (isMd && /^\s*(<!doctype html|<html)/i.test(text)) {
             antd.message.error(
-              "内容是网页而非 markdown（附件地址指向页面兜底，或文件本身是 HTML），请让发送方重新上传",
+              tr("内容是网页而非 markdown（附件地址指向页面兜底，或文件本身是 HTML），请让发送方重新上传"),
             );
             close();
             return;
@@ -342,19 +350,19 @@ export function FilePreview({
         const resp = await fetchWithFallback();
         const cl = Number(resp.headers.get("content-length") || 0);
         if (cl > 2 * 1024 * 1024) {
-          antd.message.info("文件超过 2MB，请直接下载");
+          antd.message.info(tr("文件超过 2MB，请直接下载"));
           close();
           return;
         }
         const blob = await resp.blob();
         if (blob.size > 2 * 1024 * 1024) {
-          antd.message.info("文件超过 2MB，请直接下载");
+          antd.message.info(tr("文件超过 2MB，请直接下载"));
           close();
           return;
         }
         const text = await blob.text();
         if (text.slice(0, 4096).includes("\u0000")) {
-          antd.message.info("二进制文件，请直接下载");
+          antd.message.info(tr("二进制文件，请直接下载"));
           close();
           return;
         }
@@ -386,7 +394,7 @@ export function FilePreview({
       open
       title={file.name}
       footer={
-        state.errorUrl || state.error ? null : (
+        state.errorUrl || state.error || file.localFile ? null : (
           <antd.Button
             icon={<DownloadIcon />}
             // apiPath 路径（mxc/产物端点/代抓）裸 href 导航带
@@ -399,13 +407,13 @@ export function FilePreview({
                         file.apiPath as string,
                         file.name,
                       );
-                      if (!ok) antd.message.error("下载失败，请稍后重试");
+                      if (!ok) antd.message.error(tr("下载失败，请稍后重试"));
                     })();
                   },
                 }
               : { href: state.url || file.url, download: file.name })}
           >
-            下载
+            {tr("下载")}
           </antd.Button>
         )
       }
@@ -442,11 +450,11 @@ export function FilePreview({
                 borderRadius: 6,
               }}
             >
-              原始值：{file.rawUrl.slice(0, 160)}
+              {tr("原始值：")}{file.rawUrl.slice(0, 160)}
             </div>
           ) : null}
           <div style={{ fontSize: 12 }}>
-            发送方可能用了非 Matrix 的直链且已失效。请在聊天里点「下载」按钮，或让 Worker 重新上传文件。
+            {tr("发送方可能用了非 Matrix 的直链且已失效。请在聊天里点「下载」按钮，或让 Worker 重新上传文件。")}
           </div>
         </div>
       ) : state.error ? (
@@ -480,13 +488,12 @@ export function FilePreview({
             }}
           >
             {state.error}
-            {file.rawUrl ? `
-原始地址：${file.rawUrl.slice(0, 200)}` : ""}
+            {file.rawUrl ? `\n${tr("原始地址：{u}", { u: file.rawUrl.slice(0, 200) })}` : ""}
           </div>
           <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
             {/^https?:\/\//i.test(file.url) ? (
               <antd.Button size="small" onClick={() => window.open(file.url, "_blank")}>
-                新窗口打开原链接
+                {tr("新窗口打开原链接")}
               </antd.Button>
             ) : null}
             {file.apiPath ? (
@@ -500,11 +507,11 @@ export function FilePreview({
                       file.apiPath as string,
                       file.name,
                     );
-                    if (!ok) antd.message.error("下载失败，请稍后重试");
+                    if (!ok) antd.message.error(tr("下载失败，请稍后重试"));
                   })();
                 }}
               >
-                下载
+                {tr("下载")}
               </antd.Button>
             ) : null}
           </div>
@@ -564,7 +571,7 @@ export function FilePreview({
             color: t.text,
           }}
         >
-          <antd.Spin size="small" /> 加载预览…
+          <antd.Spin size="small" /> {tr("加载预览…")}
         </div>
       ) : state.url ? (
         <img
@@ -618,8 +625,9 @@ const preStyle: ReactNS.CSSProperties = {
 
 /** 表格预览（antd Table；首行=表头）。 */
 function TableView({ table }: { table: TableData }) {
+  const tr = useT();
   const columns = table.header.map((h, i) => ({
-    title: h || `列${i + 1}`,
+    title: h || tr("列{n}", { n: i + 1 }),
     dataIndex: i,
     key: i,
     ellipsis: true,

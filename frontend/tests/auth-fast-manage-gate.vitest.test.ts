@@ -8,18 +8,26 @@
  * 路上（~1s）或首探失败时，L1 被误判成非 L1/缺 token。
  *
  * 覆盖（SSR + 源码接线）：
- * ① ManageRail：admin=true 显示 CRD/人员/集群，admin=false（L2）只显示
- *    团队/文件（L2 不变）；
+ * ① ManageRail：admin=true 显示人员/集群等（原 CRD 行已随资源创建迁移删除），
+ *    admin=false（L2）只显示团队/文件（L2 不变）；
  * ② AdminDataGate：加载中 / 失败可重试 / 有数据渲染 children；
- * ③ CrdSection / PeopleSection：非 L1 仍显示「需要 token」引导（L2 不变）；
- *    L1 且 admin=null → 加载中（或失败+重试），绝不显示「需要 token」；
+ * ③ TeamSection / PeopleSection：TeamSection 的 L1 创建入口只在
+ *    hasToken + canControl 时渲染（L2 不显示）；L1 且 admin=null → 加载中
+ *    （或失败+重试），绝不显示「需要 token」；PeopleSection 非 L1 仍显示
+ *    「需要 token」引导（L2 不变），L1 且 admin=null → 加载中/失败；
  * ④ TeamSettingsPane：L1+admin=null → 加载中/失败（不再「管理数据未就绪」）；
  *    非 L1 → L1 权限引导；
  * ⑤ TeamSection：L1+admin=null → 列表顶部加载/失败横幅（L2 不显示）；
  * ⑥ 源码接线：ManagePage `isAdmin = !!data.hasToken`、深链等 authReady、
  *    rail 传 admin={isAdmin}；WorkbenchPage 传 hasToken/authReady；
  *    WorkbenchPageData authSync 乐观 SWR + fresh 刷新 + 预取 + 失败重试 +
- *    登录 reset；Crd/People/TeamSettings 走 AdminDataGate。
+ *    登录 reset；People/TeamSettings 走 AdminDataGate，ResourceCreateModal
+ *    （原 CrdSection 创建入口）admin=null 走加载态。
+ *
+ * 注（rebase 适配）：原 `manage/CrdSection.tsx` 已在 beta9.422 删除
+ * （资源创建迁到 TeamSection / PeopleSection + ResourceCreateModal），
+ * 因此原 CrdSection 的 SSR 覆盖改为 TeamSection 新门控 + PeopleSection
+ * 保留项，不削弱 L1/L2 分流与加载/失败态的检查。
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -149,7 +157,6 @@ function navStub(overrides: Record<string, unknown> = {}): Record<string, unknow
       selectedTeam: null,
       selectedWorker: null,
       selectedManager: null,
-      crdView: "list",
       selectedHuman: null,
       clusterView: "overview",
       inDetail: false,
@@ -185,7 +192,7 @@ type Comp = React.ComponentType<Record<string, unknown>>;
 let ManageRail: Comp;
 let AdminDataGate: Comp;
 let TeamAdminDataBanner: Comp;
-let CrdSection: Comp;
+let TeamSection: Comp;
 let PeopleSection: Comp;
 let TeamSettingsPane: Comp;
 
@@ -196,7 +203,7 @@ beforeAll(async () => {
   const gate = await import("../src/manage/AdminDataGate");
   AdminDataGate = gate.default as unknown as Comp;
   TeamAdminDataBanner = gate.TeamAdminDataBanner as unknown as Comp;
-  ({ default: CrdSection } = (await import("../src/manage/CrdSection")) as unknown as {
+  ({ default: TeamSection } = (await import("../src/manage/TeamSection")) as unknown as {
     default: Comp;
   });
   ({ default: PeopleSection } = (await import("../src/manage/PeopleSection")) as unknown as {
@@ -209,17 +216,23 @@ beforeAll(async () => {
 
 // ── ① ManageRail（L1 导航项）──────────────────────────────────────────
 describe("ManageRail：L1 导航项只由鉴权（admin 能力）决定", () => {
-  const renderRail = (admin: boolean): string =>
-    renderToStaticMarkup(E(ManageRail as never, { section: "team", onSelect: () => undefined, admin }));
+  // beta9 线 ManageRail prop 名为 isAdmin（main 旧版为 admin）；语义不变。
+  const renderRail = (isAdmin: boolean): string =>
+    renderToStaticMarkup(
+      E(ManageRail as never, { section: "team", onSelect: () => undefined, isAdmin }),
+    );
 
-  it("admin=true（L1 鉴权已到、adminData 可为空）：CRD / 人员 / 集群项可见", () => {
+  it("isAdmin=true（L1 鉴权已到、adminData 可为空）：人员 / 集群项可见；CRD 行已随资源创建迁移移除", () => {
     const html = renderRail(true);
-    for (const label of ["团队管理", "CRD 管理", "人员管理", "文件管理", "集群管理"]) {
+    for (const label of ["团队管理", "人员管理", "文件管理", "集群管理"]) {
       expect(html).toContain(label);
     }
+    // beta9.422 起 CRD 管理域删除（创建入口迁到团队/人员管理，见
+    // manage-create-placement）；L1 导航项不应回潮 CRD 行。
+    expect(html).not.toContain("CRD 管理");
   });
 
-  it("admin=false（L2/L3）：只显示团队管理 / 文件管理（L2 不变）", () => {
+  it("isAdmin=false（L2/L3）：只显示团队管理 / 文件管理（L2 不变）", () => {
     const html = renderRail(false);
     expect(html).toContain("团队管理");
     expect(html).toContain("文件管理");
@@ -278,8 +291,14 @@ describe("AdminDataGate / TeamAdminDataBanner：加载中 / 失败可重试", ()
   });
 });
 
-// ── ③ CrdSection / PeopleSection ─────────────────────────────────────
-describe("CrdSection / PeopleSection：admin=null 不再误报「需要 token」", () => {
+// ── ③ TeamSection / PeopleSection ─────────────────────────────────────
+// 原 CRD 管理域已删除（资源创建迁到团队/人员管理，见 manage-create-placement）；
+// 原 CrdSection 的「非 L1 需要 token / L1 admin=null 加载态」覆盖迁移到：
+// - PeopleSection（整域 L1 面）保留原语义；
+// - TeamSection（原 CRD 的创建能力归此）：L2 不渲染 L1 创建入口、不误报缺
+//   token；L1 admin=null → 列表顶部加载/失败横幅，canControl fail-closed
+//   不放行创建入口。
+describe("TeamSection / PeopleSection：admin=null 不再误报「需要 token」", () => {
   const sectionProps = (data: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
     nav: navStub(),
     cols: 1,
@@ -288,39 +307,61 @@ describe("CrdSection / PeopleSection：admin=null 不再误报「需要 token」
     ...extra,
   });
 
-  it("CrdSection 非 L1：保留原「需要 Controller 管理员 token（L1）」引导（L2 不变）", () => {
-    const html = renderToStaticMarkup(
-      E(CrdSection as never, sectionProps(makeData({ hasToken: false, admin: null })) as never),
-    );
-    expect(html).toContain("CRD 管理需要 Controller 管理员 token（L1）");
+  const renderTeam = (data: Record<string, unknown>): string =>
+    renderToStaticMarkup(E(TeamSection as never, sectionProps(data) as never));
+
+  it("TeamSection 非 L1（L2）：不渲染 admin 横幅 / L1 创建入口（团队列表仍可用，L2 不变）", () => {
+    const html = renderTeam(makeData({ hasToken: false, admin: null }));
+    expect(html).toContain("加入团队房间后这里显示你的团队结构");
     expect(html).not.toContain("管理数据加载中…");
+    expect(html).not.toContain("管理数据加载失败");
+    expect(html).not.toContain("需要 Controller 管理员 token");
+    expect(html).not.toContain("创建团队");
+    expect(html).not.toContain("新建 Worker");
   });
 
-  it("CrdSection L1 且 admin=null（首探中）：加载中，不显示需要 token", () => {
-    const html = renderToStaticMarkup(
-      E(
-        CrdSection as never,
-        sectionProps(
-          makeData({ hasToken: true, authReady: true, admin: null, adminFailCount: 0 }),
-        ) as never,
-      ),
+  it("TeamSection L1 且 admin=null（首探中）：列表顶部加载中，不显示需要 token / 不误放行创建", () => {
+    const html = renderTeam(
+      makeData({ hasToken: true, authReady: true, admin: null, adminFailCount: 0 }),
     );
     expect(html).toContain("管理数据加载中…");
+    expect(html).not.toContain("管理数据加载失败");
     expect(html).not.toContain("需要 Controller 管理员 token");
+    expect(html).not.toContain("创建团队");
+    expect(html).not.toContain("新建 Worker");
   });
 
-  it("CrdSection L1 且 admin=null（失败）：失败 + 重试，不显示需要 token", () => {
-    const html = renderToStaticMarkup(
-      E(
-        CrdSection as never,
-        sectionProps(
-          makeData({ hasToken: true, admin: null, adminLoading: false, adminFailCount: 2 }),
-        ) as never,
-      ),
+  it("TeamSection L1 且 admin=null（失败）：失败 + 重试，不显示需要 token", () => {
+    const html = renderTeam(
+      makeData({ hasToken: true, admin: null, adminLoading: false, adminFailCount: 2 }),
     );
     expect(html).toContain("管理数据加载失败");
     expect(html).toContain(">重试</button>");
     expect(html).not.toContain("需要 Controller 管理员 token");
+  });
+
+  it("TeamSection L1 且 admin 到达（self 为 L1）：渲染 创建团队 / 新建 Worker 入口", () => {
+    const admin = {
+      teams: [],
+      workers: [],
+      managers: [],
+      humans: [
+        {
+          name: "alice",
+          matrixUserID: "@alice:test",
+          permissionLevel: 1,
+          accessibleTeams: [],
+          accessibleWorkers: [],
+        },
+      ],
+    };
+    const html = renderTeam(
+      makeData({ hasToken: true, admin, myUserId: "@alice:test" }),
+    );
+    expect(html).toContain("创建团队");
+    expect(html).toContain("新建 Worker");
+    expect(html).not.toContain("管理数据加载中…");
+    expect(html).not.toContain("管理数据加载失败");
   });
 
   it("PeopleSection 非 L1：保留原「人员管理需要 Controller 管理员 token（L1）」（L2 不变）", () => {
@@ -385,8 +426,7 @@ describe("TeamSettingsPane：admin=null 时按鉴权分流", () => {
   });
 });
 
-// ── ⑤ TeamSection 横幅（SSR 受限：TeamSection→WorkerAvatarEditor 拉 webp/svg
-// 资源，esbuild 门未配 loader；这里直接渲 TeamAdminDataBanner + 源码接线）───
+// ── ⑤ TeamSection 横幅（这里直接渲 TeamAdminDataBanner，组件级挂载见 ③）───
 describe("TeamSection：L1 admin=null 显示加载/失败横幅；L2 不显示", () => {
   const banner = (data: Record<string, unknown>): string =>
     renderToStaticMarkup(E(TeamAdminDataBanner as never, { data, tr, t: theme }));
@@ -426,29 +466,31 @@ describe("TeamSection：L1 admin=null 显示加载/失败横幅；L2 不显示",
 describe("接线：L1 门控与鉴权/数据刷新", () => {
   const read = (rel: string) => readFileSync(join(process.cwd(), "src", rel), "utf8");
 
-  it("ManagePage：isAdmin 只看 hasToken（鉴权）；深链等 authReady；rail 传 admin={isAdmin}", () => {
+  it("ManagePage：isAdmin 由鉴权层传入（不再自行推导）；深链等 authReady；rail 传 isAdmin={isAdmin}", () => {
     const src = read("manage/ManagePage.tsx");
-    expect(src).toContain("const isAdmin = !!data.hasToken;");
+    // beta9 线把 isAdmin 计算上移到 WorkbenchPage/WorkbenchPageData（见下一条），
+    // ManagePage 只消费 prop：与 adminData 解耦、rail 也拿同一 isAdmin。
     expect(src).not.toContain("const isAdmin = !!(data.hasToken && data.admin);");
-    expect(src).toContain("if (!data.authReady) return;");
-    expect(src).toMatch(/\[data\.authReady, isAdmin, adminOnlySection, nav\.setSection\]/);
-    expect(src).toContain("admin={isAdmin}");
+    // beta9 线 ManageRail prop 已更名 isAdmin（旧 main 为 admin）。
+    expect(src).toContain("isAdmin={isAdmin}");
+    expect(src).not.toContain("admin={isAdmin}");
+    // 深链/域守卫等鉴权结论（authReady）——鉴权未定时不把 L1 深链误踢回团队域。
+    // 实现：ManagePage 从 props 构造的 data 里带 authReady（undefined = 旧行为）。
+    expect(src).toContain("if (data.authReady === false) return;");
+    expect(src).toMatch(/\[section, isAdmin, data\.authReady\]/);
   });
 
-  it("WorkbenchPage：hasToken/authReady 来自鉴权（useWorkbenchData）", () => {
+  it("WorkbenchPage：isAdmin/hasToken/authReady 来自鉴权（useWorkbenchData）并传给 ManagePage", () => {
     const src = read("WorkbenchPage.tsx");
+    // hasToken 的语义 = isAdmin（鉴权），不是 adminData 是否到达。
     expect(src).toMatch(/hasToken=\{isAdmin\}/);
-    expect(src).toMatch(/authReady=\{authReady\}/);
+    expect(src).toMatch(/isAdmin=\{isAdmin\}/);
     expect(src).toContain("authReady,");
+    // 鉴权结论（authReady）必须下传 ManagePage，深链守卫才能等它。
+    expect(src).toMatch(/authReady=\{authReady\}/);
   });
 
-  it("CrdSection / PeopleSection / TeamSettingsPane：非 L1 引导与 L1 加载态分流", () => {
-    const crd = read("manage/CrdSection.tsx");
-    expect(crd).toContain("if (!data.hasToken)");
-    expect(crd).toContain("if (!data.admin)");
-    expect(crd).toContain("<AdminDataGate data={data} tr={tr} t={t} />");
-    expect(crd.indexOf("if (!data.hasToken)")).toBeLessThan(crd.indexOf("if (!data.admin)"));
-
+  it("PeopleSection / TeamSettingsPane：非 L1 引导与 L1 加载态分流（原语义保持）", () => {
     const ppl = read("manage/PeopleSection.tsx");
     expect(ppl).toContain("if (!data.hasToken)");
     expect(ppl).toContain("if (!data.admin)");
@@ -460,6 +502,26 @@ describe("接线：L1 门控与鉴权/数据刷新", () => {
     expect(pane).toContain("{data.hasToken ? (");
     expect(pane).toContain("<AdminDataGate data={data} tr={tr} t={t} />");
     expect(pane).not.toContain('tr("管理数据未就绪")');
+  });
+
+  it("TeamSection / ResourceCreateModal：原 CRD 域创建门控迁到团队管理（L1-only）", () => {
+    const team = read("manage/TeamSection.tsx");
+    // 创建入口仅在 L1 鉴权 + 资源控制权限同时成立时渲染（L2 整块不渲染）。
+    expect(team).toContain("canCreate={canControl && !!data.hasToken}");
+    expect(team).toContain('onCreateTeam={() => setCreateKind("team")}');
+    expect(team).toContain('onCreateWorker={() => setCreateKind("worker")}');
+    expect(team).toContain("<ResourceCreateModal");
+    // 旧 CRD 域（CrdSection / 需要 token 引导）不应回潮到团队管理。
+    expect(team).not.toContain("CrdSection");
+    expect(team).not.toContain("需要 Controller 管理员 token");
+
+    // 资源创建弹窗（原 CrdSection 的建队/建 Worker/建人表单宿主）：
+    // admin=null 时 human 与 team/worker 两个 body 都走加载态，不误报需要 token。
+    const modal = read("manage/ResourceCreateModal.tsx");
+    expect((modal.match(/if \(!data\.admin\) \{/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect((modal.match(/tr\("管理数据加载中…"\)/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(modal).not.toContain("需要 Controller 管理员 token");
+    expect(modal).not.toContain("CrdSection");
   });
 
   it("TeamSection：列表顶部挂 TeamAdminDataBanner；千锻禁用原因用加载/失败文案", () => {
@@ -494,12 +556,18 @@ describe("接线：L1 门控与鉴权/数据刷新", () => {
     expect(src).toContain("authReady,");
   });
 
-  it("ManagePage 的 L1 门控与 admin 数据不再绑定（源码层面 isAdmin 只依赖 hasToken）", () => {
-    const src = read("manage/ManagePage.tsx");
-    // ManageRail admin 只随 isAdmin；isAdmin 定义处无 data.admin。
-    const isAdminExpr = /const isAdmin = ([^;]+);/.exec(src);
+  it("L1 门控与 admin 数据不再绑定：isAdmin 只由鉴权（controllerAuth / 显式 token）决定", () => {
+    // beta9 线 isAdmin 的计算在 WorkbenchPageData（WorkbenchPage 消费后下传）：
+    // controllerAuth 结论优先，未探测时回退显式 token；与 adminData 无关。
+    const data = read("WorkbenchPageData.ts");
+    const isAdminExpr = /const isAdmin = ([^;]+);/.exec(data);
     expect(isAdminExpr).not.toBeNull();
-    expect(isAdminExpr![1]).toContain("hasToken");
-    expect(isAdminExpr![1]).not.toContain("admin");
+    expect(isAdminExpr![1]).toContain("controllerAuth");
+    expect(isAdminExpr![1]).toContain("hasExplicitCtlToken");
+    expect(isAdminExpr![1]).not.toContain("adminData");
+    // ManagePage 不再出现「hasToken && admin」的旧绑定式推导。
+    const page = read("manage/ManagePage.tsx");
+    expect(page).not.toContain("const isAdmin = !!(data.hasToken && data.admin)");
+    expect(page).not.toMatch(/const isAdmin = !!data\.hasToken/);
   });
 });

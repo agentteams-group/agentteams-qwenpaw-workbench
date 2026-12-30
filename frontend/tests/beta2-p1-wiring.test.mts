@@ -19,7 +19,9 @@ const read = (rel: string) =>
   readFileSync(path.join(here, "..", "src", rel), "utf8");
 
 test("#427 任务房归档入口：房间列表对话框 + 房间详情区 + 动作后刷新", () => {
-  const teamOverview = read("components/TeamOverview.tsx");
+  // beta9.28 起 TeamOverview 退役删除；聊天房间列表与「已归档任务房」入口
+  // 已整体移植到 TeamRoomsPanel（归档对话框/强制刷新回调同在此）。
+  const teamOverview = read("components/TeamRoomsPanel.tsx");
   assert.match(teamOverview, /import \{ ArchivedTaskRoomsDialog \} from "\.\/TaskRoomArchive"/);
   assert.match(teamOverview, /<ArchivedTaskRoomsDialog/);
   assert.match(teamOverview, /tr\("已归档任务房"\)/);

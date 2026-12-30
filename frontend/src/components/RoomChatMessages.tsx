@@ -52,6 +52,7 @@ export default function RoomChatMessages(props: {
     hasMore,
     loadingMore,
     onSendFiles,
+    addDraftAttachments,
     errorNote,
     threadGroups,
     stickToBottom,
@@ -80,6 +81,8 @@ export default function RoomChatMessages(props: {
     onOpenWorkerChats,
     onReact,
     onRedact,
+    onRetryFailed,
+    onRemoveFailed,
     onLoadOriginal,
     insertMention,
     openDetailMxid,
@@ -217,6 +220,7 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
       />
       <div
         ref={listRef}
+        data-wb-chat-list="1"
         onScroll={stickToBottom.handleScroll}
         style={{
           flex: 1,
@@ -264,7 +268,7 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
                 e.preventDefault();
                 setDragOver(false);
                 const files = Array.from(e.dataTransfer?.files || []);
-                if (files.length > 0) void onSendFiles(files);
+                if (files.length > 0) addDraftAttachments(files);
               }
             : undefined
         }
@@ -336,7 +340,7 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
               type="secondary"
               style={{ display: "block", textAlign: "center", padding: 24 }}
             >
-              正在加载消息…
+              {tr("正在加载消息…")}
             </antd.Typography.Text>
           ) : (
             <antd.Empty description={tr("还没有消息，发一条打个招呼吧")} />
@@ -423,11 +427,14 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
                   replies.length === 0;
                 // 思考 notice：同上不独立成行；有回复的 notice 保留行——
                 // 回复入口不能随正文一起消失。
+                const absorbedProgress =
+                  msg.progressOnly === true && replies.length === 0;
                 const absorbedThinking =
                   !hasRunBlocks &&
                   !absorbedTool &&
+                  !absorbedProgress &&
                   replies.length === 0 &&
-                  isThinkingNotice(msg, mine, workerMxids);
+                  isThinkingNotice(msg, mine, workerMxids, hasProcess);
                 // worker「处理中...」根占位（§4.3）：内联回复即本次运行
                 // 正文，占位根只留 DOM 锚点、不单独渲染（本行的「N 条
                 // 回复 + ThreadIcon」摘要是行内独立块，不受吸收影响）。
@@ -436,6 +443,7 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
                 const absorbed =
                   absorbedTool ||
                   absorbedThinking ||
+                  absorbedProgress ||
                   absorbedBlocks ||
                   absorbedPlaceholder;
                 return {
@@ -447,6 +455,7 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
                   absorbedBlocks,
                   absorbedTool,
                   absorbedThinking,
+                  absorbedProgress,
                   absorbedPlaceholder,
                   absorbed,
                 };
@@ -469,7 +478,7 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
                 {/* turn 级 header：头像 + 名字 + 时间/状态，只出现一次。 */}
                 {hasProcess && firstTop ? (
                   <div style={turnAlign}>
-                    <div style={{ maxWidth: "82%", minWidth: 0, paddingTop: 3 }}>
+                    <div style={{ maxWidth: "min(82%, 760px)", minWidth: 0, paddingTop: 3 }}>
                       <TurnHeader
                         msg={firstTop}
                         room={room}
@@ -495,7 +504,7 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
                     key={`${turn.id}-process`}
                     style={{ ...turnAlign, padding: "0 6px 3px" }}
                   >
-                    <div style={{ maxWidth: "82%", minWidth: 0 }}>
+                    <div style={{ maxWidth: "min(82%, 760px)", minWidth: 0 }}>
                       <ProcessCollapseBar
                         calls={calls}
                         thoughts={thoughts}
@@ -511,7 +520,7 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
                     key={`${turn.id}-confirmations`}
                     style={{ ...turnAlign, padding: "0 6px 3px" }}
                   >
-                    <div style={{ maxWidth: "82%", minWidth: 0 }}>
+                    <div style={{ maxWidth: "min(82%, 760px)", minWidth: 0 }}>
                       {confirmations.map((block, i) => (
                         <RunConfirmationCard
                           key={`${block.confirmation_id}-${i}`}
@@ -538,6 +547,7 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
                     absorbedBlocks,
                     absorbedTool,
                     absorbedThinking,
+                    absorbedProgress,
                     absorbedPlaceholder,
                   } = row;
                   const prev = idx > 0 ? v.tops[idx - 1] : null;
@@ -581,6 +591,7 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
                       unreadLine={unreadLine}
                       absorbedTool={absorbedTool}
                       absorbedThinking={absorbedThinking}
+                      absorbedProgress={absorbedProgress}
                       absorbedBlocks={absorbedBlocks}
                       absorbedPlaceholder={absorbedPlaceholder}
                       mine={mine}
@@ -609,6 +620,8 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
                       onOpenProject={onOpenProject}
                       onWorkflowIntervened={onWorkflowIntervened}
                       onRedact={onRedact}
+                      onRetryFailed={onRetryFailed}
+                      onRemoveFailed={onRemoveFailed}
                       onLoadOriginal={onLoadOriginal}
                       setHoveredId={setHoveredId}
                       hoverTimerRef={hoverTimerRef}
@@ -629,7 +642,7 @@ minHeight: 0 是 flex 高度链必配项（教训 #615：
                 {/* error 块：run 结束哨兵（一行状态条，排在回答行之后）。 */}
                 {errors.length > 0 ? (
                   <div style={{ ...turnAlign, padding: "0 6px" }}>
-                    <div style={{ maxWidth: "82%", minWidth: 0 }}>
+                    <div style={{ maxWidth: "min(82%, 760px)", minWidth: 0 }}>
                       {errors.map((block, i) => (
                         <RunErrorBar
                           key={`${turn.id}-error-${i}`}

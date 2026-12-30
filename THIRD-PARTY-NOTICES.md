@@ -21,6 +21,7 @@
 <!-- mermaid（12.0.0，MIT，13.21  引入）v0.5.0-beta.13.24 随「DAG/Mermaid
 合并」退役移除——两图同结构、快照非交互，保自绘 DAG（交互）且主包 −5.1MB。 -->
 | lucide（图标路径数据） | 2026-08 快照 | ISC | © lucide contributors | 工具执行安全四档图标（Ban / AlertTriangle / Shield / CircleCheck，SVG 路径数据内联，零运行时依赖） | [lucide-icons/lucide](https://github.com/lucide-icons/lucide) |
+| qrcode-generator | 1.4.4 | MIT | © 2009 Kazuhiko Arase | Worker 频道二维码 SVG 生成（本地渲染，零网络请求） | [kazuhikoarase/qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) |
 
 **版本对齐说明**：three.js / 3d-force-graph / three-spritetext 三件与
 QwenPaw 2.2 官方控制台 `console/package.json` 完全一致（3D 知识图谱行为

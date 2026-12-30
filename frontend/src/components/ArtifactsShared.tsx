@@ -6,6 +6,7 @@ import {
   type Artifact,
   type WorkflowTaskDetail,
 } from "../api";
+import { translate } from "../i18n";
 import { ARTIFACT_IMAGE_EXT, extOfName } from "../lib/mediaKinds";
 
 const host = window.QwenPaw.host;
@@ -109,7 +110,7 @@ export function formatTime(ts: number): string {
     d.getMonth() === now.getMonth() &&
     d.getDate() === now.getDate();
   if (sameDay) return `${hh}:${mm}`;
-  return `${d.getMonth() + 1}月${d.getDate()}日 ${hh}:${mm}`;
+  return translate("{m}月{d}日 {hh}:{mm}", { m: d.getMonth() + 1, d: d.getDate(), hh, mm });
 }
 
 export function truncateFilename(name: string): string {
@@ -174,4 +175,8 @@ export interface FileEntry {
   artifactPath?: string;
   /** fallback：mxc 直链。 */
   mxcUrl?: string;
+  /** 0.5.2-beta7.2：MFGraph 文件定位（项目 + head 快照 + 路径）——
+   * 预览/下载走 GET /snapshots/{s}/file?path=&project_uid=（raw 内容）。
+   * wsId 保留展示语义（表/树），定位不再依赖它（真实 API 按快照寻址）。 */
+  mfgraph?: { wsId: string; projectId: string; snapshotId: string; path: string };
 }

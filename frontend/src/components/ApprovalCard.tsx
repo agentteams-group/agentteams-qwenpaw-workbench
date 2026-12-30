@@ -110,7 +110,7 @@ export default function ApprovalCard({
         </antd.Tag>
         {approval.findingsCount > 0 ? (
           <span style={{ fontSize: 11, color: t.textSecondary }}>
-            {approval.findingsCount} 项发现
+            {tr("{n} 项发现", { n: approval.findingsCount })}
           </span>
         ) : null}
       </div>
@@ -182,6 +182,7 @@ export default function ApprovalCard({
         </antd.Button>
         <antd.Input
           size="small"
+          aria-label={tr("拒绝原因（可选）")}
           value={note}
           onChange={(e: ReactNS.ChangeEvent<HTMLInputElement>) => setNote(e.target.value)}
           placeholder={tr("拒绝原因（可选）")}

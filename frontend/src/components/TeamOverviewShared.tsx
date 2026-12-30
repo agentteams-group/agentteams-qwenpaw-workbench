@@ -2,6 +2,7 @@
  * （行为零变化）。 */
 import type { TeamMember, TeamRoom } from "../api";
 import { lastBodyMediaMarker } from "../lib/mediaKinds";
+import { humanizeInboxBody } from "../util";
 
 const host = window.QwenPaw.host;
 const React = host.React;
@@ -10,6 +11,7 @@ const React = host.React;
 export const PRIMARY = "var(--app-accent, #FF7F16)"; // 品牌主色
 export const GREEN = "#52c41a"; // 状态绿（DM 标签）
 export const FAV_KEY = "agentteams-qwenpaw-workbench:favorites";
+export const COLLAPSE_KEY = "teamRoomsPanel.collapsedGroups";
 // 排序偏好
 // 客户端本地持久化（与收藏同一思路——Element 房间排序存客户端本地）。
 export const SORT_KEY = "agentteams-qwenpaw-workbench:room-sort";
@@ -85,6 +87,12 @@ export function lastBodyPreview(
 ): { text: string; marker: "img" | "file" | null } | null {
   const b = (body || "").replace(/\s+/g, " ").trim();
   if (!b) return null;
+  // 媒体标记按原始 body 判定（媒体语义 = 原消息属性，人性化不改语义）。
   const marker = lastBodyMediaMarker(b);
-  return { text: b.length > 72 ? b.slice(0, 72) + "…" : b, marker };
+  // D8 家族渲染面闭环（beta9.14，NEW-3）：DM 卡/群卡预览 = 全预览面
+  // 共用函数——工具转录块 → 紧凑标记 / 裸 JSON → 人面字段提取（与
+  // 收件箱卡同源 humanizeInboxBody；写侧 D8 修复只管宿主 inbox，
+  // 房间 timeline 的 last_body 是 agent 合法消息 → 仅渲染面人性化）。
+  const text = humanizeInboxBody(b);
+  return { text: text.length > 72 ? text.slice(0, 72) + "…" : text, marker };
 }

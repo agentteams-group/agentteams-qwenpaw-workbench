@@ -123,6 +123,7 @@ export const teamDict: Record<string, { en: string }> = {
   "选择左侧模板条目查看预览（只读）": {
     en: "Select a template entry on the left to preview (read-only)",
   },
+
   "需要 L1 管理员（已配置 Controller token）才能打开建队表单": {
     en: "An L1 admin (Controller token configured) is required to open the team-creation form",
   },
@@ -242,4 +243,28 @@ export const teamDict: Record<string, { en: string }> = {
   "团队管理员必须是人员管理（Humans）中已存在的人类：{name}": {
     en: "The team admin must be an existing human under People (Humans): {name}",
   },
+  // ── i18n 审计（2026-11-19）：团队概览补 en ──
+  "（我）": { en: "(me)" },
+  // ── 邀请归属过滤（用户硬规则：未归属邀请不展示）──
+  "已隐藏 {n} 条未归属房间的邀请": {
+    en: "{n} invite(s) from unattributed rooms hidden",
+  },
+  "已隐藏 {n} 条未归属房间的邀请（来源未知，不在工作台展示）": {
+    en: "{n} invite(s) from unattributed rooms hidden (source unknown; not shown in the workbench)",
+  },
+  // ── 房间卡搜索（9.573）──
+  "搜索房间": { en: "Search rooms" },
+  "没有匹配「{q}」的房间": { en: 'No rooms match "{q}"' },
+  // ── 审批详情（9.574）──
+  "法定人数": { en: "Quorum" },
+  "决定": { en: "Decision" },
+  "决定人": { en: "Decided by" },
+  "决定来源": { en: "Decision via" },
+  "到期": { en: "Expires" },
+  "决定时间": { en: "Decided at" },
+  "最近活动": { en: "Most recent" },
+  "名称": { en: "Name" },
+  "收藏": { en: "Favorite" },
+  "未读优先": { en: "Unread first" },
+  "只看未读": { en: "Unread only" },
 };

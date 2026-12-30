@@ -12,6 +12,11 @@
 // 不变量：provider 为空时模型候选 = 全量（跟随默认/自由选择场景）。
 import type * as ReactNS from "react";
 
+import { lookupModelCatalogMeta } from "../lib/modelCatalogMeta";
+import {
+  catalogMetaBits,
+  useModelCatalogMeta,
+} from "../lib/useModelCatalogMeta";
 import {
   groupModelPickerProviders,
   keepModelForProvider,
@@ -61,6 +66,11 @@ export default function ModelPicker(props: ModelPickerProps): JSX.Element {
     tr,
   } = props;
 
+  // 平台模型目录元数据（可选；无目录/无权限时静默不显示）。
+  const catalogLookup = useModelCatalogMeta(!!model.trim());
+  const catalogMeta = lookupModelCatalogMeta(catalogLookup, provider, model);
+  const metaBits = catalogMetaBits(catalogMeta, tr);
+
   // Provider 分组（纯逻辑 lib/groupModelPickerProviders）：无分组 = 既有
   // 平铺 options；有分组 = Antd 分组 options（组名 + 成员，成员顺序保持）。
   const providerGroups = groupModelPickerProviders(providers);
@@ -70,7 +80,7 @@ export default function ModelPicker(props: ModelPickerProps): JSX.Element {
         label: g.label,
         options: g.providers.map((p) => ({
           value: p.name,
-          label: p.label ?? p.name,
+          label: tr(p.label ?? p.name),
           disabled: p.disabled,
           // 自定义 filterOption 用：按组名搜索（Antd 默认只搜选项 label）。
           groupLabel: g.label,
@@ -78,7 +88,7 @@ export default function ModelPicker(props: ModelPickerProps): JSX.Element {
       }))
     : providerGroups[0].providers.map((p) => ({
         value: p.name,
-        label: p.label ?? p.name,
+        label: tr(p.label ?? p.name),
         disabled: p.disabled,
       }));
   // Provider 搜索：选项名 + 组名都命中即保留（平铺态无 groupLabel，
@@ -106,13 +116,16 @@ export default function ModelPicker(props: ModelPickerProps): JSX.Element {
       <div style={{ display: "grid", gap: 8 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontSize: 12, color: "#8c8c8c", minWidth: 64 }}>{tr("Provider")}</span>
-          <span style={{ fontSize: 14 }}>{provider || empty}</span>
+          <span style={{ fontSize: 14 }}>{tr(provider) || empty}</span>
           <antd.Tag style={{ marginInlineEnd: 0, fontSize: 11 }}>{tr("只读")}</antd.Tag>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontSize: 12, color: "#8c8c8c", minWidth: 64 }}>{tr("模型")}</span>
           <span style={{ fontSize: 14 }}>{model || empty}</span>
         </div>
+        {!inline && metaBits.length > 0 ? (
+          <div style={{ fontSize: 11, color: "#8c8c8c" }}>{metaBits.join(" · ")}</div>
+        ) : null}
       </div>
     );
   }
@@ -152,6 +165,9 @@ export default function ModelPicker(props: ModelPickerProps): JSX.Element {
         options={modelOptions}
         {...searchable}
       />
+      {!inline && metaBits.length > 0 ? (
+        <div style={{ fontSize: 11, color: "#8c8c8c" }}>{metaBits.join(" · ")}</div>
+      ) : null}
     </div>
   );
 }

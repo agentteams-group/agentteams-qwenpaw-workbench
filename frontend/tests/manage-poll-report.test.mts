@@ -172,9 +172,12 @@ test("源码接线：ManagePage 轮询走 runManagePoll；refreshTree/refreshAdm
   );
   assert.ok(adminEnd > adminStart, "找到 refreshAdmin 后的边界");
   const adminFn = data.slice(adminStart, adminEnd);
-  // refreshAdmin：返回 Promise<boolean>，非 admin 直接 true（不参与退避）。
+  // refreshAdmin：返回 Promise<boolean>。beta9 线新增 L2 只读会话（matrix_scoped）
+  // 也可取管理数据（fetchL2AdminData）；只有非 admin 且非 L2 scoped 才直接 true
+  //（不参与退避）。L1/L2 的实取路径都必须把失败上报为 false。
   assert.match(adminFn, /async \(silent = false, strong = false\): Promise<boolean> =>/);
-  assert.match(adminFn, /if \(!isAdmin\) return true;/);
+  assert.match(adminFn, /const isL2Scoped =/);
+  assert.match(adminFn, /if \(!isAdmin && !isL2Scoped\) return true;/);
   // 成功：清 adminFailCount + 落数据后 return true。
   assert.match(
     adminFn,

@@ -228,7 +228,8 @@ test("纯函数：utcStamp / formatMemory", async () => {
     );
 
     // 映射值经 tr(label) 动态查字典 → i18n-gate 不扫这些键；此处直接校验
-    // 每个映射键都有英文（不裸留中文）。「运行中」复用 chat.ts 的 Active。
+    // 每个映射键都有英文（不裸留中文）。旧分支 b3fc345f 明确：「运行中」= Running、
+    // 「活跃」= Active（均在 manage.ts 域）。
     const merged: Record<string, { en: string }> = {
       ...workflowDict,
       ...chatDict,
@@ -255,7 +256,8 @@ test("纯函数：utcStamp / formatMemory", async () => {
     assert.equal(merged["已退出"]?.en, "Exited");
     assert.equal(merged["已终止"]?.en, "Terminated");
     assert.equal(merged["移除中"]?.en, "Removing");
-    assert.equal(merged["运行中"]?.en, "Active");
+    assert.equal(merged["运行中"]?.en, "Running");
+    assert.equal(merged["活跃"]?.en, "Active");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

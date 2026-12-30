@@ -6,7 +6,7 @@
 
 | 字段 | 说明 |
 |------|------|
-| **AgentTeams 内网入口**（`entry_url`） | Higress 统一暴露的入口（内网槽）。同一 origin 上：`/api` → Controller、`/_matrix` → Matrix、`/v1` → 模型网关；Console 不对外。示例：`http://127.0.0.1:18080`（本地 d41 环境）、`https://agentteams.example.com`（生产域名）。 |
+| **AgentTeams 内网入口**（`entry_url`） | Higress 统一暴露的入口（内网槽）。同一 origin 上：`/api` → Controller、`/_matrix` → Matrix、`/v1` → 模型网关；Console 不对外。示例：`http://127.0.0.1:18080`（本地测试环境）、`https://agentteams.example.com`（生产域名）。 |
 | **AgentTeams 外网入口**（`entry_url_wan`） | 可选（对齐鸿蒙 App A8）：同一部署的外网入口地址；为空=只有内网槽。派生 controller/matrix 列表 = `[内网, 外网]` 非空保序去重。 |
 | **每槽认证方式**（`entry_auth_lan` / `entry_auth_wan`） | 对齐鸿蒙 App A8b：`none`=服务自身认证（默认）/ `basic`=用户名+密码 / `bearer`=API Key；该槽派生条目以 `{url, auth}` 输出，拨号时以该鉴权覆盖 Authorization；秘密只在本机 config（GET 脱敏 `***`）。 |
 | **内外网选择策略**（`address_mode`） | `auto`=自动（健康缓存地址优先）/ `lan`=固定内网（第 0 槽）/ `wan`=固定外网（第 1 槽）；固定档只走对应槽、失败诚实报错不自动切换；槽空回退首个非空。单入口时代同样生效。 |
@@ -36,8 +36,16 @@
 - **旧多地址配置**（Matrix/Controller 内外网双地址、Controller token、Higress Console、SGLang、地址模式等）升级后**保留读取**；设置页会提示「检测到旧多地址配置」，可一键填入建议入口并保存完成迁移。
 - 迁移只写新字段（`entry_url` + `config_schema=single`）并派生 canonical 地址；**旧字段不硬删**（回退/老版本插件仍可读）。
 - 清空入口地址后保存 = **回退旧多地址形态**，高级区字段继续生效。
-- **官方版本 1.2.8（v1.2.8）/ Dashboard v1.4.3**：统一入口为新部署默认形态，Dashboard 位于 `<入口>/dashboard`（可选路由）；验证入口成功后插件自动探测并在 Dashboard 地址为空时预填建议值，自检 L1 附「Dashboard (/dashboard)」信息行（不参与门控）。
+- **当前适配线 AgentTeams 1.3.2**（含 1.3.1 对齐能力；1.3.1 正式交付见 v0.5.2-beta2）：统一入口为新部署默认形态，Dashboard 位于 `<入口>/dashboard`（可选路由）；验证入口成功后插件自动探测并在 Dashboard 地址为空时预填建议值，自检 L1 附「Dashboard (/dashboard)」信息行（不参与门控）。
 - **旧版 Controller 1.2.6** 没有 `/api/v1/me`：单入口下聊天/房间侧功能可用，但管理面需要在「高级 / 兼容配置」里填 Controller token（兼容路径）。新版 Controller（#1573+）的 L1 Matrix 账号直接可管理，不需要 token。
+
+## 入口管理员与 HTTPS（Controller 1.3.0+）
+
+单入口模式下设置页会显示「入口管理员与 HTTPS / Entry administrator & HTTPS」卡：
+
+- **管理员密码轮换**（Controller `/api/v1/admin/password`）：输入当前密码、新密码、确认新密码；新密码 8–128 位且不能与当前相同。修改成功后，如果本地入口登录账号就是被轮换的管理员账号，本地保存的 `admin_password` 会自动同步并重新登录（旧 token 可能随轮换失效）；否则只提示 Controller 已改密。管理员账号显示在卡片上（来自 Controller 返回的 `username`）。
+- **入口 LAN HTTPS 证书**（Controller `/api/v1/admin/entry-tls`，仅 Controller 配置了 `AGENTTEAMS_PORT_HTTPS` 时可用）：显示当前 IP、端口、到期时间、证书指纹、来源（本地 CA 自动生成 / 上传）；可填 IP 后「自动生成（本地 CA）」或「上传证书」粘贴 PEM 证书/私钥，点「应用证书」。未启用时卡片显示原因（`not_enabled`）。
+- 旧版 Controller 无这些端点时显示「不支持或未启用」，不报错。
 
 ## 高级 / 兼容配置（默认收起）
 

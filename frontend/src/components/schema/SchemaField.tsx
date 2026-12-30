@@ -109,6 +109,7 @@ function ArrayEditor({
     onChange(next);
   };
   const setRow = (i: number, v: unknown) => commit(rows.map((r, j) => (j === i ? v : r)));
+  const fieldLabel = tr(field.label || field.key);
 
   return (
     <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
@@ -116,6 +117,7 @@ function ArrayEditor({
         <div key={i} style={{ display: "flex", gap: 4, alignItems: "center" }}>
           {elemType === "number" ? (
             <antd.InputNumber
+              aria-label={`${fieldLabel} ${i + 1}`}
               size="small"
               style={{ flex: 1, minWidth: 0 }}
               disabled={disabled}
@@ -124,6 +126,7 @@ function ArrayEditor({
             />
           ) : elemType === "boolean" ? (
             <antd.Switch
+              aria-label={`${fieldLabel} ${i + 1}`}
               size="small"
               disabled={disabled}
               checked={r === true}
@@ -131,6 +134,7 @@ function ArrayEditor({
             />
           ) : (
             <antd.Input
+              aria-label={`${fieldLabel} ${i + 1}`}
               size="small"
               disabled={disabled}
               value={r === undefined || r === null ? "" : String(r)}
@@ -204,6 +208,7 @@ function RecordEditor({
       {rows.map((r, i) => (
         <div key={i} style={{ display: "flex", gap: 4, alignItems: "center" }}>
           <antd.Input
+            aria-label={tr("键")}
             size="small"
             style={{ flex: "0 1 45%", minWidth: 0 }}
             disabled={disabled}
@@ -214,6 +219,7 @@ function RecordEditor({
             }
           />
           <antd.Input
+            aria-label={tr("值")}
             size="small"
             style={{ flex: 1, minWidth: 0 }}
             disabled={disabled}
@@ -307,6 +313,7 @@ function ObjectJsonEditor({
   return (
     <div style={{ display: "grid", gap: 3, minWidth: 0 }}>
       <antd.Input.TextArea
+        aria-label="JSON"
         size="small"
         autoSize={{ minRows: 2, maxRows: 8 }}
         disabled={disabled}
@@ -335,13 +342,16 @@ export function SchemaField({
   const t = useThemeColors();
   const masked = isMasked(field, value);
   const ph = masked ? tr("已设置，未修改时保持原值") : undefined;
+  const fieldLabel = tr(field.label || field.key);
 
-  // 规则 1：applies 徽标（next-turn=灰 / restart=红 / hot=无）。
+  // 规则 1：applies 徽标（next-turn=灰 / restart=红 / hot=绿）。
   const badge =
     field.applies === "next-turn" ? (
       <antd.Tag style={{ marginInlineEnd: 0, fontSize: 10 }}>{tr("下一轮生效")}</antd.Tag>
     ) : field.applies === "restart" ? (
       <antd.Tag color="red" style={{ marginInlineEnd: 0, fontSize: 10 }}>{tr("需重启")}</antd.Tag>
+    ) : field.applies === "hot" ? (
+      <antd.Tag color="green" style={{ marginInlineEnd: 0, fontSize: 10 }}>{tr("热生效")}</antd.Tag>
     ) : null;
 
   // 只读字段（双星 / 组级指定）：不渲染控件，显示值 + 只读 Tag。
@@ -384,6 +394,7 @@ export function SchemaField({
           // string + enum 属性（旧 "enum" type 归一后形态）：Select。
           return (
             <antd.Select
+              aria-label={fieldLabel}
               size="small"
               style={{ width: "100%" }}
               disabled={disabled}
@@ -397,6 +408,7 @@ export function SchemaField({
         }
         return (
           <antd.Input
+            aria-label={fieldLabel}
             size="small"
             disabled={disabled}
             status={error ? "error" : undefined}
@@ -424,6 +436,7 @@ export function SchemaField({
         return (
           <div style={{ display: "flex", justifyContent: "flex-start" }}>
             <antd.Switch
+              aria-label={fieldLabel}
               size="small"
               disabled={disabled}
               checked={value === true}
@@ -436,6 +449,7 @@ export function SchemaField({
         // 用户输入原样透传（整体一个值）。
         return (
           <antd.Input.Password
+            aria-label={fieldLabel}
             size="small"
             disabled={disabled}
             status={error ? "error" : undefined}
@@ -461,6 +475,7 @@ export function SchemaField({
         if (field.sensitive === true) {
           return (
             <antd.Input.TextArea
+              aria-label={fieldLabel}
               size="small"
               autoSize={{ minRows: 2, maxRows: 8 }}
               disabled={disabled}
@@ -506,6 +521,7 @@ export function SchemaField({
       case "bool":
         return (
           <antd.Switch
+              aria-label={fieldLabel}
             size="small"
             disabled={disabled}
             checked={value === true}
@@ -515,6 +531,7 @@ export function SchemaField({
       case "enum":
         return (
           <antd.Select
+              aria-label={fieldLabel}
             size="small"
             style={{ width: "100%" }}
             disabled={disabled}
@@ -528,6 +545,7 @@ export function SchemaField({
       case "string-list":
         return (
           <antd.Select
+              aria-label={fieldLabel}
             size="small"
             mode="tags"
             style={{ width: "100%" }}

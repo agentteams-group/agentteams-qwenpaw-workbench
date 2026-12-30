@@ -3,6 +3,13 @@
 export const settingsDict: Record<string, { en: string }> = {
   // ── 第五批：WorkbenchPage 提示 / 设置 / 自检 ──
   "导出失败": { en: "Export failed" },
+  "扫码填入 {url}": { en: "Scan to open {url}" },
+  "App 扫码填入地址": { en: "Scan in the App to fill the address" },
+  "网络配置指南": { en: "Network guide" },
+  "局域网": { en: "LAN" },
+  "公网访问": { en: "Public access" },
+  "当前证书未覆盖 {ip}。请重新自签。": { en: "The current certificate does not cover {ip}. Re-generate it." },
+  "当前证书未覆盖 {ip}。请上传包含该 IP 的证书。": { en: "The current certificate does not cover {ip}. Upload a certificate that includes this IP." },
   "诊断包导出失败": { en: "Failed to export diagnostics" },
   "先填写 Matrix 账号和密码": { en: "Fill in Matrix username and password first" },
   "当前": { en: "Active" },
@@ -328,6 +335,11 @@ export const settingsDict: Record<string, { en: string }> = {
   "入口 IP（如 192.168.1.10）": { en: "Entry IP (e.g. 192.168.1.10)" },
   "入口 LAN HTTPS 证书": { en: "Entry LAN HTTPS certificate" },
   "入口 LAN HTTPS 证书已应用": { en: "Entry LAN HTTPS certificate applied" },
+  "下载根证书": { en: "Download root certificate" },
+  "核对根证书指纹": { en: "Verify root certificate fingerprint" },
+  "仅在可信设备上安装；请先与部署主机核对指纹，信任根证书会影响设备上的其他连接。": {
+    en: "Install only on trusted devices; compare this fingerprint with the deployment host first — trusting the root certificate affects other connections on the device.",
+  },
   "入口管理员与 HTTPS": { en: "Entry administrator & HTTPS" },
   "应用证书": { en: "Apply certificate" },
   "当前密码": { en: "Current password" },
@@ -364,4 +376,24 @@ export const settingsDict: Record<string, { en: string }> = {
   "请选择头像图片": { en: "Choose an avatar image" },
   "选择图片": { en: "Choose image" },
   "选择头像图片": { en: "Choose avatar image" },
+  "修改我的密码": { en: "Change my password" },
+  "当前账号自助改密；成功后旧会话失效，当前入口账号会自动用新密码重新登录。": { en: "Change the current account password. Existing sessions are revoked; the local entry account signs in again with the new password." },
+  "当前入口账号已同步新密码并重新登录": { en: "The local entry account synced the new password and signed in again" },
+  "本地入口账号不是当前账号，未更新本地密码": { en: "The local entry account is not the current account; its local password was not updated" },
+  "密码已修改": { en: "Password changed" },
+  "密码已修改（{note}）": { en: "Password changed ({note})" },
+
+  // 后端 /config/verify-admin 与 /config/verify-entry 返回的静态中文
+  // error/message（连接器文案不随 locale——前端 tr() 命中即译，未命中回退原文）。
+  "统一入口模式：旧多地址登录方式（Higress Console 账号 / Controller token）已忽略。请直接在「AgentTeams 单一入口」用 Matrix 账号+密码登录（Controller 管理面与网关/模型管理都用该 Matrix 账号凭据）。": { en: "Unified-entry mode: legacy multi-address login (Higress Console account / Controller token) is ignored. Sign in with a Matrix account + password in “AgentTeams single entry” (the Controller admin plane and gateway/model management both use that Matrix account)." },
+  "统一入口模式不需要单独填 Higress Console 地址/账号密码：请在「AgentTeams 单一入口」用 Matrix 账号+密码登录（入口登录后，Controller 管理面与网关/模型管理（/api/v1/gateway）都用同一个 Matrix 账号凭据：L1 可管理，L2/L3 只读）。Higress Console 会话仅旧版 Controller（无 /api/v1/gateway 端点）回退时使用。": { en: "Unified-entry mode needs no separate Higress Console address/account/password: sign in with a Matrix account + password in “AgentTeams single entry” (after entry login, the Controller admin plane and gateway/model management (/api/v1/gateway) use the same Matrix account: L1 manages, L2/L3 read-only). A Higress Console session is only a fallback for legacy Controllers without the /api/v1/gateway endpoint." },
+  "Higress 地址未配置：Higress Console 与 Controller 同机（同容器）不同端口，但宿主端口是部署时自选的（安装脚本 AGENTTEAMS_PORT_CONSOLE，默认 18001）——请在设置里填写「Higress 地址」后重试": { en: "Higress address not configured: the Higress Console and Controller share a host (same container) on different ports, but the host port is chosen at deploy time (install script AGENTTEAMS_PORT_CONSOLE, default 18001) — fill in the “Higress address” in Settings and retry" },
+  "管理员账号验证失败（账号或密码不正确）": { en: "Admin account verification failed (incorrect username or password)" },
+  "请先配置 Controller 地址": { en: "Configure the Controller address first" },
+  "Controller 管理员 token 验证通过（来源=环境变量 AGENTTEAMS_CONTROLLER_TOKEN，未写入本地配置——token 轮换时更新 QwenPaw 宿主 env 即可）。": { en: "Controller admin token verified (source: AGENTTEAMS_CONTROLLER_TOKEN env var, not written to local config — update the QwenPaw host env when rotating the token)." },
+  "Controller 管理员 token 验证通过：已保存。": { en: "Controller admin token verified: saved." },
+  "请填写管理员账号与密码，或 Controller 管理员 token（二选一；token 获取命令见设置页提示，或部署期注入 env AGENTTEAMS_CONTROLLER_TOKEN）": { en: "Enter the admin username + password, or the Controller admin token (one of the two; see the token fetch command in Settings, or inject env AGENTTEAMS_CONTROLLER_TOKEN at deploy time)" },
+  "请填写管理员账号（L1 管理员）": { en: "Enter the admin account (L1 admin)" },
+  "请填写管理员密码（L1 管理员）": { en: "Enter the admin password (L1 admin)" },
+
 };

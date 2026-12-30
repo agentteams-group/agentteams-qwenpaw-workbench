@@ -36,7 +36,7 @@ const PAGES = {
     "src/workflowboard/blocks.tsx",
     "src/workflowboard/panels.tsx",
   ],
-  "Worker 详情": ["src/manage/WorkerDetailPane.tsx"],
+  "Worker 详情": ["src/manage/WorkerDetailPane.tsx", "src/manage/RuntimeHandoffCard.tsx"],
   "设置页": ["src/components/SettingsTabView.tsx", "src/components/SettingsTabShared.tsx"],
   // beta2 审计补面：新增抽屉/弹窗、共享文件、助手会话、任务验收/归档/诊断、
   // 产物卡、相册、Team Admin 设置。只做静态规则扫描（不替代交互/读屏实测）。

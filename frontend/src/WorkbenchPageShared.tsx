@@ -10,13 +10,14 @@ import {
 } from "./api";
 import { NARROW_MAX_W } from "./WbViewportContext";
 import { useThemeColors } from "./theme";
-import { useT } from "./i18n";
+import { useT, translate } from "./i18n";
 import { CheckIcon, CloseIcon, WarnIcon, BulbIcon } from "./components/icons";
 
 const host = window.QwenPaw.host;
 const React = host.React;
 const antd = host.antd;
 const { message } = antd;
+export { detectMentions, escapeRe } from "./lib/mentions";
 
 export const PRIMARY = "var(--app-accent, #FF7F16)"; // 品牌主色
 
@@ -92,7 +93,7 @@ function RoomResultTable({ rooms }: { rooms: L3RoomResult[] }) {
   if (!rooms || rooms.length === 0) return null;
   return (
     <div style={{ display: "grid", gap: 8 }}>
-      <div style={{ fontWeight: 700 }}>房间实测结果</div>
+      <div style={{ fontWeight: 700 }}>{tr("房间实测结果")}</div>
       {rooms.map((r) => (
         <div
           key={r.room_id}
@@ -111,17 +112,17 @@ function RoomResultTable({ rooms }: { rooms: L3RoomResult[] }) {
               {r.room_id}
             </span>
             {r.members != null ? (
-              <antd.Tag style={{ margin: 0 }}>{r.members} 人</antd.Tag>
+              <antd.Tag style={{ margin: 0 }}>{tr("{n} 人", { n: r.members })}</antd.Tag>
             ) : null}
             <antd.Tag color={r.ping_ok ? "green" : "red"} style={{ margin: 0 }}>
-              发送 {r.ping_ok ? <CheckIcon size={11} style={{ verticalAlign: "-1px" }} /> : <CloseIcon size={11} style={{ verticalAlign: "-1px" }} />}
+{tr("发送")} {r.ping_ok ? <CheckIcon size={11} style={{ verticalAlign: "-1px" }} /> : <CloseIcon size={11} style={{ verticalAlign: "-1px" }} />}
             </antd.Tag>
             <antd.Tag color={r.reply?.ok ? "green" : "orange"} style={{ margin: 0 }}>
-              回复 {r.reply?.ok ? <CheckIcon size={11} style={{ verticalAlign: "-1px" }} /> : <CloseIcon size={11} style={{ verticalAlign: "-1px" }} />}
+{tr("回复")} {r.reply?.ok ? <CheckIcon size={11} style={{ verticalAlign: "-1px" }} /> : <CloseIcon size={11} style={{ verticalAlign: "-1px" }} />}
             </antd.Tag>
           </div>
           {r.ping_error ? (
-            <div style={{ color: "#ff4d4f" }}>发送失败：{r.ping_error}</div>
+            <div style={{ color: "#ff4d4f" }}>{tr("发送失败：")}{r.ping_error}</div>
           ) : null}
           {r.reply?.ok ? (
             <div style={{ color: "#666" }}>
@@ -129,13 +130,12 @@ function RoomResultTable({ rooms }: { rooms: L3RoomResult[] }) {
             </div>
           ) : (
             <div style={{ color: "#fa8c16" }}>
-              <BulbIcon size={12} style={{ verticalAlign: "-1px" }} /> {r.reply?.detail || tr("无回复")}
-              —— 可能被权限墙静默拦截（allowlist 不含你），或 Agent 未响应
+              <BulbIcon size={12} style={{ verticalAlign: "-1px" }} /> {r.reply?.detail || tr("无回复")}{tr("—— 可能被权限墙静默拦截（allowlist 不含你），或 Agent 未响应")}
             </div>
           )}
           {r.artifact ? (
             <div style={{ color: r.artifact.ok ? "#52c41a" : "#888" }}>
-              产物：{r.artifact.detail}
+              {tr("产物：")}{r.artifact.detail}
             </div>
           ) : null}
         </div>
@@ -157,7 +157,7 @@ function ChatLayoutDiagCard({
     out.push(`window.innerWidth = ${window.innerWidth}px`);
     const main = document.querySelector(".wb-main") as HTMLElement | null;
     if (main) {
-      out.push(`容器 .wb-main = ${main.clientWidth} × ${main.clientHeight}px`);
+      out.push(translate("容器 .wb-main = {w} × {h}px", { w: main.clientWidth, h: main.clientHeight }));
       // 15.18：父链每层 clientWidth（2412px 横屏误判窄屏根因修——定位哪层变窄
       // 把 visible 拉低；最窄层决定窄/宽判定）。
       const chain: string[] = [];
@@ -171,21 +171,28 @@ function ChatLayoutDiagCard({
         // measure 已跳过 0 层；标注出来供复发时直接定位。
         const w = cel.clientWidth;
         chain.push(
-          `${cel.tagName.toLowerCase()}${cls}=${w}${w === 0 ? "(0宽·不计)" : ""}`,
+          `${cel.tagName.toLowerCase()}${cls}=${w}${w === 0 ? translate("(0宽·不计)") : ""}`,
         );
         if (cel.tagName === "BODY") break;
         cel = cel.parentElement;
       }
-      out.push(`父链(最窄非零层定判定): ${chain.join(" ← ")}`);
+      out.push(translate("父链(最窄非零层定判定): {chain}", { chain: chain.join(" ← ") }));
     }
     if (layout) {
       out.push(
-        `模式 = ${layout.wide ? "宽屏分栏" : "窄屏单列"}（横屏且≥${layout.threshold}px 才分栏${layout.forced ? "；已强制分栏" : ""}）`,
+        translate("模式 = {mode}（横屏且≥{t}px 才分栏{f}）", {
+          mode: layout.wide ? translate("宽屏分栏") : translate("窄屏单列"),
+          t: layout.threshold,
+          f: layout.forced ? translate("；已强制分栏") : "",
+        }),
       );
     }
     if (main) {
       out.push(
-        `长宽比 = ${(main.clientHeight / Math.max(main.clientWidth, 1)).toFixed(2)}（${main.clientWidth >= main.clientHeight ? "横屏" : "竖屏"}）`,
+        translate("长宽比 = {r}（{o}）", {
+          r: (main.clientHeight / Math.max(main.clientWidth, 1)).toFixed(2),
+          o: main.clientWidth >= main.clientHeight ? translate("横屏") : translate("竖屏"),
+        }),
       );
     }
     const left = document.querySelector(
@@ -193,11 +200,18 @@ function ChatLayoutDiagCard({
     ) as HTMLElement | null;
     if (left && left.clientHeight > 0) {
       out.push(
-        `左栏: 可视高 ${left.clientHeight}px / 内容高 ${left.scrollHeight}px / overflowY=${getComputedStyle(left).overflowY} → ${left.scrollHeight > left.clientHeight ? "内容超限（应可滚动）" : "内容未超限"}`,
+        translate("左栏: 可视高 {ch}px / 内容高 {sh}px / overflowY={ov} → {r}", {
+          ch: left.clientHeight,
+          sh: left.scrollHeight,
+          ov: getComputedStyle(left).overflowY,
+          r: left.scrollHeight > left.clientHeight
+            ? translate("内容超限（应可滚动）")
+            : translate("内容未超限"),
+        }),
       );
     } else {
       out.push(
-        "左栏未渲染或聊天 tab 未激活（先点「聊天」tab 再回自检点「重新测量」可测左栏滚动数据）",
+        translate("左栏未渲染或聊天 tab 未激活（先点「聊天」tab 再回自检点「重新测量」可测左栏滚动数据）"),
       );
     }
     setLines(out);
@@ -263,20 +277,20 @@ export const SelfCheckTab = React.memo(function SelfCheckTab({
       <ChatLayoutDiagCard layout={layout} />
       <antd.Space wrap>
         <antd.Button loading={running === "l0"} onClick={() => void run("l0")}>
-          L0 本地环境
+          {tr("L0 本地环境")}
         </antd.Button>
         <antd.Button loading={running === "l1"} onClick={() => void run("l1")}>
-          L1 连通性
+          {tr("L1 连通性")}
         </antd.Button>
         <antd.Button loading={running === "l2"} onClick={() => void run("l2")}>
-          L2 认证/API
+          {tr("L2 认证/API")}
         </antd.Button>
         <antd.Button
           type="primary"
           loading={running === "all"}
           onClick={() => void run("all")}
         >
-          全部自检
+          {tr("全部自检")}
         </antd.Button>
       </antd.Space>
       <antd.Space wrap>
@@ -284,10 +298,10 @@ export const SelfCheckTab = React.memo(function SelfCheckTab({
           loading={running === "l3"}
           onClick={() => void run("l3")}
         >
-          L3 房间实测（会发 [selfcheck] ping）
+          {tr("L3 房间实测（会发 [selfcheck] ping）")}
         </antd.Button>
         <antd.Button loading={running === "l4"} onClick={() => void run("l4")}>
-          L4 端到端（L3 + 产物检查）
+          {tr("L4 端到端（L3 + 产物检查）")}
         </antd.Button>
       </antd.Space>
       {!config?.matrix_homeservers?.length ? (
@@ -298,9 +312,7 @@ export const SelfCheckTab = React.memo(function SelfCheckTab({
       <CheckList result={result} />
       <RoomResultTable rooms={result?.rooms || []} />
       <div style={{ fontSize: 12, color: "#888" }}>
-        L0=插件环境 / L1=连通性（自动探测生效地址） / L2=登录与 API 权限 /
-        L3=每个房间发一条 [selfcheck] ping 并等回复（约 45 秒，检测权限墙静默拦截）/
-        L4=端到端 + 产物检查。
+        {tr("L0=插件环境 / L1=连通性（自动探测生效地址） / L2=登录与 API 权限 / L3=每个房间发一条 [selfcheck] ping 并等回复（约 45 秒，检测权限墙静默拦截）/ L4=端到端 + 产物检查。")}
       </div>
     </div>
   );
@@ -341,29 +353,6 @@ export function isWideLayout(win: number, cont: number): boolean {
 // 无 formatted_body → 标准客户端不认。Element 口径：body 保留人类可读短名，
 // formatted_body 用 matrix.to 链接，`m.mentions.user_ids` 三元组负责通知
 // （服务端 _require_mention 也认三元组——13.7 已实证）。
-export function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-/** 从文本提取被 @ 的房间成员（localpart 精确 / displayname 精确，与 @ 弹层同口径；
- * 词边界防 @sys 误中 @sys-dev）。 */
-export function detectMentions(
-  text: string,
-  members?: Record<string, { display_name?: string }>,
-): string[] {
-  const out: string[] = [];
-  if (!members) return out;
-  const lower = text.toLowerCase();
-  for (const [mxid, member] of Object.entries(members)) {
-    const local = (mxid.split(":")[0] || mxid).replace(/^@/, "").toLowerCase();
-    const disp = (member?.display_name || "").trim().toLowerCase();
-    const reLocal = new RegExp(`@${escapeRe(local)}(?![\\w.=-])`, "i");
-    const reDisp = disp
-      ? new RegExp(`@${escapeRe(disp)}(?![\\w.=-])`, "i")
-      : null;
-    if (reLocal.test(lower) || (reDisp && reDisp.test(lower))) out.push(mxid);
-  }
-  return out;
-}
 
 export const WB_MAIN_CSS = `
         /* 宽元素防撑链（全视口，）：flex/grid 项默认 min-width:auto，
@@ -417,6 +406,9 @@ export const WB_MAIN_CSS = `
  166>136 溢出）→ 允许收缩换行。 */
         .wb-main .ant-card-head-title,
         .wb-main .qwenpaw-card-head-title { min-width: 0; }
+        @media (max-width: 600px) {
+          .wb-main .wb-top-tabs { display: none !important; }
+        }
         @media (max-width: 700px) {
           .wb-main { padding: 8px 10px 12px !important; gap: 8px !important; }
           .wb-main .ant-card-body, .wb-main .qwenpaw-card-body { padding: 10px !important; }
@@ -535,7 +527,7 @@ export const WB_MAIN_CSS = `
         @media (hover: none) {
           .wb-main .wb-hover-only-action { opacity: 1 !important; }
         }
-        /* 7) tab 栏横滚渐隐（P1）：11 tab 窄屏只装 ~4 个，可滚但无
+        /* 7) tab 栏横滚渐隐：11 tab 窄屏只装 ~4 个，可滚但无
   视觉提示 → mask-image 边缘渐变（业界 scroll-fade 的兼容版——
   animation-timeline iOS Safari 支持太晚）。JS scroll 事件切四态：
   both=两侧可滚 / l=仅左可滚（已滚到最右）/ r=仅右可滚（最左）/
@@ -556,7 +548,7 @@ export const WB_MAIN_CSS = `
           -webkit-mask-image: none;
           mask-image: none;
         }
-        /* 8) 表格右缘渐隐（P3）：WbTableFade 包装器挂类——窄屏下
+        /* 8) 表格右缘渐隐：WbTableFade 包装器挂类——窄屏下
   scroll.x 表格恒可横滚，右缘 16px 灰透明渐变提示「还有更多」；
   bottom 留 17px 不盖横滚条。灰透明（128 系 12%）双主题通用。 */
         .wb-main .wb-table-fade-r { position: relative; }

@@ -88,6 +88,52 @@ async def _controller_call(
     }
 
 
+async def _login_legacy_matrix(
+    cfg: Dict[str, Any], username: str, password: str
+) -> Dict[str, Any]:
+    """Log in with the saved account after a password change when the
+    deployment uses legacy multi-address mode (entry_auth only handles the
+    single-entry slot). Updates matrix.* on success."""
+    from .. import matrix_client  # noqa: PLC0415
+
+    homes = [
+        str(url).strip().rstrip("/")
+        for url in (cfg.get("matrix_homeservers") or [])
+        if str(url).strip()
+    ]
+    last_error = "未配置 Matrix 地址"
+    for hs in homes:
+        try:
+            data = await asyncio.to_thread(matrix_client.login, hs, username, password)
+        except matrix_client.MatrixError as exc:
+            last_error = str(exc)
+            break
+        except Exception as exc:  # noqa: BLE001 - try the next homeserver
+            last_error = type(exc).__name__
+            continue
+        merged = config_mod.update_config(
+            {
+                "matrix": {
+                    "user_id": data.get("user_id", ""),
+                    "access_token": data.get("access_token", ""),
+                    "device_id": data.get("device_id", ""),
+                }
+            },
+            source="self password relogin",
+        )
+        from .. import router as router_mod  # noqa: PLC0415
+
+        router_mod.invalidate_data_caches("self.password")
+        controller_auth.invalidate_controller_auth_cache()
+        try:
+            from .. import sync_watcher  # noqa: PLC0415
+
+            await sync_watcher.restart("self.password")
+        except Exception:  # noqa: BLE001 - token is already persisted
+            pass
+        return {"ok": True, "logged_in": True, "user_id": data.get("user_id", "")}
+    return {"ok": False, "error": last_error}
+
 def build_admin_router() -> APIRouter:
     router = APIRouter()
 
@@ -174,6 +220,69 @@ def build_admin_router() -> APIRouter:
             "changed": True,
             "username": ctl_user,
             "localCredentialUpdated": local_updated,
+        }
+
+    @router.post("/me/password")
+    async def change_my_password(request: Request) -> Dict[str, Any]:
+        """当前登录账号自助改密；成功后同步本地密码并按需重登。"""
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="请求体不是合法 JSON")
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="请求体必须是 JSON 对象")
+        current = str(body.get("currentPassword") or "")
+        new_password = str(body.get("newPassword") or "")
+        if not current or not new_password:
+            raise HTTPException(status_code=400, detail="请填写当前密码和新密码")
+        if current == new_password:
+            raise HTTPException(status_code=400, detail="新密码不能与当前密码相同")
+        if len(new_password) < 8 or len(new_password) > 128:
+            raise HTTPException(status_code=400, detail="新密码需为 8–128 个字符")
+        cfg = await asyncio.to_thread(config_mod.load_config)
+        before = await controller_auth.probe_controller_auth(cfg)
+        current_name = str(before.get("name") or "").strip()
+        res = await _controller_call(
+            cfg,
+            "POST",
+            "/api/v1/me/password",
+            {"currentPassword": current, "newPassword": new_password},
+        )
+        if not res.get("ok"):
+            status = int(res.get("status") or 0)
+            http_status = status if 400 <= status < 600 else 502
+            raise HTTPException(status_code=http_status, detail=_error_text(res))
+
+        local_updated = False
+        warning = ""
+        if current_name and current_name == str(cfg.get("admin_username") or "").strip():
+            try:
+                merged = config_mod.update_config(
+                    {"admin_password": new_password}, source="self password change"
+                )
+                from .. import accounts_store  # noqa: PLC0415
+
+                accounts_store.upsert_current(merged)
+                from .. import entry_auth  # noqa: PLC0415
+
+                login = await entry_auth.ensure_admin_session(merged, force=True)
+                if not login.get("ok") and login.get("skipped"):
+                    login = await _login_legacy_matrix(merged, current_name, new_password)
+                local_updated = True
+                if not login.get("ok"):
+                    warning = "密码已修改，但本地入口自动重新登录失败：请用新密码重新登录。"
+                from .. import router as router_mod  # noqa: PLC0415
+
+                router_mod.invalidate_data_caches("self.password")
+                controller_auth.invalidate_controller_auth_cache()
+            except Exception as exc:  # noqa: BLE001
+                warning = f"密码已修改，但本地密码同步/重登失败：{type(exc).__name__}: {exc}"
+        return {
+            "ok": True,
+            "changed": True,
+            "username": current_name,
+            "localCredentialUpdated": local_updated,
+            "warning": warning,
         }
 
     @router.get("/admin/entry-tls")
